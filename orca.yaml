@@ -1,0 +1,11 @@
+# Orca 仓库级 Worktree 生命周期钩子配置
+# 说明：
+# - 新建隔离 worktree（如 NUC 长时执行任务）时，由 Orca 自动执行 setup 初始化 gitignored 依赖。
+# - 详细协作约定见 ff-wiki/agents/orca-multi-host-workflow.md。
+scripts:
+  setup: |
+    if [ -f scripts/orca-worktree-setup.sh ]; then
+      bash scripts/orca-worktree-setup.sh
+    else
+      echo "[orca-setup] 未找到 scripts/orca-worktree-setup.sh（可能基于较早提交创建），跳过初始化"
+    fi

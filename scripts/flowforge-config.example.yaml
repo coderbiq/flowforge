@@ -1,0 +1,266 @@
+# FlowForge 本机配置文件基线模板（供 MacBook / NUC 双机参考）
+# 使用方式：
+#   cp scripts/flowforge-config.example.yaml .flowforge/config.yaml
+#   # 按当前机器实际可用的 Provider 调整模型配置后执行：
+#   flowforge init && flowforge agents deploy
+#   # 如需激活 NUC/MacBook 主力方案 magpie：
+#   flowforge model-set use magpie
+#
+# 说明：
+# - .flowforge/config.yaml 与 .flowforge/model-set.active 属于 per-machine 文件，位于 .gitignore，不会随 Git 同步。
+# - 本仓库自身开发工作区为 ff-wiki/（docs_dir 务必为 ff-wiki，切勿误配成 docs 导致污染公开文档目录）。
+# - 新建 Orca 隔离 worktree 时，scripts/orca-worktree-setup.sh 会自动从本机主工作区复制该文件与 model-set.active，
+#   同步 internal/command/assets/，并执行 flowforge init && flowforge agents deploy。
+# - 双机切换前可用 `flowforge model-set show` 确认当前激活方案，避免长跑中途撞限额或命中不可用通道。
+
+version: 5.0.0
+version_check: true
+docs_dir: ff-wiki
+projects:
+  - id: flowforge-v2
+    srcDirs:
+      - .
+
+agents:
+  hosts:
+    - claude
+    - opencode
+    - codex
+    - pi
+
+  # 优先级链：models_by_host > models_by_name > models(tier) > 本地 pin > 模板 fallback
+  models:
+    tool-capable-read-only:
+      model: cpa/deepseek-v4.1-flash
+      reasoning_effort: inherit
+
+  models_by_name:
+    # 决策/审查轴
+    flowforge-analyst:
+      reasoning_effort: high
+    flowforge-architect:
+      reasoning_effort: high
+    flowforge-planner:
+      reasoning_effort: high
+    flowforge-reviewer:
+      reasoning_effort: high
+    # 轻量机械轴
+    flowforge-implementer:
+      model: cpa/deepseek-v4.1-flash
+      reasoning_effort: inherit
+    flowforge-executor:
+      model: cpa/deepseek-v4.1-flash
+      reasoning_effort: inherit
+    flowforge-scribe:
+      model: cpa/deepseek-v4.1-flash
+      reasoning_effort: inherit
+    flowforge-batch-analyst:
+      model: cpa/deepseek-v4.1-flash
+      reasoning_effort: inherit
+    flowforge-reviewer-lite:
+      model: cpa/deepseek-v4.1-flash
+      reasoning_effort: inherit
+    flowforge-investigator:
+      model: cpa/deepseek-v4.1-flash
+      reasoning_effort: inherit
+    # 视觉前端轴
+    flowforge-frontend-implementer:
+      model: cpa/gemini-3.8-flash-high
+      reasoning_effort: inherit
+    flowforge-frontend-reviewer:
+      model: cpa/gemini-3.8-flash-high
+      reasoning_effort: inherit
+
+  models_by_host:
+    codex:
+      flowforge-implementer:
+        model: gpt-6-luna
+        reasoning_effort: medium
+      flowforge-executor:
+        model: gpt-6-luna
+        reasoning_effort: medium
+      flowforge-scribe:
+        model: gpt-6-luna
+        reasoning_effort: medium
+      flowforge-batch-analyst:
+        model: gpt-6-luna
+        reasoning_effort: medium
+      flowforge-reviewer-lite:
+        model: gpt-6-luna
+        reasoning_effort: medium
+      flowforge-investigator:
+        model: gpt-6-luna
+        reasoning_effort: medium
+      flowforge-frontend-implementer:
+        model: gpt-6-sol
+        reasoning_effort: medium
+      flowforge-frontend-reviewer:
+        model: gpt-6-sol
+        reasoning_effort: high
+    claude:
+      flowforge-analyst:
+        model: opus
+        reasoning_effort: high
+      flowforge-architect:
+        model: opus
+        reasoning_effort: high
+      flowforge-planner:
+        model: opus
+        reasoning_effort: high
+      flowforge-reviewer:
+        model: opus
+        reasoning_effort: high
+      flowforge-implementer:
+        model: sonnet
+        reasoning_effort: medium
+      flowforge-frontend-implementer:
+        model: sonnet
+        reasoning_effort: medium
+      flowforge-frontend-reviewer:
+        model: sonnet
+        reasoning_effort: high
+      flowforge-executor:
+        model: haiku
+        reasoning_effort: inherit
+      flowforge-scribe:
+        model: haiku
+        reasoning_effort: inherit
+      flowforge-batch-analyst:
+        model: haiku
+        reasoning_effort: inherit
+      flowforge-reviewer-lite:
+        model: haiku
+        reasoning_effort: inherit
+      flowforge-investigator:
+        model: sonnet
+        reasoning_effort: medium
+
+  # 命名模型方案（flowforge model-set use <name> 切换）：
+  #   magpie    = 双机常用主力路由（magpie 分组模型）
+  #   offpeak   = 高峰/限额切换方案
+  #   astra     = 全宿主旗舰临时升档
+  #   codex-cpa = Codex 走 cpa 代理通道
+  model_sets:
+    magpie:
+      models_by_name:
+        flowforge-batch-analyst:
+          model: magpie/group/flash
+          reasoning_effort: inherit
+        flowforge-executor:
+          model: magpie/group/flash
+          reasoning_effort: inherit
+        flowforge-frontend-implementer:
+          model: magpie/group/fe
+          reasoning_effort: inherit
+        flowforge-frontend-reviewer:
+          model: magpie/group/fe
+          reasoning_effort: inherit
+        flowforge-implementer:
+          model: magpie/group/flash
+          reasoning_effort: inherit
+        flowforge-investigator:
+          model: magpie/group/flash
+          reasoning_effort: inherit
+        flowforge-reviewer-lite:
+          model: magpie/group/flash
+          reasoning_effort: inherit
+        flowforge-scribe:
+          model: magpie/group/flash
+          reasoning_effort: inherit
+    offpeak:
+      models_by_name:
+        flowforge-analyst:
+          model: cpa/mimo-v2.6-pro
+          reasoning_effort: inherit
+        flowforge-architect:
+          model: cpa/mimo-v2.6-pro
+          reasoning_effort: inherit
+        flowforge-planner:
+          model: cpa/mimo-v2.6-pro
+          reasoning_effort: inherit
+        flowforge-reviewer:
+          model: cpa/mimo-v2.6-pro
+          reasoning_effort: inherit
+    astra:
+      models_by_name:
+        flowforge-analyst:
+          model: cpa/gpt-6-astra
+          reasoning_effort: high
+        flowforge-architect:
+          model: cpa/gpt-6-astra
+          reasoning_effort: high
+        flowforge-planner:
+          model: cpa/gpt-6-astra
+          reasoning_effort: high
+        flowforge-reviewer:
+          model: cpa/gpt-6-astra
+          reasoning_effort: high
+      models_by_host:
+        codex:
+          flowforge-analyst:
+            model: gpt-6-astra
+            reasoning_effort: high
+          flowforge-architect:
+            model: gpt-6-astra
+            reasoning_effort: high
+          flowforge-planner:
+            model: gpt-6-astra
+            reasoning_effort: high
+          flowforge-reviewer:
+            model: gpt-6-astra
+            reasoning_effort: high
+        claude:
+          flowforge-analyst:
+            model: opus
+            reasoning_effort: xhigh
+          flowforge-architect:
+            model: opus
+            reasoning_effort: xhigh
+          flowforge-planner:
+            model: opus
+            reasoning_effort: xhigh
+          flowforge-reviewer:
+            model: opus
+            reasoning_effort: xhigh
+    codex-cpa:
+      models_by_host:
+        codex:
+          flowforge-analyst:
+            model: cpa/gpt-6-sol
+            reasoning_effort: high
+          flowforge-architect:
+            model: cpa/gpt-6-sol
+            reasoning_effort: high
+          flowforge-batch-analyst:
+            model: cpa/gpt-6-luna
+            reasoning_effort: medium
+          flowforge-executor:
+            model: cpa/gpt-6-luna
+            reasoning_effort: medium
+          flowforge-frontend-implementer:
+            model: cpa/gpt-6-sol
+            reasoning_effort: medium
+          flowforge-frontend-reviewer:
+            model: cpa/gpt-6-sol
+            reasoning_effort: high
+          flowforge-implementer:
+            model: cpa/gpt-6-luna
+            reasoning_effort: medium
+          flowforge-investigator:
+            model: cpa/gpt-6-luna
+            reasoning_effort: medium
+          flowforge-planner:
+            model: cpa/gpt-6-sol
+            reasoning_effort: high
+          flowforge-reviewer:
+            model: cpa/gpt-6-sol
+            reasoning_effort: high
+          flowforge-reviewer-lite:
+            model: cpa/gpt-6-luna
+            reasoning_effort: medium
+          flowforge-scribe:
+            model: cpa/gpt-6-luna
+            reasoning_effort: medium
+
+standards:
+  guide: agents/standards.md
