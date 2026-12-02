@@ -13,7 +13,7 @@ flowforge:
 # 01: CLI 规范门禁、输出流、配置保真与发版钩子修复
 
 **Blocked by:** None
-**Status:** open
+**Status:** closed
 **Mode:** lightweight
 
 ## Delivery
@@ -234,6 +234,14 @@ All modifications within write set（含上述经主会话授权追加的 `inter
 | 3 | `GOPROXY=https://goproxy.cn,direct go test ./internal/...` | 0 | 5 个包 `ok`、`FAIL_LINES=0`（`internal/version` 无测试文件） |
 
 - **write-set 合规**：All modifications within write set。本轮仅修改 `internal/command/check_output_test.go`（写集内）与本票 `01-cli-io-config-and-release.md`（票面证据）；未触碰 `internal/command/output_budget_test.go`、`assets/`、`internal/command/assets/`、`closed/`、`.flowforge/`；Changes 1–5 及其证据未改动。
+
+## Completion evidence
+
+- 交付行为：规范门禁同时接受 `standards: none found` 与 `standards: none found per guide`（大小写不敏感、单词边界），两条诊断文案改为推荐短写法；`NewRootCmd()` 显式绑定 `SetOut(os.Stdout)`/`SetErr(os.Stderr)`，`frontier` 文本分支全部走 `cmd.OutOrStdout()`；`AgentsConfig.DisableRawScriptModelGuard` 往返保真；`config list` 补 `journal.migrated`；`upgrade` 资产同步失败输出 `Warning:` 到 `cmd.ErrOrStderr()`；`.goreleaser.yml` 在 `cp -R assets` 前先 `rm -rf internal/command/assets`。
+- 命令与结果（Implementation note + 主会话独立复跑）：`go test -v ./internal/tracker -run TestStandards` exit 0（含 `none-found-short`/`none-found-legacy` 及 4 个 blocker 反例、`pending` warning 反例）；`go test -v ./internal/config` exit 0（新增往返保真与 `List` 对称 2 测试）；`go test -v ./internal/command` exit 0（172 PASS / 0 FAIL；新增真实流分离 2 测试与 upgrade 告警 1 测试）；`go test ./internal/...` 5 ok / 0 FAIL；真实二进制 `check --json` stdout 974B 合法 JSON / stderr 0B，`frontier --quiet` stdout 仅 2 行票面绝对路径、诊断全部在 stderr；`golangci-lint` 对 3 个包的命中数与基线 `5a661ed` 持平（29），`check_output_test.go` errcheck 归零。
+- 双轴与处置（Round 1，reviewer `flowforge-reviewer`）：Spec 轴 5 项 Changes 与设计 1.1/1.2/3.1/3.2/3.3 逐条对齐，反例成立，无发现；Standards 轴 2 项 Minor——(a) `captureRootStreams` 新增 4 处 errcheck → Fix Change 6 已执行并复验归零；(b) `internal/command/version.go:16` 基线既有 `fmt.Printf` 直写 stdout（行为正确、绕过 Cobra 流抽象、不在本变更集）→ authority-owned disposition：记入后续「本仓工程卫生与文档对齐」路线节点，不在本票处理。无 Design return、无 Repair ticket。
+- 偏差与处置：(1) 票面 Write set 漏列 `internal/command/init_docs_test.go`（第 92 行逐字写死 `config list` 键集合，与设计 3.1 决策 2 必然冲突）——主会话裁决为写集漏列、非设计判断，授权仅 1 行期望字符串改动并同步 test-author grant，reviewer 复核认可；(2) 证据四元组 `output:` 初次写成多行子列表导致 5 条 `evidence-incomplete`，主会话改为仓库惯用的内联单行格式（`98ca383`），内容未变。
+- 实现引用：commit `e17e887`（Changes 1–5）、`98ca383`（证据格式）、`c9bbb4c`（Round 1 记录 + Fix 6）、`7cd7f0a`（Fix 6）；变更集 `5a661ed..7cd7f0a`，14 个文件全部在票面 Write set（含授权补充）内。
 
 ## Review rounds
 
