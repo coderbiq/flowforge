@@ -67,6 +67,7 @@ See the design authority at [cli-gates-and-io](../design.md#cli-gates-and-io) an
   - exit: 0
   - output: `rm_lineno [6] cp_lineno [7]` / `ORDER_OK` / `go test ./internal/...`：`EXIT=0`、`FAIL_LINES=0`、`OK_PKGS=5`
   - artifact: `.goreleaser.yml`
+- [ ] 6. Fix: 在 `internal/command/check_output_test.go` 的 `captureRootStreams` 中处理 4 处未检查的 `Close()` 返回值（`stdoutRead.Close()` / `stdoutWrite.Close()` 两处管道清理分支），改为显式接收返回值（如 `_ = stdoutRead.Close()` 或并入 `t.Fatalf`），消除 `golangci-lint errcheck` 新增命中；不得改变测试断言与流捕获逻辑。
 
 ## Constraints
 
@@ -211,3 +212,25 @@ All modifications within write set（含上述经主会话授权追加的 `inter
 
 - `gofmt -l` 报 `internal/command/frontier.go` 与 `internal/command/frontier_test.go`，但两者在基线 `5a661ed` 就已不合格式（`git show HEAD:<file> | gofmt -l /dev/stdin` 同样报），`gofmt -d` 的唯一 hunk 分别落在未触碰的 `frontier.go:85-97`（map 字面量对齐）与 `frontier_test.go:59-65`（defer 换行）。本票新增/改写的代码行在 `gofmt -d` 中零命中，因此不重新格式化，避免把范围外的既有债务混入本票 diff。
 - 第 2 次真实二进制复测（勾选后）产生的 `/tmp/ff-verify-01b`、`/tmp/ff-out2.json`、`/tmp/ff-err2.txt`、`/tmp/ff-q-out2.txt`、`/tmp/ff-q-err2.txt` 已随该命令 `rm -f` 清理。
+
+## Review rounds
+
+### Round 1
+
+- Fixed point: `98ca383`（实现 `e17e887` + 主会话证据格式修复 `98ca383`；变更集 `5a661ed..98ca383`）
+- Fix verification: 待 Fix 6 执行后补录（`go test ./internal/command` + `golangci-lint run ./internal/command/...`，要求新增 errcheck 命中归零）
+- Standards:
+  - [Minor] `internal/command/check_output_test.go:143-144,177-178` 新增 4 处 `errcheck`（`Close()` 返回值未检查）——主会话对基线 `5a661ed`（29 命中）与 HEAD（33 命中）做 lint 差分确认全部为本次新增，均来自新辅助函数 `captureRootStreams`。可修复 → Fix Change 6。
+  - [Minor·范围外] `internal/command/version.go:16` 残留 `fmt.Printf` 直写 `os.Stdout`：基线既有、不在本变更集、行为正确（主输出本就在 stdout），但绕过 Cobra 流抽象使测试无法 `SetOut` 捕获。处置：authority-owned disposition，记入后续「本仓工程卫生与文档对齐」路线节点，不在本票处理。
+  - 写集合规：主会话 `git diff 5a661ed..98ca383 --name-only` ⊆ 票面 Write set（无多余文件）；`init_docs_test.go` 恰为 +1/−1 一行；`output_budget_test.go` 不在 diff 中（关闭 reviewer S8/T1 证据缺口）。
+  - 未触碰 `assets/`、`internal/command/assets/`、`closed/`、`.flowforge/`；Issue Schema 头与 CLI 参数签名未变。
+  - 测试质量（reviewer 复核）：真实流分离测试用 `os.Pipe()` 替换真实 `os.Stdout/os.Stderr` 后再 `NewRootCmd()`，无 `SetOut` 注入，并断言 stdout 每行为存在的绝对路径；upgrade 告警测试预置 `.agents` 普通文件使 `deployManagedAssets` 真实失败并含负向断言。判定为真实行为断言。
+- Spec:
+  - 5 项 Changes 与设计 1.1 / 1.2 / 3.1 / 3.2 / 3.3 逐条对齐（reviewer 逐处引用：`catalog_standards.go:15,44,69`；`root.go:30-31`；`frontier.go:119-171`；`config.go:66`；`service.go:114`；`upgrade.go:114-119`；`.goreleaser.yml:5-7`）。主会话独立 diff 抽查结论一致。
+  - 反例仍成立：`all-missing` / `claimed-missing` / `near-miss-none`（`standards: none`）/ `near-miss-must-prefix` 仍为 `SeverityBlocker` + `standards-marker-missing`；`pending` 仍为 `SeverityWarning`（`catalog_standards_test.go:70-74`）。
+  - 主会话授权的写集补充（`init_docs_test.go:92` 追加 `journal.migrated = false`）：reviewer 认可——与设计 3.1 决策 2 逻辑必然冲突、改动最小（1 行期望字符串）、grant 已同步、票面留痕完整。
+- Fix changes: 6（Round 1，errcheck）
+- Design returns: none
+- Repair: none
+- Counts: review invocations 1 / Fix batches dispatched 1 / recurrences of the same problem 0
+- 结论: PASS with Minor — 无 Blocker、无 Major；Fix 6 为机械 lint 修复，执行并复验后即可收口。
