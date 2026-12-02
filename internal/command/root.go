@@ -10,11 +10,10 @@ import (
 //
 // The output streams are bound explicitly here so the whole command tree keeps
 // the production contract (primary output on stdout, diagnostics on stderr)
-// even when a command is executed outside cmd/flowforge/main.go. Cobra defaults
-// OutOrStdout() to os.Stdout already, but SetErr matters: without it Cobra's
-// cmd.Print*/Println helpers (which route through OutOrStderr()) would send
-// primary output to stderr. Tests still override the streams per command with
-// cmd.SetOut/cmd.SetErr, and child commands inherit these defaults.
+// even when a command is executed outside cmd/flowforge/main.go. Without an
+// explicit SetOut, Cobra's cmd.Print*/Println helpers (which route through
+// OutOrStderr()) fall back to os.Stderr. Tests still override the streams per
+// command with cmd.SetOut/cmd.SetErr, and child commands inherit these defaults.
 func NewRootCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "flowforge",

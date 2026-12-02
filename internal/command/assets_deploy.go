@@ -102,9 +102,15 @@ func ensureDeployArtifactGitignore(projectRoot string) error {
 	}
 	content := string(data)
 
+	lines := strings.Split(content, "\n")
 	present := make(map[string]bool)
-	for _, line := range strings.Split(content, "\n") {
-		present[strings.TrimSpace(line)] = true
+	blockLine := -1
+	for i, line := range lines {
+		trimmed := strings.TrimSpace(line)
+		present[trimmed] = true
+		if blockLine < 0 && trimmed == gitignoreBlockMarker {
+			blockLine = i
+		}
 	}
 	var missing []string
 	for _, entry := range managedDeployArtifactEntries {
@@ -120,15 +126,7 @@ func ensureDeployArtifactGitignore(projectRoot string) error {
 	// entries inside that block instead of appending a second header at the
 	// end of the file: user rules written after the block would otherwise
 	// split the flowforge-owned entries apart.
-	blockLine := -1
-	for i, line := range strings.Split(content, "\n") {
-		if strings.TrimSpace(line) == gitignoreBlockMarker {
-			blockLine = i
-			break
-		}
-	}
 	if blockLine >= 0 {
-		lines := strings.Split(content, "\n")
 		inserted := make([]string, 0, len(lines)+len(missing))
 		inserted = append(inserted, lines[:blockLine+1]...)
 		inserted = append(inserted, missing...)

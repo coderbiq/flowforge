@@ -63,7 +63,7 @@ func newModelSetListCmd() *cobra.Command {
 			}
 			if active != "" {
 				if _, ok := config.ResolveModelSet(&cfg.Agents, active); !ok {
-					cmd.Printf("warning: active set %q is not declared in agents.model_sets\n\n", active)
+					fmt.Fprintf(cmd.ErrOrStderr(), "warning: active set %q is not declared in agents.model_sets\n\n", active)
 				}
 			}
 			baseMark := "        "
@@ -124,7 +124,7 @@ an I/O failure during writing can leave partially updated artifacts.`,
 					rerr = config.WriteActiveModelSet(projectRoot, prev)
 				}
 				if rerr != nil {
-					cmd.Printf("warning: failed to restore previous model set %q: %v\n", prev, rerr)
+					fmt.Fprintf(cmd.ErrOrStderr(), "warning: failed to restore previous model set %q: %v\n", prev, rerr)
 				}
 			}
 

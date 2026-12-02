@@ -342,6 +342,19 @@ func TestUndeclaredSetDiagnosticParityAndShowDoesNotReadPins(t *testing.T) {
 	if err := config.WriteActiveModelSet(root, "missing"); err != nil {
 		t.Fatal(err)
 	}
+	var listOut, listErr bytes.Buffer
+	listCmd := newModelSetListCmd()
+	listCmd.SetOut(&listOut)
+	listCmd.SetErr(&listErr)
+	if err := listCmd.Execute(); err != nil {
+		t.Fatalf("model-set list: %v", err)
+	}
+	if !strings.Contains(listErr.String(), "warning: active set \"missing\"") {
+		t.Fatalf("expected undeclared active set warning on stderr, got stderr=%q stdout=%q", listErr.String(), listOut.String())
+	}
+	if strings.Contains(listOut.String(), "warning:") {
+		t.Fatalf("undeclared active set warning leaked to stdout: %q", listOut.String())
+	}
 	before := snapshotAgentArtifacts(t, root)
 	_, depErr := deploySubagents(root, cfg, "")
 	_, statusErr := computeSubagentStatus(root, cfg)
