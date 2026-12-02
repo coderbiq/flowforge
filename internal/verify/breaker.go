@@ -79,9 +79,6 @@ func LoadBreaker(projectRoot string) (*Breaker, error) {
 	return b, nil
 }
 
-// Path returns the absolute path of the state file.
-func (b *Breaker) Path() string { return b.path }
-
 // Entry returns the recorded state for key.
 func (b *Breaker) Entry(key string) (BreakerState, bool) {
 	state, ok := b.entries[key]
@@ -107,9 +104,15 @@ func (b *Breaker) Save() error {
 // Check decides whether the run must be refused before any command executes.
 //
 // `reset` clears the key unconditionally. Otherwise, when the recorded count
-// already reached maxFailures, a changed tree fingerprint auto-clears the key
+// already reached maxFailures, a *changed* tree fingerprint auto-clears the key
 // (the developer changed something, so the run is worth retrying); an unchanged
 // tree keeps the breaker tripped and the command is refused.
+//
+// The fingerprint is only trusted when both sides are non-empty: an unknown
+// fingerprint (a non-git directory, or a transient `git status`/`git diff`
+// failure) proves nothing about the working tree, so it must not be read as
+// "the source changed" and silently freshen a tripped breaker. When either side
+// is empty the breaker stays tripped and only --reset-breaker clears it.
 func (b *Breaker) Check(key, fingerprint string, maxFailures int, reset bool) CheckResult {
 	if reset {
 		delete(b.entries, key)
@@ -125,7 +128,7 @@ func (b *Breaker) Check(key, fingerprint string, maxFailures int, reset bool) Ch
 	if state.Count < maxFailures {
 		return CheckResult{Count: state.Count}
 	}
-	if state.TreeFingerprint != fingerprint {
+	if state.TreeFingerprint != "" && fingerprint != "" && state.TreeFingerprint != fingerprint {
 		delete(b.entries, key)
 		return CheckResult{Reason: "freshened"}
 	}

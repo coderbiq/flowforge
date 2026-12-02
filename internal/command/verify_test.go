@@ -340,6 +340,85 @@ func TestVerifyMissingArtifactExitsOneWithoutTouchingTicket(t *testing.T) {
 	}
 }
 
+func TestVerifyWithoutCheckResetsCheckedChange(t *testing.T) {
+	f := newVerifyFixture(t)
+
+	if _, stderr, err := f.execute(t,
+		f.ticketRel, "--changes", "1", "--artifact", f.artifactRel, "--check",
+		"--", "sh", "-c", "echo first-ok",
+	); err != nil {
+		t.Fatalf("the --check run returned error: %v (stderr: %s)", err, stderr)
+	}
+	if body := f.read(t); !strings.Contains(body, "- [x] 1. First thing.") {
+		t.Fatalf("Change 1 should be checked after the --check run:\n%s", body)
+	}
+
+	// exit 0 but no --check: the checkbox is recomputed from this run alone, so
+	// the Change goes back to `- [ ]` while the quadruple is refreshed.
+	stdout, stderr, err := f.execute(t,
+		f.ticketRel, "--changes", "1", "--artifact", f.artifactRel,
+		"--", "sh", "-c", "echo second-ok",
+	)
+	if code := ExitCode(err); code != 0 {
+		t.Fatalf("ExitCode = %d, want 0 (stdout: %s stderr: %s)", code, stdout, stderr)
+	}
+
+	body := f.read(t)
+	if !strings.Contains(body, "- [ ] 1. First thing.") {
+		t.Fatalf("an exit 0 run without --check must reset the checkbox to `- [ ]`:\n%s", body)
+	}
+	if !strings.Contains(body, "second-ok") {
+		t.Fatalf("the quadruple must be refreshed for the run without --check:\n%s", body)
+	}
+	if strings.Contains(body, "first-ok") {
+		t.Fatalf("the previous run's output must be replaced:\n%s", body)
+	}
+	if !strings.Contains(body, "  - exit: 0") || !strings.Contains(body, "  - artifact: "+f.artifactRel) {
+		t.Fatalf("quadruple incomplete after the reset:\n%s", body)
+	}
+	if !strings.Contains(body, "- must not break existing CLI signatures") {
+		t.Fatalf("`## Constraints` must stay intact:\n%s", body)
+	}
+}
+
+func TestVerifyRejectsAbsoluteArtifactPath(t *testing.T) {
+	cases := []struct {
+		name     string
+		artifact func(f verifyFixture) string
+	}{
+		{name: "absolute", artifact: func(f verifyFixture) string {
+			return filepath.Join(f.root, filepath.FromSlash(f.artifactRel))
+		}},
+		{name: "escapes the project", artifact: func(verifyFixture) string {
+			return "../../../outside.go"
+		}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newVerifyFixture(t)
+			before := f.read(t)
+			marker := filepath.Join(f.root, "runs.txt")
+
+			stdout, stderr, err := f.execute(t,
+				f.ticketRel, "--changes", "1", "--artifact", tc.artifact(f), "--check",
+				"--", "sh", "-c", "echo run >> runs.txt; echo should-not-run",
+			)
+			if code := ExitCode(err); code != 1 {
+				t.Fatalf("ExitCode = %d, want 1 (stdout: %s stderr: %s)", code, stdout, stderr)
+			}
+			if err == nil || !strings.Contains(err.Error(), "must be a repository-relative path inside the project") {
+				t.Fatalf("the error must explain the artifact requirement, got: %v", err)
+			}
+			if got := f.read(t); got != before {
+				t.Fatalf("ticket must stay byte-identical when --artifact is rejected:\n%s", got)
+			}
+			if _, statErr := os.Stat(marker); !errors.Is(statErr, os.ErrNotExist) {
+				t.Fatalf("the verification command must not run when --artifact is rejected (marker err: %v)", statErr)
+			}
+		})
+	}
+}
+
 func TestVerifyLeavesNoEvidenceDiagnostics(t *testing.T) {
 	f := newVerifyFixture(t)
 
@@ -407,7 +486,10 @@ func gitInit(t *testing.T, dir string) {
 	t.Helper()
 	run := func(args ...string) {
 		t.Helper()
-		cmd := exec.Command("git", args...)
+		// commit.gpgsign=false keeps the helper independent of the developer's
+		// global git configuration: a signing hook would otherwise make the
+		// setup commit fail before any assertion runs.
+		cmd := exec.Command("git", append([]string{"-c", "commit.gpgsign=false"}, args...)...)
 		cmd.Dir = dir
 		cmd.Env = append(os.Environ(),
 			"GIT_CONFIG_NOSYSTEM=1",

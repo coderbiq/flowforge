@@ -512,6 +512,78 @@ func TestBreakerRecordSuccessClearsCounter(t *testing.T) {
 	}
 }
 
+func TestBreakerCheckDoesNotFreshenOnUnknownFingerprint(t *testing.T) {
+	cases := []struct {
+		name    string
+		stored  string
+		current string
+	}{
+		{name: "recorded fingerprint unknown", stored: "", current: "abc"},
+		{name: "current fingerprint unknown", stored: "abc", current: ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			breaker, err := LoadBreaker(root)
+			if err != nil {
+				t.Fatalf("LoadBreaker returned error: %v", err)
+			}
+			for i := 0; i < 3; i++ {
+				breaker.RecordFailure("k", tc.stored, "log", 7, 3)
+			}
+
+			check := breaker.Check("k", tc.current, 3, false)
+			if !check.Refused || check.Reason != "tripped" {
+				t.Fatalf("an unknown fingerprint must not freshen the breaker, got %+v", check)
+			}
+			if _, ok := breaker.Entry("k"); !ok {
+				t.Fatal("an unknown fingerprint must not delete the recorded state")
+			}
+			if reset := breaker.Check("k", tc.current, 3, true); reset.Refused || reset.Reason != "reset" {
+				t.Fatalf("--reset-breaker must still clear the counter, got %+v", reset)
+			}
+		})
+	}
+
+	// Counterexample for a partial fix: a run recorded where the fingerprint is
+	// unknown stores an empty one, so the tree later becoming fingerprintable
+	// must not be read as "the source changed". The fourth attempt stays
+	// refused, the child command never runs again, and the marker that counts
+	// executions keeps its three lines.
+	root := t.TempDir()
+	marker := filepath.Join(root, "runs.txt")
+	runs := 0
+	attempt := func(fingerprint string) bool {
+		breaker, err := LoadBreaker(root)
+		if err != nil {
+			t.Fatalf("LoadBreaker returned error: %v", err)
+		}
+		check := breaker.Check("k", fingerprint, 3, false)
+		if check.Refused {
+			return true
+		}
+		runs++
+		writeFile(t, marker, strings.Repeat("run\n", runs))
+		breaker.RecordFailure("k", fingerprint, "log", 7, 3)
+		if err := breaker.Save(); err != nil {
+			t.Fatalf("Save returned error: %v", err)
+		}
+		return false
+	}
+
+	for i := 1; i <= 4; i++ {
+		if refused, want := attempt(""), i == 4; refused != want {
+			t.Fatalf("attempt %d refused = %v, want %v", i, refused, want)
+		}
+	}
+	if refused := attempt("abc"); !refused {
+		t.Fatal("a fingerprint appearing after an unknown one must not refresh the breaker")
+	}
+	if got, want := readFile(t, marker), "run\nrun\nrun\n"; got != want {
+		t.Fatalf("marker = %q, want %q (the refused attempt must not run the command)", got, want)
+	}
+}
+
 func TestLoadBreakerRejectsCorruptState(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, filepath.Join(root, filepath.FromSlash(StateFileRelPath)), "{not json")
@@ -615,7 +687,10 @@ func requireGit(t *testing.T) {
 
 func git(t *testing.T, dir string, args ...string) {
 	t.Helper()
-	cmd := exec.Command("git", args...)
+	// commit.gpgsign=false keeps the helper independent of the developer's
+	// global git configuration: a signing hook would otherwise make every test
+	// commit fail before the assertions run.
+	cmd := exec.Command("git", append([]string{"-c", "commit.gpgsign=false"}, args...)...)
 	cmd.Dir = dir
 	cmd.Env = append(os.Environ(),
 		"GIT_CONFIG_NOSYSTEM=1",

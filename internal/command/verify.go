@@ -69,6 +69,12 @@ evidence quadruple (cmd/exit/output/artifact) under every Change named by
 --changes and only checks them off when the command exited 0 and --artifact
 exists.
 
+A Change named by --changes is re-stated by every run. The checkbox is
+recomputed from that run alone: a Change that is already checked is reset to
+"- [ ]" whenever the run does not satisfy exit == 0 && --check && the artifact
+exists, which includes an exit 0 run that omits --check. Checking a Change off
+always requires passing --check explicitly.
+
 Repeated non-zero exits of the same command on the same ticket trip a circuit
 breaker (default 3) that refuses to run again until the working tree changes or
 --reset-breaker is passed, and that appends a "## Blocked evidence" section to
@@ -95,7 +101,7 @@ Exit codes: 0 success, 1 usage/IO error, 2 verification command failed,
 
 	cmd.Flags().StringVar(&changesSpec, "changes", "", "Change numbers to cover: 1, 1,3, 1-5 or 1-3,6")
 	cmd.Flags().StringVar(&artifact, "artifact", "", "Repository-relative delivered artifact path")
-	cmd.Flags().BoolVar(&check, "check", false, "Check off covered Changes when exit is 0 and the artifact exists")
+	cmd.Flags().BoolVar(&check, "check", false, "Check off covered Changes when exit is 0 and the artifact exists; without it an already-checked Change is reset to `- [ ]`")
 	cmd.Flags().BoolVar(&resetBreaker, "reset-breaker", false, "Clear this ticket/command consecutive-failure counter")
 	cmd.Flags().IntVar(&maxFailures, "max-failures", defaultMaxFailures, "Consecutive failure threshold before the breaker trips")
 	cmd.Flags().BoolVar(&jsonOut, "json", false, "Emit the result as JSON on stdout")
@@ -130,6 +136,14 @@ func runVerify(cmd *cobra.Command, opts verifyRunOptions) error {
 		ticketRel = filepath.ToSlash(rel)
 	}
 	result.Ticket = ticketRel
+
+	// Reject an --artifact that cannot name a file inside the project before the
+	// verification command runs or the ticket is touched: the tracker resolves
+	// the recorded artifact against the repository root, so an absolute or
+	// escaping path would check a Change off and still be reported missing.
+	if err := validateArtifactPath(opts.Artifact); err != nil {
+		return newExitError(exitCodeUsage, "%v", err)
+	}
 
 	numbers, err := verify.ParseChangeSpec(opts.ChangesSpec)
 	if err != nil {
@@ -251,6 +265,22 @@ func runVerify(cmd *cobra.Command, opts verifyRunOptions) error {
 	default:
 		return nil
 	}
+}
+
+// validateArtifactPath rejects an --artifact that is absolute or escapes the
+// repository root once cleaned.
+func validateArtifactPath(artifact string) error {
+	escape := func() error {
+		return fmt.Errorf("verify: --artifact must be a repository-relative path inside the project, got %q", artifact)
+	}
+	if filepath.IsAbs(artifact) {
+		return escape()
+	}
+	cleaned := filepath.ToSlash(filepath.Clean(filepath.FromSlash(artifact)))
+	if cleaned == ".." || strings.HasPrefix(cleaned, "../") {
+		return escape()
+	}
+	return nil
 }
 
 func emitVerifyOutput(cmd *cobra.Command, out *verifyOutput, asJSON bool) {

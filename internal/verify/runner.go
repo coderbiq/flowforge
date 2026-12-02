@@ -65,7 +65,10 @@ type Result struct {
 // RunCommand executes opts.Command directly (no shell wrapper) in
 // opts.ProjectRoot, merges stdout and stderr, and persists the captured output
 // to `.flowforge/verify-logs/<feature>/<ticket-stem>-<YYYYMMDD-HHMMSS>.log`
-// with a `cmd`/`cwd`/`ts`/`exit`/`duration` metadata header.
+// with a `cmd`/`cwd`/`ts`/`exit`/`duration` metadata header. When a second run
+// finishes inside the same second the log name gets a `-N` suffix
+// (`<ticket-stem>-<YYYYMMDD-HHMMSS>-1.log`, `-2`, ...), so every run's raw
+// output stays addressable and nothing is overwritten.
 func RunCommand(ctx context.Context, opts Options) (*Result, error) {
 	if len(opts.Command) == 0 {
 		return nil, errors.New("verify: no command to run")
@@ -146,7 +149,7 @@ func writeLog(opts Options, result *Result, started time.Time) (string, error) {
 		return "", err
 	}
 	if _, err := file.WriteString(b.String()); err != nil {
-		file.Close()
+		_ = file.Close()
 		return "", fmt.Errorf("verify: writing log %s: %w", relPath, err)
 	}
 	if err := file.Close(); err != nil {

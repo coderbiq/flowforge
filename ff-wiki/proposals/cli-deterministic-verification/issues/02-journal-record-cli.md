@@ -12,7 +12,7 @@ flowforge:
 # 02: `flowforge journal record` 确定性流水追加命令
 
 **Blocked by:** None
-**Status:** open
+**Status:** closed
 **Mode:** lightweight
 
 ## Delivery
@@ -119,6 +119,15 @@ The new test functions were first appended to the two `*_test.go` files through 
 
 The dispatcher's completion definition asked for `Completion evidence` plus `**Status:** done`. This ticket declares `**Mode:** lightweight`, and both the flowforge-implement contract (step 3e) and the implementer role boundary reserve review, Completion evidence and the status transition to the reviewing session / the main session that owns the round — the same disposition ticket `01` recorded. This session therefore stopped at a fully evidenced, checked-off implementation note and left `**Status:** open` for the reviewer to consume.
 
+## Completion evidence
+
+- **Delivered behavior**: `tracker.ValidateJournalEvent` exported as the shared whitelist seam (discovery delegates, diagnostics byte-identical); `appendJournalEvent` generalizes `appendForceInitEvent` (skeleton creation on missing file, insertion before the closing `---`, post-write `yaml.Unmarshal` self-check); `flowforge journal record` with `--proposal`/`--dir`/`--stage`/`--action`/`--round`/`--by`/`--source`/`--reason`/`--artifacts`/`--json`, UTC RFC3339 `ts`, `FoldJournal`-based round inference, 500-byte `--reason` cap, whitelist rejection that leaves disk untouched.
+- **Implementation reference**: commit `a3a3380` on `feat/cli-deterministic-verification` (baseline `f4a42d0`); changed artifacts `internal/tracker/catalog_journal.go`, `internal/tracker/catalog_journal_test.go` (+111/-0), `internal/command/journal.go`, `internal/command/journal_test.go` (+365/-0), this ticket.
+- **Commands run this round (single continuous group, each run once at a3a3380)**: `GOPROXY=https://goproxy.cn,direct go test -v ./internal/tracker -run TestJournal` → 9 PASS / 0 FAIL; `GOPROXY=https://goproxy.cn,direct go test -v ./internal/command -run TestJournal` → 14 PASS / 0 FAIL (9 existing regressions unchanged + 5 new); `GOPROXY=https://goproxy.cn,direct go test ./internal/... && go vet ./cmd/... ./internal/...` → all packages `ok`, vet silent; `flowforge check --dir ff-wiki/proposals/cli-deterministic-verification --strict --full` → healthy, 0 diagnostics for this ticket.
+- **Review axes (Round 1, dual-axis leaf on fixed point a3a3380)**: Standards — 0 findings (9 `journal init` regressions and 7 tracker `TestJournal*` byte-identical, confirmed by main-session `git diff f4a42d0 a3a3380 --numstat` = 365/0 and 111/0). Spec — 0 Blocker / 0 High / 0 Medium / 3 Low; dispositions recorded under `## Review rounds` (L-1 `DiscoverCatalog` → `DiscoverArtifacts` plan drift; L-2 wording drift; L-3 `--reason` single-line asymmetry is a design choice, YAML-injection path neutralized by `yamlScalar`).
+- **Deviations**: test-authority grant issued after the fact (content verified append-only; process deviation recorded in Round 1). `appendForceInitEvent` skeleton widening accepted as CLI-unreachable.
+- **Generated artifacts**: not applicable — this ticket does not touch `assets/`.
+
 ## Execution detail
 
 ### Verified contracts
@@ -149,3 +158,21 @@ Not applicable — 本票不修改 `assets/`，不触发 `internal/command/asset
 
 - must 主输出（含 `--json`）写往 `cmd.OutOrStdout()` / `stdout`，告警与错误写往 `cmd.ErrOrStderr()` / `stderr` — [root.go](../../../../internal/command/root.go)
 - `journalEventLine` 渲染 `artifacts` 元素时如含特殊字符应使用 `yamlScalar` 转义，避免破坏 YAML flow sequence。
+
+---
+## Review rounds
+### Round 0
+- Gaps: none (missing 0 / partial 0 / contradicts 0 / unrequested 0) — Round 0 converge audit outcome as reported by the round owner
+- Disposition: none
+- Escalated to dual axes: yes
+### Round 1
+- Fixed point: a3a3380 (baseline f4a42d0)
+- Fix verification: none, no Fix this round
+- Standards: none. Verified: 9 existing `TestJournalInit*`/`TestJournalMigrated*` and 7 existing tracker `TestJournal*` byte-identical (both test files append-only — main session confirmed via `git diff f4a42d0 a3a3380 --numstat`: 365/0 and 111/0; only `encoding/json` + `strconv` imports added); `ValidateJournalEvent` diagnostic code/severity/message text identical to the pre-extraction `discoverJournalDiagnostics` body (11 message literals compared).
+- Spec: 0 Blocker / 0 High / 0 Medium / 3 Low — L-1 ticket cites `tracker.DiscoverCatalog`, which does not exist (actual: `tracker.DiscoverArtifacts`, internal/tracker/catalog.go:197; also in design.md verification table); L-2 Done item 1 says "既有 12 个用例", observed 7 existing + 2 new; L-3 `--reason` single-line constraint enforced by `journal init --force` (journal.go:130-132) but not by `journal record` (journal.go:241-244) — `yamlScalar` fallback (journal.go:733-735) neutralizes the YAML-injection path, so not a defect.
+- Dispositions: L-1/L-2/L-3 accepted as documentation drift / design choice, no code change. Check 4 (appendForceInitEvent skeleton widening) accepted: CLI-unreachable, 9 regressions pass, disclosed by implementer. Check 7 (`--json` Go field names) accepted: `JournalEvent` has yaml tags only, no other JSON serialization site in repo.
+- Fix changes: none
+- Design returns: none
+- Repair: none
+- Process deviation: test-authority grant issued after the fact (role plan, paths internal/tracker/catalog_journal_test.go + internal/command/journal_test.go, file .flowforge/test-author-grants/01a236ae-a263-7380-a584-9e861adc6522.json); content verified append-only by reviewer and by main-session numstat.
+- Counts: 1 review invocation (dual-axis in one leaf) / 0 Fix batches dispatched / 0 recurrences
