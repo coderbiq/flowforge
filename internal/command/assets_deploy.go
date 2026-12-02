@@ -68,11 +68,14 @@ func deployManagedAssets(targetDir string, docsRoot string) error {
 // managedDeployArtifactEntries lists the deploy artifact paths flowforge
 // manages on every machine, pinned by the deploy-artifact-localization
 // design (d-artifact-localization): the per-host agent directories, the pi
-// extension directory, the skills directory, and the .flowforge/config.yaml
-// single-file entry. The config entry stays single-file on purpose: the
-// rest of .flowforge/ (e.g. subagents/ custom sources) stays committable.
+// extension directory, the skills directory, the per-machine .flowforge/
+// state and grant artifacts, and the .flowforge/config.yaml single-file
+// entry. The config entry stays single-file on purpose: the rest of
+// .flowforge/ (e.g. subagents/ custom sources) stays committable.
 var managedDeployArtifactEntries = []string{
 	".flowforge/agent-model-state.json",
+	".flowforge/model-set.active",
+	".flowforge/test-author-grants/",
 	".claude/agents/",
 	".opencode/agent/",
 	".codex/agents/",
@@ -110,6 +113,29 @@ func ensureDeployArtifactGitignore(projectRoot string) error {
 		}
 	}
 	if len(missing) == 0 {
+		return nil
+	}
+
+	// When the managed block header already exists, insert the missing
+	// entries inside that block instead of appending a second header at the
+	// end of the file: user rules written after the block would otherwise
+	// split the flowforge-owned entries apart.
+	blockLine := -1
+	for i, line := range strings.Split(content, "\n") {
+		if strings.TrimSpace(line) == gitignoreBlockMarker {
+			blockLine = i
+			break
+		}
+	}
+	if blockLine >= 0 {
+		lines := strings.Split(content, "\n")
+		inserted := make([]string, 0, len(lines)+len(missing))
+		inserted = append(inserted, lines[:blockLine+1]...)
+		inserted = append(inserted, missing...)
+		inserted = append(inserted, lines[blockLine+1:]...)
+		if err := os.WriteFile(gitignorePath, []byte(strings.Join(inserted, "\n")), 0o644); err != nil {
+			return fmt.Errorf("writing .gitignore: %w", err)
+		}
 		return nil
 	}
 
@@ -182,9 +208,26 @@ func applyAgentsBlock(targetPath string, newBlock []byte) error {
 	lastEnd := strings.LastIndex(content, endMarker)
 
 	if firstStart != -1 && lastEnd != -1 && lastEnd >= firstStart {
-		// Cleanly replace entire FLOWFORGE block spanning from first start to last end
-		updated := strings.TrimRight(content[:firstStart], "\n") + "\n\n" + wrappedBlock + "\n"
-		return os.WriteFile(targetPath, []byte(updated), 0644)
+		// Replace the FLOWFORGE block spanning from the first start marker
+		// to the last end marker, preserving the user content before and
+		// after it. Non-empty segments are joined by a blank line; a file
+		// that ends with the block keeps a single trailing newline.
+		before := strings.TrimRight(content[:firstStart], "\n")
+		after := strings.TrimLeft(content[lastEnd+len(endMarker):], "\n")
+
+		var updated strings.Builder
+		if before != "" {
+			updated.WriteString(before)
+			updated.WriteString("\n\n")
+		}
+		updated.WriteString(wrappedBlock)
+		if after != "" {
+			updated.WriteString("\n\n")
+			updated.WriteString(after)
+		} else {
+			updated.WriteString("\n")
+		}
+		return os.WriteFile(targetPath, []byte(updated.String()), 0644)
 	}
 
 	// Append block to end of file

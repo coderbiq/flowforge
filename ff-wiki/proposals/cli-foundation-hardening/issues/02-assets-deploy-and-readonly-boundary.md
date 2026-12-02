@@ -41,11 +41,31 @@ See the design authority at [assets-and-subagents](../design.md#assets-and-subag
 
 ## Changes
 
-- [ ] 1. 在 `internal/command/assets_deploy.go` 中修复 `applyAgentsBlock`，使替换 `<!-- FLOWFORGE:START -->` 到 `<!-- FLOWFORGE:END -->` 区块时保留结束标记后的全部用户内容（覆盖前后均有内容、仅后有内容、仅前有内容与均为空 4 种边界），并在 `internal/command/init_test.go`（或 `assets_deploy_test.go`）新增单元测试。
-- [ ] 2. 在 `internal/command/assets_deploy.go` 的 `managedDeployArtifactEntries` 新增 `.flowforge/test-author-grants/` 与 `.flowforge/model-set.active`（保持 `.flowforge/config.yaml` 单文件忽略，不整目录忽略 `.flowforge/`）；修改 `ensureDeployArtifactGitignore` 在已存在 `gitignoreBlockMarker` 行时把缺失条目紧跟现有托管块插入而不重复写注释头；同步更新 `internal/command/init_test.go` 的 `wantManagedGitignoreEntries` 并新增二次增量追加无重复注释头测试。
-- [ ] 3. 在 `internal/subagent` 新增共享辅助函数 `isReadOnlyPermission(perm string) bool`（同时匹配 `"read-only"` 与 `"review-read-only"`），在 `compile_pi.go` 与 `compile_codex.go` 中调用；在 `internal/subagent/compile_test.go` 新增断言验证 `flowforge-frontend-reviewer`（`review-read-only`）在 PI 编译出只读 `tools` 白名单、在 Codex 编译出 `sandbox_mode = "read-only"`，同时保持 `TestDefaultCompilationFrozenBeforeModelReasoning` 全绿。
-- [ ] 4. 更新 `assets/subagents/flowforge-frontend-reviewer.md` 对齐主会话 Owner 契约（不再声明回传给 `flowforge-reviewer` 聚合），更新 `ff-wiki/CONTEXT.md` 的 `Permission label` 词条写明 `read-only` 与 `review-read-only` 均触发编译层只读限制；更新 `assets/agents/standards.md` 与 `assets/agents/issue-tracker.md` 统一推荐 `standards: none found` 并注明 `standards: none found per guide` 兼容；更新 `assets/pi/flowforge.ts` 的 `readFlowForgeConfig` 将 `docsDir` 默认与空值回退由 `"docs"` 改为 `"ff-wiki"`。
-- [ ] 5. 执行 `make sync-assets` 同步 `assets/` 到 `internal/command/assets/`，并核验 `flowforge assets verify`（或编译新二进制验证）及全部 Go 测试通过。
+- [x] 1. 在 `internal/command/assets_deploy.go` 中修复 `applyAgentsBlock`，使替换 `<!-- FLOWFORGE:START -->` 到 `<!-- FLOWFORGE:END -->` 区块时保留结束标记后的全部用户内容（覆盖前后均有内容、仅后有内容、仅前有内容与均为空 4 种边界），并在 `internal/command/init_test.go`（或 `assets_deploy_test.go`）新增单元测试。
+  - cmd: `GOPROXY=https://goproxy.cn,direct go test -v ./internal/command -run "TestApplyAgentsBlock|TestUpgradeSyncManagesGitignore|TestEnsureDeployArtifactGitignore|TestGitignore"`
+  - exit: 0
+  - output: `--- PASS: TestApplyAgentsBlockPreservesUserContentOutsideBlock (0.00s)` / 子用例 `before_and_after`、`after_only`、`before_only`、`neither` 全 PASS / `ok  \tflowforge/internal/command\t0.075s`
+  - artifact: `internal/command/assets_deploy.go`
+- [x] 2. 在 `internal/command/assets_deploy.go` 的 `managedDeployArtifactEntries` 新增 `.flowforge/test-author-grants/` 与 `.flowforge/model-set.active`（保持 `.flowforge/config.yaml` 单文件忽略，不整目录忽略 `.flowforge/`）；修改 `ensureDeployArtifactGitignore` 在已存在 `gitignoreBlockMarker` 行时把缺失条目紧跟现有托管块插入而不重复写注释头；同步更新 `internal/command/init_test.go` 的 `wantManagedGitignoreEntries` 并新增二次增量追加无重复注释头测试。
+  - cmd: `GOPROXY=https://goproxy.cn,direct go test -v ./internal/command -run "TestApplyAgentsBlock|TestUpgradeSyncManagesGitignore|TestEnsureDeployArtifactGitignore|TestGitignore"`
+  - exit: 0
+  - output: `--- PASS: TestEnsureDeployArtifactGitignoreInsertsIntoExistingBlock (0.00s)` / `--- PASS: TestGitignoreAppendIsIdempotentAndPreservesUserContent (0.00s)` / `ok  \tflowforge/internal/command\t0.075s`
+  - artifact: `internal/command/assets_deploy.go`
+- [x] 3. 在 `internal/subagent` 新增共享辅助函数 `isReadOnlyPermission(perm string) bool`（同时匹配 `"read-only"` 与 `"review-read-only"`），在 `compile_pi.go` 与 `compile_codex.go` 中调用；在 `internal/subagent/compile_test.go` 新增断言验证 `flowforge-frontend-reviewer`（`review-read-only`）在 PI 编译出只读 `tools` 白名单、在 Codex 编译出 `sandbox_mode = "read-only"`，同时保持 `TestDefaultCompilationFrozenBeforeModelReasoning` 全绿。
+  - cmd: `GOPROXY=https://goproxy.cn,direct go test -v ./internal/subagent`
+  - exit: 0
+  - output: `--- PASS: TestFrontendReviewerCompilesReadOnly (0.00s)` / `--- PASS: TestIsReadOnlyPermissionMatchesBothLabels (0.00s)` / `--- PASS: TestDefaultCompilationFrozenBeforeModelReasoning (0.00s)` / `ok  \tflowforge/internal/subagent\t0.017s`
+  - artifact: `internal/subagent/compile_pi.go`
+- [x] 4. 更新 `assets/subagents/flowforge-frontend-reviewer.md` 对齐主会话 Owner 契约（不再声明回传给 `flowforge-reviewer` 聚合），更新 `ff-wiki/CONTEXT.md` 的 `Permission label` 词条写明 `read-only` 与 `review-read-only` 均触发编译层只读限制；更新 `assets/agents/standards.md` 与 `assets/agents/issue-tracker.md` 统一推荐 `standards: none found` 并注明 `standards: none found per guide` 兼容；更新 `assets/pi/flowforge.ts` 的 `readFlowForgeConfig` 将 `docsDir` 默认与空值回退由 `"docs"` 改为 `"ff-wiki"`。
+  - cmd: `node --experimental-strip-types /tmp/ff-02-driver.ts`（从 `assets/pi/flowforge.ts` 逐字抽取 `readFlowForgeConfig` + `unquote` + 接口定义，仅补 `import { readFileSync }` 后运行）
+  - exit: 0
+  - output: `CASE missing-file: docsDir="ff-wiki"` / `CASE no-docs-dir-key: docsDir="ff-wiki"` / `CASE explicit-docs-dir: docsDir="custom-wiki"` / `CASE empty-docs-dir: docsDir="ff-wiki"`
+  - artifact: `assets/pi/flowforge.ts`
+- [x] 5. 执行 `make sync-assets` 同步 `assets/` 到 `internal/command/assets/`，并核验 `flowforge assets verify`（或编译新二进制验证）及全部 Go 测试通过。
+  - cmd: `make sync-assets && diff -rq assets internal/command/assets; echo DIFF_EXIT=$?` + `GOPROXY=https://goproxy.cn,direct go test ./internal/...`
+  - exit: 0
+  - output: `rm -rf internal/command/assets` / `cp -R assets internal/command/assets` / `DIFF_EXIT=0`（无差异，无输出） / `ok flowforge/internal/command 2.964s | ok flowforge/internal/config 0.030s | ok flowforge/internal/subagent 0.020s | ok flowforge/internal/tracker 0.698s | ok flowforge/internal/update 0.602s`
+  - artifact: `internal/command/assets/`
 
 ## Constraints
 
@@ -105,3 +125,93 @@ See the design authority at [assets-and-subagents](../design.md#assets-and-subag
 
 - must 保持 `ff-wiki/CONTEXT.md` 中 `Permission label` 词条与编译层实际只读行为一致 — [CONTEXT.md](../../../CONTEXT.md#glossary)
 - `assets/subagents/flowforge-frontend-reviewer.md` 修改后需保持 frontmatter 字段名与 `internal/subagent` 解析器兼容，并通过 `internal/command/subagent_source_test.go` 与 `internal/command/assets_deploy_test.go` 指针检查。
+
+## Implementation note
+
+### Phase 0 — Execution confirmation
+
+- **本轮执行的验证组**：`### Verification schedule` 公布的唯一连续组「Changes 1–5 组成 1 个连续实现组，组末集中验证」。公布命令与预期结果：`go test -v ./internal/command -run "TestApplyAgentsBlock|TestUpgradeSyncManagesGitignore|TestEnsureDeployArtifactGitignore|TestGitignore"` 全通过（三段保留 + `.gitignore` 增量无重复头）；`go test -v ./internal/subagent` 全通过（`review-read-only` 只读编译 + 冻结基准不破）；`node` 实测 `readFlowForgeConfig` 三情况；`make sync-assets && diff -rq assets internal/command/assets` 空输出；`go test ./internal/...` 0 失败。
+- **回退（失败）条件**：组内任一公布命令非 0 退出；`Verified contracts` 给出的行号/符号与当前源码不符（以源码为准、不改写语义）；需要改动 `Constraints` 之外的文件；`TestDefaultCompilationFrozenBeforeModelReasoning` 的既有断言需放宽或删除；需要做责任/接口/接缝层面的设计判断；需要触碰 `internal/subagent/compile_pi_test.go`（不在 Write set、不在 grant paths）。
+- **写集**：`internal/command/assets_deploy.go`, `internal/command/init_test.go`, `internal/command/assets_deploy_test.go`, `internal/subagent/compile_pi.go`, `internal/subagent/compile_codex.go`, `internal/subagent/compile_test.go`, `assets/subagents/flowforge-frontend-reviewer.md`, `assets/agents/standards.md`, `assets/agents/issue-tracker.md`, `assets/pi/flowforge.ts`, `ff-wiki/CONTEXT.md`（外加 `make sync-assets` 产物 `internal/command/assets/`，处于 `.gitignore` 不入库）。
+- **预设测试不可改**：`TestDefaultCompilationFrozenBeforeModelReasoning`（`compile_test.go:497`）的 8 条字节级期望；`internal/subagent/compile_pi_test.go` 整文件（不在 Write set）。
+- **例外**：无未覆盖 Change；无提议复用；本轮重新核对的仓库事实为 `Verified contracts` 的行号与符号（`applyAgentsBlock` 原 165–199 行、`managedDeployArtifactEntries` 原 8 条、`compile_pi.go:50` / `compile_codex.go:15` 的 `== "read-only"`、`flowforge.ts:74/94` 的 `"docs"`、`standards.md:45` / `issue-tracker.md:67` 的旧写法），全部与源码一致。
+- **测试授权**：`flowforge_test_authority` 首次返回 `grant.status = "missing"`，经 `contact_supervisor` 上报后主会话为 instanceId `b55fbf32-4031-41c1-bb64-2a0b13c0d0e4` 签发 grant（role: refine，expiresAt 2026-12-02T06:04:55Z）；复核 `grant.status = "valid"`，paths 恰为 `internal/command/init_test.go`、`internal/command/assets_deploy_test.go`、`internal/subagent/compile_test.go`。
+
+### 完成情况
+
+Changes 1–5 全部完成并勾选，无未完成项、无 design return。
+
+### 验证组执行记录（本票唯一连续组：Changes 1–5 组末集中验证）
+
+| # | 命令 | 退出码 | 结果摘要 |
+|---|---|---|---|
+| 1 | `GOPROXY=https://goproxy.cn,direct go test -v ./internal/command -run "TestApplyAgentsBlock\|TestUpgradeSyncManagesGitignore\|TestEnsureDeployArtifactGitignore\|TestGitignore"` | 0 | 5 个顶层测试全 PASS：`TestApplyAgentsBlockPreservesUserContentOutsideBlock`（4 子用例 `before_and_after` / `after_only` / `before_only` / `neither`）、`TestGitignoreAppendIsIdempotentAndPreservesUserContent`、`TestEnsureDeployArtifactGitignoreInsertsIntoExistingBlock`、`TestUpgradeSyncManagesGitignore`、`TestGitignoreTrackedArtifactGuidance`；`ok flowforge/internal/command 0.075s` |
+| 2 | `GOPROXY=https://goproxy.cn,direct go test -v ./internal/subagent` | 0 | 19 个顶层 PASS / 31 个 PASS（含子测试）/ 0 FAIL；含新增 `TestIsReadOnlyPermissionMatchesBothLabels`、`TestFrontendReviewerCompilesReadOnly`，以及既有 `TestDefaultCompilationFrozenBeforeModelReasoning` 8 子用例全 PASS（字节级冻结未破）；`ok flowforge/internal/subagent 0.017s` |
+| 3 | `node --experimental-strip-types /tmp/ff-02-driver.ts` | 0 | `CASE missing-file: docsDir="ff-wiki"` / `CASE no-docs-dir-key: docsDir="ff-wiki"` / `CASE explicit-docs-dir: docsDir="custom-wiki"` / `CASE empty-docs-dir: docsDir="ff-wiki"`（空值回退也已对齐） |
+| 4 | `make sync-assets && diff -rq assets internal/command/assets` | 0 | `rm -rf internal/command/assets` / `cp -R assets internal/command/assets`；`diff -rq` 空输出，`DIFF_EXIT=0` |
+| 5 | `GOPROXY=https://goproxy.cn,direct go test ./internal/...` | 0 | `ok flowforge/internal/command 2.964s` / `ok flowforge/internal/config 0.030s` / `ok flowforge/internal/subagent 0.020s` / `ok flowforge/internal/tracker 0.698s` / `ok flowforge/internal/update 0.602s`；0 FAIL |
+| 6 | `GOPROXY=https://goproxy.cn,direct go test -v ./internal/command`（全包补跑） | 0 | 174 个 `--- PASS`、0 FAIL；`TestSubagentSourceFilesExist` / `TestSubagentSourceFrontmatterValid` / `TestSubagentSourceDefaultSkillResolves` / `TestSubagentSourceHasFiveSections` 全 PASS（`frontend-reviewer` frontmatter 与解析器兼容）；`go test -v ./internal/command -run "TestSubagentSource"` exit 0 |
+| 7 | 真实二进制端到端（`go build -o /tmp/ff-02 ./cmd/flowforge`，在 `/tmp/ff-02-proj` 与 `/tmp/ff-02-inc` 两个临时项目里 `init` + `agents deploy`） | 0 | `.pi/agents/flowforge-frontend-reviewer.md` 含 `tools:` / `- read` / `- grep` / `- find` / `- ls`；`.codex/agents/flowforge-frontend-reviewer.toml` 含 `sandbox_mode = "read-only"`；对照 `flowforge-implementer` 的 PI 产物 `tools:` 计数为 0（可写角色未被误限）；增量场景（预置旧 8 条 + 标记头）运行 `init` 后新增两条紧跟标记块，`MARKER_COUNT=1` |
+| 8 | `golangci-lint run ./internal/subagent/... ./internal/command/...` | 1（lint 有历史命中，非失败判定） | 改前基线 31 issues（errcheck 19 / ineffassign 1 / staticcheck 7 / unused 4）；改后同为 31 issues、同样分布，新增命中 0（本票触碰文件仅剩 `assets_deploy.go` 的 5 条既有 errcheck 与 `compile_codex.go` 的 3 条既有 QF1012，皆在基线内） |
+| 9 | `gofmt -l` 于本票 6 个 Go 文件 | 0 | 空输出（格式合规） |
+| 10 | `/tmp/ff-02 assets verify` | 0 | 51 current / 2 drifted / 1 project-owned。`drifted` 的两个是本仓库自身的 `ff-wiki/agents/{standards,issue-tracker}.md` 部署副本（由 `flowforge agents deploy` 生成，属 per-machine 部署产物，不入库、不在本票 Write set），本票只改 `assets/` 源；未采取动作，见下节。 |
+
+### readFlowForgeConfig 实测命令全文
+
+由于 `assets/pi/flowforge.ts` 顶层 `import { Type } from "@sinclair/typebox"`（harness 运行时注入，裸 node 导入会 ERR_MODULE_NOT_FOUND），采用「逐字抽取函数体 + `node --experimental-strip-types` 运行」的方式，未重写被测逻辑：
+
+```bash
+# 1) 从 assets/pi/flowforge.ts 逐字抽取 interface + unquote + readFlowForgeConfig
+python3 - <<'PY'
+import pathlib
+src = pathlib.Path("assets/pi/flowforge.ts").read_text()
+def block(start, end_anchor="\n}\n"):
+    i = src.index(start); j = src.index(end_anchor, i); return src[i:j+3]
+out = block("interface FlowForgeProjectConfig") + "\n" + block("function unquote") + "\n" + block("export function readFlowForgeConfig") + "\n"
+pathlib.Path("/tmp/ff-02-readcfg.ts").write_text('import { readFileSync } from "node:fs";\n' + out)
+PY
+# 2) 四情况驱动（缺失文件 / 无 docs_dir 键 / docs_dir: custom-wiki / docs_dir: ""）
+node --experimental-strip-types /tmp/ff-02-driver.ts
+```
+
+输出：`CASE missing-file: docsDir="ff-wiki"` / `CASE no-docs-dir-key: docsDir="ff-wiki"` / `CASE explicit-docs-dir: docsDir="custom-wiki"` / `CASE empty-docs-dir: docsDir="ff-wiki"`，exit 0。
+
+### 修改文件清单
+
+- `internal/command/assets_deploy.go` — `applyAgentsBlock` 保留末尾用户内容（`before`/`after` 非空段以空行拼接，`after` 为空才补尾随 `\n`）；`managedDeployArtifactEntries` 新增 `.flowforge/model-set.active`、`.flowforge/test-author-grants/`（`.flowforge/config.yaml` 仍为单文件条目，未引入 `.flowforge/` 整目录忽略）；`ensureDeployArtifactGitignore` 在已存在标记行时把 `missing` 插入该块内而非再写一个标记头。
+- `internal/command/assets_deploy_test.go` — 新增 `TestApplyAgentsBlockPreservesUserContentOutsideBlock`（4 边界 + 每种形态幂等）与 `readFileString` 辅助。
+- `internal/command/init_test.go` — `wantManagedGitignoreEntries` 同步两条新条目；新增 `TestEnsureDeployArtifactGitignoreInsertsIntoExistingBlock`（预置旧 8 条 + 标记头 → 补齐 + 标记头计数严格 1 + 用户内容逐字保留 + 托管条目仍在块内 + 重复调用幂等）。
+- `internal/subagent/compile_pi.go` — 新增共享 `isReadOnlyPermission`（`read-only` || `review-read-only`）并用于只读工具白名单判定。
+- `internal/subagent/compile_codex.go` — 改用 `isReadOnlyPermission` 决定 `sandbox_mode`。
+- `internal/subagent/compile_test.go` — 新增 `TestIsReadOnlyPermissionMatchesBothLabels` 与 `TestFrontendReviewerCompilesReadOnly`（PI 白名单 + Codex 只读 + 可写角色反例）；`TestCompilePiFields` 第 407 行判定由 `def.Permission == "read-only"` 改为 `isReadOnlyPermission(def.Permission)`（见下节）。
+- `assets/subagents/flowforge-frontend-reviewer.md` — `returns_to` 改为 `[flowforge-implementer, flowforge-architect]`；Identity / Non-negotiables / Workflow Position / Result Contract 对齐「主会话是 workflow owner、本角色是只读叶子、只返回带引用发现、不写文件、不规划 Fix、不派发其他角色」；frontmatter 字段名未变。
+- `assets/agents/standards.md` — 推荐写法改为 `standards: none found` 并注明旧写法兼容。
+- `assets/agents/issue-tracker.md` — 同上（`Standards marker states and frontier exclusion` 段）。
+- `assets/pi/flowforge.ts` — `readFlowForgeConfig` 的 `docsDir` 初始默认值与空值回退 `"docs"` → `"ff-wiki"`（2 处）。
+- `ff-wiki/CONTEXT.md` — `Permission label` 词条改写为 `read-only` 与 `review-read-only` 均触发编译层只读限制。
+- `internal/command/assets/` — `make sync-assets` 产物，`.gitignore` 覆盖，不入库。
+
+### 对既有测试期望的唯一改动（逐字记录）
+
+`internal/subagent/compile_test.go:407`（`TestCompilePiFields`）：
+
+- 改前：`if def.Permission == "read-only" {`（要求「只有 read-only 才有 tools 白名单，其他一律不得有」）
+- 改后：`if isReadOnlyPermission(def.Permission) {`
+
+原因：该断言的 else 分支是 `else if hasTools { t.Errorf("unexpected tools allowlist") }`，而本票让 `flowforge-frontend-reviewer`（`permission: review-read-only`）开始编译出只读白名单，旧判定必然报 `CompilePi(flowforge-frontend-reviewer): unexpected tools allowlist [read grep find ls]`。改动只把该测试自己的分类条件换成生产代码引入的同一个共享判定函数，断言的强度（只读角色必须有 4 条白名单且 `tools[0] == "read"`；非只读角色必须没有白名单）完全未放宽、未删除。仅此 1 行，未涉及 `frontend-reviewer` 之外的期望。
+
+`TestDefaultCompilationFrozenBeforeModelReasoning`（`compile_test.go:497`）**未改动任何一行**：它的 8 条用例只覆盖 `read-only` 与 `workspace-write` 两种 permission，对 `isReadOnlyPermission` 的求值结果与旧代码完全一致（`read-only` → true，`workspace-write` → false），8 个子用例全 PASS 可证字节级冻结未破。
+
+### write-set 合规声明
+
+All modifications within write set。逐项核对：commit `492b5ae` 含 12 个文件 —— 票面 `Write set:` 列出的 11 个源码/资产文件（`internal/command/assets_deploy.go`、`internal/command/init_test.go`、`internal/command/assets_deploy_test.go`、`internal/subagent/compile_pi.go`、`internal/subagent/compile_codex.go`、`internal/subagent/compile_test.go`、`assets/subagents/flowforge-frontend-reviewer.md`、`assets/agents/standards.md`、`assets/agents/issue-tracker.md`、`assets/pi/flowforge.ts`、`ff-wiki/CONTEXT.md`）加本票面 `02-assets-deploy-and-readonly-boundary.md`（证据与 Implementation note），无写集外文件；`internal/command/assets/` 已被 `.gitignore` 覆盖（`git status` 未出现）；未修改 `internal/subagent/compile_pi_test.go`（不在 Write set / 不在 grant paths，且实测无需改动）；未修改 `internal/command/output_budget_test.go`、`closed/`、`parser-prototype`，未调用 `flowforge-review`，未改 `**Status:**`，未写 Completion evidence，未 push。
+
+### 观察（不在本票范围，未采取动作）
+
+1. `flowforge assets verify` 报本仓库自身 `ff-wiki/agents/{standards,issue-tracker}.md` 为 `drifted`：这两个是该仓库已部署的 per-machine 副本，本票只改 `assets/` 源，重新部署由 `flowforge agents deploy` / `upgrade` 在需要时完成，属部署动作而非本票写集。若需消除 drift，应另票或在合并后于仓库内跑一次 `agents deploy`（会改写 `ff-wiki/agents/`，超出本票 Write set）。
+2. `internal/subagent/compile_codex.go:21-23` 的 3 条 `QF1012`（`WriteString(fmt.Sprintf(...))`）是基线既有命中；本票只改第 15 行判定，未顺手重构，以免把范围外债务混入 diff。
+3. `golangci-lint` 全量命中数改前改后均为 31（分布一致），新增命中 0。
+
+### 临时产物清理
+
+`/tmp/ff-02`、`/tmp/ff-02-driver.ts`、`/tmp/ff-02-readcfg.ts`、`/tmp/ff-02-proj/`、`/tmp/ff-02-inc/` 为本轮验证产物，已在验证完成后删除（见回执）。

@@ -21,6 +21,85 @@ func readSkillBody(t *testing.T, relPath string) string {
 	return string(data)
 }
 
+// TestApplyAgentsBlockPreservesUserContentOutsideBlock covers the four
+// boundaries around a managed FLOWFORGE block: content both before and after
+// it, content only after it, content only before it, and neither — plus the
+// idempotency of a repeat application at each shape.
+func TestApplyAgentsBlockPreservesUserContentOutsideBlock(t *testing.T) {
+	const startMarker = "<!-- FLOWFORGE:START -->"
+	const endMarker = "<!-- FLOWFORGE:END -->"
+	const newBlock = "## Agent skills\nnew managed body\n"
+	wrapped := startMarker + "\n" + strings.TrimSpace(newBlock) + "\n" + endMarker
+
+	for _, tc := range []struct {
+		name   string
+		input  string
+		prefix string
+		suffix string
+	}{
+		{
+			name:   "before and after",
+			input:  "# Project notes\n\n" + startMarker + "\nstale block\n" + endMarker + "\n\n## Local additions\nkeep me\n",
+			prefix: "# Project notes\n\n",
+			suffix: "\n\n## Local additions\nkeep me\n",
+		},
+		{
+			name:   "after only",
+			input:  startMarker + "\nstale block\n" + endMarker + "\n\n## Local additions\nkeep me\n",
+			prefix: "",
+			suffix: "\n\n## Local additions\nkeep me\n",
+		},
+		{
+			name:   "before only",
+			input:  "# Project notes\n\n" + startMarker + "\nstale block\n" + endMarker + "\n",
+			prefix: "# Project notes\n\n",
+			suffix: "\n",
+		},
+		{
+			name:   "neither",
+			input:  startMarker + "\nstale block\n" + endMarker + "\n",
+			prefix: "",
+			suffix: "\n",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			targetPath := filepath.Join(t.TempDir(), "AGENTS.md")
+			if err := os.WriteFile(targetPath, []byte(tc.input), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if err := applyAgentsBlock(targetPath, []byte(newBlock)); err != nil {
+				t.Fatal(err)
+			}
+			got := readFileString(t, targetPath)
+			want := tc.prefix + wrapped + tc.suffix
+			if got != want {
+				t.Fatalf("block replacement lost surrounding content\n got: %q\nwant: %q", got, want)
+			}
+			if strings.Contains(got, "stale block") {
+				t.Fatalf("stale managed block content survived: %q", got)
+			}
+
+			// The same call twice must be a no-op (idempotent replacement).
+			if err := applyAgentsBlock(targetPath, []byte(newBlock)); err != nil {
+				t.Fatal(err)
+			}
+			if again := readFileString(t, targetPath); again != got {
+				t.Fatalf("second apply changed AGENTS.md\nfirst:  %q\nsecond: %q", got, again)
+			}
+		})
+	}
+}
+
+// readFileString reads a file as a string, failing the test on error.
+func readFileString(t *testing.T, path string) string {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
+}
+
 func TestPackagedSkillPointersResolve(t *testing.T) {
 	repoRoot := filepath.Clean(filepath.Join("..", ".."))
 	assertSkillPointersResolve(t, filepath.Join(repoRoot, "assets", "skills"))

@@ -12,11 +12,14 @@ import (
 // wantManagedGitignoreEntries mirrors the per-machine deploy artifact
 // entries pinned by the deploy-artifact-localization design
 // (d-artifact-localization): the per-host agent directories, the pi
-// extension directory, the skills directory, and the .flowforge/config.yaml
-// single-file entry (the rest of .flowforge/ — e.g. subagents/ custom
-// sources — stays committable, so a bare `.flowforge/` entry is wrong).
+// extension directory, the skills directory, the per-machine .flowforge/
+// state and grant artifacts, and the .flowforge/config.yaml single-file
+// entry (the rest of .flowforge/ — e.g. subagents/ custom sources — stays
+// committable, so a bare `.flowforge/` entry is wrong).
 var wantManagedGitignoreEntries = []string{
 	".flowforge/agent-model-state.json",
+	".flowforge/model-set.active",
+	".flowforge/test-author-grants/",
 	".claude/agents/",
 	".opencode/agent/",
 	".codex/agents/",
@@ -137,6 +140,71 @@ func TestGitignoreAppendIsIdempotentAndPreservesUserContent(t *testing.T) {
 	}
 	if !bytes.Equal(first, second) {
 		t.Fatalf("repeat ensure call changed .gitignore:\nfirst:\n%s\nsecond:\n%s", first, second)
+	}
+}
+
+// TestEnsureDeployArtifactGitignoreInsertsIntoExistingBlock verifies the
+// incremental path: a .gitignore already carrying the managed block header
+// (written by an older flowforge, so two managed entries are missing) gains
+// the missing entries inside that block, keeps the header exactly once, and
+// preserves user rules written before the block verbatim.
+func TestEnsureDeployArtifactGitignoreInsertsIntoExistingBlock(t *testing.T) {
+	projectRoot := t.TempDir()
+	gitignorePath := filepath.Join(projectRoot, ".gitignore")
+	seed := "# user ignore rules\nnode_modules/\n\n" +
+		"# flowforge: managed deploy artifacts (per-machine)\n" +
+		".flowforge/agent-model-state.json\n" +
+		".claude/agents/\n" +
+		".opencode/agent/\n" +
+		".codex/agents/\n" +
+		".pi/agents/\n" +
+		".pi/extensions/\n" +
+		".agents/\n" +
+		".flowforge/config.yaml\n"
+	if err := os.WriteFile(gitignorePath, []byte(seed), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := ensureDeployArtifactGitignore(projectRoot); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(gitignorePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	content := string(data)
+
+	const marker = "# flowforge: managed deploy artifacts (per-machine)"
+	if n := strings.Count(content, marker); n != 1 {
+		t.Fatalf("managed block header appears %d times, want exactly 1:\n%s", n, content)
+	}
+	counts := gitignoreLineCounts(content)
+	for _, entry := range wantManagedGitignoreEntries {
+		if counts[entry] != 1 {
+			t.Errorf("gitignore entry %q appears %d times, want exactly 1:\n%s", entry, counts[entry], content)
+		}
+	}
+	if !strings.HasPrefix(content, "# user ignore rules\nnode_modules/\n") {
+		t.Fatalf("user content was not preserved verbatim:\n%s", content)
+	}
+	// The managed entries must stay inside the flowforge block, not after it:
+	// no user rule may sit between the header and a managed entry.
+	blockStart := strings.Index(content, marker)
+	for _, entry := range wantManagedGitignoreEntries {
+		if idx := strings.Index(content, entry); idx < blockStart {
+			t.Errorf("managed entry %q was inserted outside the flowforge block:\n%s", entry, content)
+		}
+	}
+
+	if err := ensureDeployArtifactGitignore(projectRoot); err != nil {
+		t.Fatal(err)
+	}
+	second, err := os.ReadFile(gitignorePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(data, second) {
+		t.Fatalf("repeat ensure call changed .gitignore:\nfirst:\n%s\nsecond:\n%s", data, second)
 	}
 }
 

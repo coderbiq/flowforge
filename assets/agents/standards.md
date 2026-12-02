@@ -42,7 +42,7 @@ Each extracted standard uses this format:
 After extraction, the ticket must carry one of these states so the implementer's pre-flight check can proceed:
 
 - `must`/`must not` statements present → extraction done, proceed.
-- `standards: none found per guide` → extraction attempted but no applicable standards found for this ticket; proceed.
+- `standards: none found` → extraction attempted but no applicable standards found for this ticket; proceed. (The older form `standards: none found per guide` is still accepted for compatibility.)
 - `standards: pending` → extraction not yet done; implementer returns the ticket to Plan.
 
 Tickets without a Write set (pure documentation changes) do not require extraction markers.

@@ -12,7 +12,7 @@ func CompileCodex(def *Definition) ([]byte, error) {
 
 func CompileCodexWithOptions(def *Definition, opts CompileOptions) ([]byte, error) {
 	sandboxMode := "workspace-write"
-	if def.Permission == "read-only" {
+	if isReadOnlyPermission(def.Permission) {
 		sandboxMode = "read-only"
 	}
 

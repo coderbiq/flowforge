@@ -71,7 +71,7 @@ interface FlowForgeProjectConfig {
  * defaults without error.
  */
 export function readFlowForgeConfig(configPath: string): FlowForgeProjectConfig {
-	const result: FlowForgeProjectConfig = { docsDir: "docs", testFileGlobs: [], disableTestGuard: false, disableRawScriptModelGuard: false };
+	const result: FlowForgeProjectConfig = { docsDir: "ff-wiki", testFileGlobs: [], disableTestGuard: false, disableRawScriptModelGuard: false };
 	let text: string;
 	try {
 		text = readFileSync(configPath, "utf8");
@@ -91,7 +91,7 @@ export function readFlowForgeConfig(configPath: string): FlowForgeProjectConfig 
 		if (topKey && indent === 0) {
 			inAgents = topKey[1] === "agents";
 			if (!inAgents && topKey[1] === "docs_dir") {
-				result.docsDir = unquote(trimmed.slice(topKey[0].length)) || "docs";
+				result.docsDir = unquote(trimmed.slice(topKey[0].length)) || "ff-wiki";
 			}
 			lastKey = "";
 			continue;

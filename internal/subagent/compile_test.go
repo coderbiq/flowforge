@@ -404,7 +404,7 @@ func TestCompilePiFields(t *testing.T) {
 		}
 		// read-only permission compiles to a strict read-tool allowlist.
 		tools, hasTools := parsed["tools"].([]interface{})
-		if def.Permission == "read-only" {
+		if isReadOnlyPermission(def.Permission) {
 			if !hasTools || len(tools) != 4 {
 				t.Errorf("CompilePi(%s): read-only tools allowlist = %v", def.Name, parsed["tools"])
 			} else {
@@ -526,5 +526,89 @@ func TestDefaultCompilationFrozenBeforeModelReasoning(t *testing.T) {
 				t.Fatalf("default bytes changed: %s\nwant: %s", got, tc.expected)
 			}
 		})
+	}
+}
+
+// TestIsReadOnlyPermissionMatchesBothLabels pins the shared permission
+// classifier: `review-read-only` is a read-only surface too, so it must not
+// fall through to a writable compile.
+func TestIsReadOnlyPermissionMatchesBothLabels(t *testing.T) {
+	for _, perm := range []string{"read-only", "review-read-only"} {
+		if !isReadOnlyPermission(perm) {
+			t.Errorf("isReadOnlyPermission(%q) = false, want true", perm)
+		}
+	}
+	for _, perm := range []string{"", "workspace-write", "ticket-write-set", "requirement-authority", "design-authority", "ticket-authority", "read-only-ish"} {
+		if isReadOnlyPermission(perm) {
+			t.Errorf("isReadOnlyPermission(%q) = true, want false", perm)
+		}
+	}
+}
+
+// TestFrontendReviewerCompilesReadOnly reproduces the structural gap this
+// ticket closes: flowforge-frontend-reviewer declares `permission:
+// review-read-only`, which used to compile to a writable agent. It must now
+// compile to PI's read-tool allowlist and Codex's read-only sandbox, while a
+// workspace-write role keeps a writable sandbox and no PI allowlist.
+func TestFrontendReviewerCompilesReadOnly(t *testing.T) {
+	dir := testAssetsDir(t)
+	def, err := Parse(filepath.Join(dir, "flowforge-frontend-reviewer.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if def.Permission != "review-read-only" {
+		t.Fatalf("fixture drift: permission = %q, want review-read-only", def.Permission)
+	}
+
+	piOut, err := CompilePi(def)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fm, _, ok := splitFrontmatter(piOut)
+	if !ok {
+		t.Fatal("PI frontmatter delimiters missing")
+	}
+	var piParsed struct {
+		Tools []string `yaml:"tools"`
+	}
+	if err := yaml.Unmarshal(fm, &piParsed); err != nil {
+		t.Fatal(err)
+	}
+	wantTools := []string{"read", "grep", "find", "ls"}
+	if len(piParsed.Tools) != len(wantTools) {
+		t.Fatalf("PI tools for review-read-only = %v, want %v", piParsed.Tools, wantTools)
+	}
+	for i, want := range wantTools {
+		if piParsed.Tools[i] != want {
+			t.Errorf("PI tools[%d] = %q, want %q", i, piParsed.Tools[i], want)
+		}
+	}
+
+	codexOut, err := CompileCodex(def)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(codexOut), `sandbox_mode = "read-only"`) {
+		t.Fatalf("Codex compile for review-read-only missing read-only sandbox: %s", codexOut)
+	}
+
+	// Counterexample: the writable role must stay writable on both hosts.
+	writer, err := Parse(filepath.Join(dir, "flowforge-implementer.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	writerCodex, err := CompileCodex(writer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(writerCodex), `sandbox_mode = "workspace-write"`) {
+		t.Fatalf("writable role lost workspace-write sandbox: %s", writerCodex)
+	}
+	writerPi, err := CompilePi(writer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(writerPi), "tools:") {
+		t.Fatalf("writable role gained a PI read-tool allowlist: %s", writerPi)
 	}
 }

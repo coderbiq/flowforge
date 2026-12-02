@@ -6,6 +6,15 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
+// isReadOnlyPermission reports whether a frontmatter permission label must
+// compile to a host-enforced read-only surface. Both `read-only` and
+// `review-read-only` mean "no workspace writes"; the latter only adds the
+// review axis name, so letting it fall through would silently downgrade a
+// review role to a writable sandbox.
+func isReadOnlyPermission(perm string) bool {
+	return perm == "read-only" || perm == "review-read-only"
+}
+
 // CompilePi generates a PI (pi-subagents) native agent definition file with
 // zero options; behavior is identical to CompilePiWithOptions with empty
 // options.
@@ -47,7 +56,7 @@ func CompilePiWithOptions(def *Definition, opts CompileOptions) ([]byte, error) 
 	}
 	// read-only permission compiles to a strict read-tool allowlist, the
 	// PI equivalent of Codex's sandbox_mode = "read-only".
-	if def.Permission == "read-only" {
+	if isReadOnlyPermission(def.Permission) {
 		fm.Tools = []string{"read", "grep", "find", "ls"}
 	}
 

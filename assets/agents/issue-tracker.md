@@ -64,7 +64,7 @@ events:
 
 ### Standards marker states and frontier exclusion
 
-A non-terminal ticket with a Write set must carry one of three markers in Constraints: a `must`/`must not` clause, `standards: none found per guide`, or `standards: pending`. A missing marker is a `standards-marker-missing` blocker; `standards: pending` is a `standards-pending` warning. Frontier excludes both an unwaived `standards-marker-missing` ticket and a `standards: pending` ticket from Ready (repair guidance on stderr), as it excludes journal-gated tickets. Terminal tickets are not checked.
+A non-terminal ticket with a Write set must carry one of three markers in Constraints: a `must`/`must not` clause, `standards: none found`, or `standards: pending`. The older `standards: none found per guide` spelling continues to be accepted for compatibility. A missing marker is a `standards-marker-missing` blocker; `standards: pending` is a `standards-pending` warning. Frontier excludes both an unwaived `standards-marker-missing` ticket and a `standards: pending` ticket from Ready (repair guidance on stderr), as it excludes journal-gated tickets. Terminal tickets are not checked.
 
 ## Deterministic checks
 
