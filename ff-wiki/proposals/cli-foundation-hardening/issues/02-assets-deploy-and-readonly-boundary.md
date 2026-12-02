@@ -13,7 +13,7 @@ flowforge:
 # 02: 受管部署安全边界、前端审查只读编译与 PI 默认目录对齐
 
 **Blocked by:** None
-**Status:** open
+**Status:** closed
 **Mode:** lightweight
 
 ## Delivery
@@ -254,6 +254,14 @@ seed := "# user ignore rules\nnode_modules/\n\n" +
 - 附加：`gofmt -l internal/command/init_test.go` 无输出。
 
 **write-set 合规**：本次 diff 仅 `internal/command/init_test.go`（`git diff --stat` = 1 file changed，16 insertions(+)，6 deletions(-)）+ 本票面文本（证据与本节）；未改 `internal/command/assets_deploy.go` 或其他生产代码、未改 Changes 1–5 产物、未触碰 `.flowforge/`、未改 `**Status:**`、未调用 review、未 push。测试写保护：`flowforge_test_authority` 在 grant `status=valid`（role `refine`，paths `["internal/command/init_test.go"]`）后才修改该文件。
+
+## Completion evidence
+
+- 交付行为：`applyAgentsBlock` 刷新受管区块时完整保留 `<!-- FLOWFORGE:START -->` 之前与 `<!-- FLOWFORGE:END -->` 之后的用户内容（4 种边界 + 幂等），无标记/文件不存在分支语义不变；托管 `.gitignore` 新增 `.flowforge/model-set.active` 与 `.flowforge/test-author-grants/`（`.flowforge/config.yaml` 保持单文件、未引入 `.flowforge/` 整目录忽略），已有 marker 时缺失条目插入现有块且 marker 严格 1 个；`internal/subagent` 新增共享 `isReadOnlyPermission`，`review-read-only` 在 PI 编译为 `tools: [read, grep, find, ls]`、Codex 为 `sandbox_mode = "read-only"`，`workspace-write` 不受影响；`flowforge-frontend-reviewer.md` 与 `ff-wiki/CONTEXT.md` Permission label 对齐「主会话 Owner、只读叶子、不规划 Fix」契约（`returns_to: [flowforge-implementer, flowforge-architect]`）；受管文档统一推荐 `standards: none found` 并注明旧写法兼容；`assets/pi/flowforge.ts` 默认与空值回退 `docsDir` 改为 `ff-wiki`；`make sync-assets` 后 `diff -rq assets internal/command/assets` 空输出。
+- 命令与结果（Implementation note + 主会话独立复跑）：`go test -v ./internal/command -run "TestApplyAgentsBlock|TestUpgradeSyncManagesGitignore|TestEnsureDeployArtifactGitignore|TestGitignore"` exit 0（5 顶层测试含 4 边界子用例）；`go test -v ./internal/subagent` exit 0（19 顶层 / 31 含子测试；`TestDefaultCompilationFrozenBeforeModelReasoning` 零 diff 全绿）；`node --experimental-strip-types` 实测 `readFlowForgeConfig` 4 组（缺失文件 / 无键 / 显式键 / 空值 → `ff-wiki` / `ff-wiki` / `custom-wiki` / `ff-wiki`）；`make sync-assets && diff -rq` exit 0；真实二进制 `init && agents deploy` 端到端验证 PI 审查角色只读白名单与 Codex `read-only`、增量 gitignore 场景 `MARKER_COUNT=1`；`go test ./internal/...` 5 ok / 0 FAIL；`golangci-lint ./internal/subagent/... ./internal/command/...` 基线 31 = HEAD 31。
+- 双轴与处置（Round 1，reviewer `flowforge-reviewer`）：Spec 轴 2.1–2.4 与受管文档/角色契约全部对齐，1 项 Minor——`TestEnsureDeployArtifactGitignoreInsertsIntoExistingBlock` 弱断言（`idx < blockStart`）无法区分设计 2.2 否决的「追加到文件末尾」方案 → Fix Change 6 已执行（种子追加尾部用户规则，断言 `blockStart < idx < tailStart`），主会话变异测试证实被否决方案现在必然失败（`idx=254/282 > tailStart=230`）；Standards 轴 1 项 Minor——Implementation note 陈旧 SHA `492b5ae` → 主会话更正为 `466c618`；1 项 Note——`assets_deploy.go` 三次 `strings.Split` 可复用 → authority-owned disposition：记录不处理。无 Design return、无 Repair ticket。
+- 偏差与处置：无写集补充（grant 恰覆盖 Write set 内 3 个测试文件；`compile_pi_test.go` 虽存在但不在写集，经核实无需改动）。范围外观察记录：本仓根 `.gitignore` 的 `.flowforge/` 整目录忽略与双 marker 头为历史状态；`flowforge.ts` `unquote` 对 `docs_dir: ""  # c` 的行为为基线既有。
+- 实现引用：commit `466c618`（Changes 1–5，12 文件）、`d1cba16`（Round 1 记录 + Fix 6 创建）、`3c04dc9`（Fix 6）；变更集 `12f3b17..3c04dc9`。
 
 ## Review rounds
 
