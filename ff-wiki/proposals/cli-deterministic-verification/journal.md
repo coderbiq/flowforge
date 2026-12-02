@@ -12,6 +12,8 @@ flowforge:
     - {round: 1, action: round-close, reason: Tickets 01 and 02 closed after dual-axis review, source: verification, ts: "2026-12-02T13:19:54Z", by: flowforge-review}
     - {round: 1, stage: review, action: done, reason: Ticket 03 Round 2 pass; Fix 5 closed, source: verification, ts: "2026-12-02T13:41:29Z", by: flowforge-review, artifacts: [issues/03-frontier-refine-routing-and-assets.md]}
     - {round: 1, action: round-close, reason: All three tickets closed; final CLI gates pending, source: verification, ts: "2026-12-02T13:41:29Z", by: flowforge-review}
+    - {round: 1, stage: review, action: done, reason: "MacBook 独立验收通过: 修复 YAML flow 转义, 写前预校验与重复辅助函数", ts: "2026-12-02T14:12:10Z", by: flowforge-review, artifacts: [internal/command/journal.go, internal/command/journal_test.go, internal/command/verify.go, internal/verify/ticket_writer.go]}
+    - {round: 1, action: round-close, reason: "MacBook 终审收口, 准备合并 main 并归档", source: review, ts: "2026-12-02T14:12:10Z", by: flowforge-review}
 ---
 
 ## NUC delivery record

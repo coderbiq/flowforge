@@ -489,7 +489,7 @@ func listProposals(proposalsDir string) ([]string, error) {
 	return names, nil
 }
 
-func writeJournalFile(path, proposalName string, events []tracker.JournalEvent) error {
+func renderJournalFile(proposalName string, events []tracker.JournalEvent) string {
 	var b strings.Builder
 	b.WriteString("---\n")
 	b.WriteString("flowforge:\n")
@@ -502,8 +502,12 @@ func writeJournalFile(path, proposalName string, events []tracker.JournalEvent) 
 	}
 	b.WriteString("---\n")
 	b.WriteString("# Journal: " + proposalName + "\n")
+	return b.String()
+}
 
-	if err := os.WriteFile(path, []byte(b.String()), 0o644); err != nil {
+func writeJournalFile(path, proposalName string, events []tracker.JournalEvent) error {
+	content := renderJournalFile(proposalName, events)
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
 		return fmt.Errorf("writing %s: %w", path, err)
 	}
 	return nil
@@ -525,16 +529,21 @@ func appendForceInitEvent(path, reason, ts string) error {
 // is created as a standard schema v1 skeleton holding that first event, and an
 // existing file receives the entry at the end of its `events:` block, never
 // outside the closing `---`, never rewriting or deleting a historical line.
-// The write is followed by a frontmatter YAML re-read so a malformed insertion
-// can never land silently (design 2.2).
+// The rendered content is validated in memory before writing to disk, followed
+// by a post-write frontmatter YAML re-read so a malformed insertion can never
+// corrupt journal.md (design 2.2).
 func appendJournalEvent(path, proposalName string, event tracker.JournalEvent) error {
 	exists, err := journalFileExists(path)
 	if err != nil {
 		return err
 	}
 	if !exists {
-		if err := writeJournalFile(path, proposalName, []tracker.JournalEvent{event}); err != nil {
+		candidate := renderJournalFile(proposalName, []tracker.JournalEvent{event})
+		if err := verifyJournalFrontmatterContent(path, candidate, &event); err != nil {
 			return err
+		}
+		if err := os.WriteFile(path, []byte(candidate), 0o644); err != nil {
+			return fmt.Errorf("writing %s: %w", path, err)
 		}
 		return verifyJournalFrontmatter(path)
 	}
@@ -610,8 +619,12 @@ func appendJournalEvent(path, proposalName string, event tracker.JournalEvent) e
 	updated = append(updated, lines[eventsIdx+1:blockEnd]...)
 	updated = append(updated, entry)
 	updated = append(updated, lines[blockEnd:]...)
+	candidate := strings.Join(updated, "\n")
 
-	if err := os.WriteFile(path, []byte(strings.Join(updated, "\n")), 0o644); err != nil {
+	if err := verifyJournalFrontmatterContent(path, candidate, &event); err != nil {
+		return err
+	}
+	if err := os.WriteFile(path, []byte(candidate), 0o644); err != nil {
 		return fmt.Errorf("writing %s: %w", path, err)
 	}
 	return verifyJournalFrontmatter(path)
@@ -669,7 +682,19 @@ func journalEventsFromFile(path string) ([]tracker.JournalEvent, error) {
 // frontmatter still parses as YAML, keeping a malformed insertion from landing
 // silently (requirement: the file must parse warning-free afterwards).
 func verifyJournalFrontmatter(path string) error {
-	frontmatter, err := journalFrontmatter(path)
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return fmt.Errorf("journal self-check failed: read journal %s: %w", path, err)
+	}
+	return verifyJournalFrontmatterContent(path, string(data), nil)
+}
+
+// verifyJournalFrontmatterContent parses candidate journal markdown in memory
+// and, when wantLast is non-nil, verifies that the final parsed event matches
+// the intended event fields (catching silent YAML flow-mapping splits before
+// writing to disk).
+func verifyJournalFrontmatterContent(path, content string, wantLast *tracker.JournalEvent) error {
+	frontmatter, err := splitJournalFrontmatter(path, content)
 	if err != nil {
 		return fmt.Errorf("journal self-check failed: %w", err)
 	}
@@ -681,6 +706,22 @@ func verifyJournalFrontmatter(path string) error {
 	}
 	if err := yaml.Unmarshal([]byte(frontmatter), &probe); err != nil {
 		return fmt.Errorf("journal self-check failed: %s is not valid YAML: %w", path, err)
+	}
+	if wantLast != nil {
+		if len(probe.FlowForge.Events) == 0 {
+			return fmt.Errorf("journal self-check failed: %s parsed 0 events after append", path)
+		}
+		got := probe.FlowForge.Events[len(probe.FlowForge.Events)-1]
+		if got.Round != wantLast.Round ||
+			got.Stage != wantLast.Stage ||
+			got.Action != wantLast.Action ||
+			got.Reason != wantLast.Reason ||
+			got.Source != wantLast.Source ||
+			got.Ts != wantLast.Ts ||
+			got.By != wantLast.By ||
+			strings.Join(got.Artifacts, "\x00") != strings.Join(wantLast.Artifacts, "\x00") {
+			return fmt.Errorf("journal self-check failed: rendered event round-trip mismatch in %s", path)
+		}
 	}
 	return nil
 }
@@ -725,16 +766,40 @@ func journalEventLine(indent string, event tracker.JournalEvent) string {
 	return indent + "- {" + strings.Join(fields, ", ") + "}"
 }
 
-// yamlScalar renders a single-line YAML scalar, quoting it when the plain form
-// would change meaning.
+// yamlScalar renders a single-line YAML scalar safe inside YAML flow
+// collections (`{...}` and `[...]`). Block-level yaml.Marshal leaves flow
+// indicators like `,`, `[`, `]`, `{`, `}` unquoted, which would silently split
+// or break a flow mapping/sequence, so any value containing flow indicators or
+// special punctuation is emitted as a double-quoted YAML scalar (preserving
+// readable UTF-8).
 func yamlScalar(value string) string {
+	quoteDouble := func(v string) string {
+		node := &yaml.Node{
+			Kind:  yaml.ScalarNode,
+			Tag:   "!!str",
+			Value: v,
+			Style: yaml.DoubleQuotedStyle,
+		}
+		data, err := yaml.Marshal(node)
+		if err != nil {
+			return strconv.Quote(v)
+		}
+		rendered := strings.TrimSuffix(string(data), "\n")
+		if strings.Contains(rendered, "\n") {
+			return strconv.Quote(v)
+		}
+		return rendered
+	}
+	if value == "" || strings.TrimSpace(value) != value || strings.ContainsAny(value, ",[]{}?:&*!|>'\"%@`#\n\r\t") {
+		return quoteDouble(value)
+	}
 	data, err := yaml.Marshal(value)
 	if err != nil {
-		return strconv.Quote(value)
+		return quoteDouble(value)
 	}
 	rendered := strings.TrimSuffix(string(data), "\n")
-	if strings.Contains(rendered, "\n") {
-		return strconv.Quote(value)
+	if strings.ContainsAny(rendered, ",[]{}\n\r") {
+		return quoteDouble(value)
 	}
 	return rendered
 }

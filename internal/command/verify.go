@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"time"
 
@@ -303,10 +302,10 @@ func emitVerifyOutput(cmd *cobra.Command, out *verifyOutput, asJSON bool) {
 
 	cmd.Printf("verify: %s\n", out.Command)
 	cmd.Printf("  ticket:  %s\n", out.Ticket)
-	cmd.Printf("  changes: %s\n", joinIntList(out.Changes))
+	cmd.Printf("  changes: %s\n", verify.FormatChangeNumbers(out.Changes))
 	cmd.Printf("  exit:    %d\n", out.ExitCode)
 	if len(out.Checked) > 0 {
-		cmd.Printf("  checked: %s\n", joinIntList(out.Checked))
+		cmd.Printf("  checked: %s\n", verify.FormatChangeNumbers(out.Checked))
 	}
 	if out.Log != "" {
 		cmd.Printf("  log:     %s\n", out.Log)
@@ -317,12 +316,4 @@ func emitVerifyOutput(cmd *cobra.Command, out *verifyOutput, asJSON bool) {
 	if out.Tripped {
 		cmd.Printf("  breaker: tripped (threshold %d)\n", out.MaxFailures)
 	}
-}
-
-func joinIntList(values []int) string {
-	parts := make([]string, 0, len(values))
-	for _, v := range values {
-		parts = append(parts, strconv.Itoa(v))
-	}
-	return strings.Join(parts, ", ")
 }

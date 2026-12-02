@@ -135,27 +135,12 @@ type WriteRequest struct {
 // outside the Changes block (notably `## Constraints` and later sections) is
 // ever modified.
 func WriteEvidence(req WriteRequest) ([]int, error) {
-	body, err := os.ReadFile(req.TicketPath)
+	lines, headings, missing, err := readChangesSection(req.TicketPath, req.Numbers)
 	if err != nil {
-		return nil, fmt.Errorf("verify: reading ticket %s: %w", req.TicketPath, err)
-	}
-	content := string(body)
-	lines := strings.Split(content, "\n")
-
-	headings := locateChanges(lines)
-	if !headings.found {
-		return nil, fmt.Errorf("verify: ticket %s has no `## Changes` section", req.TicketPath)
-	}
-
-	present := changeNumbersIn(lines, headings.start, headings.end)
-	var missing []int
-	for _, n := range req.Numbers {
-		if !present[n] {
-			missing = append(missing, n)
-		}
+		return nil, err
 	}
 	if len(missing) > 0 {
-		return nil, fmt.Errorf("verify: %s has no Change %s inside `## Changes`", req.TicketPath, formatChangeNumbers(missing))
+		return nil, fmt.Errorf("verify: %s has no Change %s inside `## Changes`", req.TicketPath, FormatChangeNumbers(missing))
 	}
 
 	checked := req.Check && req.Evidence.ExitCode == 0
@@ -188,14 +173,19 @@ func WriteEvidence(req WriteRequest) ([]int, error) {
 // the ticket's `## Changes` block. Callers use it to fail fast before running
 // the verification command.
 func MissingChangeNumbers(ticketPath string, numbers []int) ([]int, error) {
+	_, _, missing, err := readChangesSection(ticketPath, numbers)
+	return missing, err
+}
+
+func readChangesSection(ticketPath string, numbers []int) ([]string, changesBlock, []int, error) {
 	body, err := os.ReadFile(ticketPath)
 	if err != nil {
-		return nil, fmt.Errorf("verify: reading ticket %s: %w", ticketPath, err)
+		return nil, changesBlock{}, nil, fmt.Errorf("verify: reading ticket %s: %w", ticketPath, err)
 	}
 	lines := strings.Split(string(body), "\n")
 	headings := locateChanges(lines)
 	if !headings.found {
-		return nil, fmt.Errorf("verify: ticket %s has no `## Changes` section", ticketPath)
+		return nil, changesBlock{}, nil, fmt.Errorf("verify: ticket %s has no `## Changes` section", ticketPath)
 	}
 	present := changeNumbersIn(lines, headings.start, headings.end)
 	var missing []int
@@ -204,13 +194,11 @@ func MissingChangeNumbers(ticketPath string, numbers []int) ([]int, error) {
 			missing = append(missing, n)
 		}
 	}
-	return missing, nil
+	return lines, headings, missing, nil
 }
 
-// FormatChangeNumbers renders Change numbers for diagnostics.
-func FormatChangeNumbers(numbers []int) string { return formatChangeNumbers(numbers) }
-
-func formatChangeNumbers(numbers []int) string {
+// FormatChangeNumbers renders Change numbers for diagnostics and CLI output.
+func FormatChangeNumbers(numbers []int) string {
 	parts := make([]string, 0, len(numbers))
 	for _, n := range numbers {
 		parts = append(parts, strconv.Itoa(n))

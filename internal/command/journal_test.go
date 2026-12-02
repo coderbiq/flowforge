@@ -909,3 +909,60 @@ func TestJournalRecordJSONOutputAndCatalogStaysClean(t *testing.T) {
 		t.Fatalf("folded recorded journal = %+v", state)
 	}
 }
+
+func TestJournalRecordPreservesFlowMetacharactersAndProtectsDiskOnError(t *testing.T) {
+	root, docsDir := journalTestProject(t)
+	withWorkingDir(t, root)
+	journalWriteProposal(t, docsDir, "demo", "requirements.md")
+
+	reasonWithComma := "aligned, no changes: ok"
+	if _, stderr, err := executeJournalRecord(t, "--proposal", "demo",
+		"--stage", "align", "--action", "skipped", "--by", "flowforge-align",
+		"--reason", reasonWithComma); err != nil {
+		t.Fatalf("journal record comma reason failed: %v (stderr: %s)", err, stderr)
+	}
+
+	reasonWithBrackets := "fix {brace} and [bracket], 中文保留"
+	if _, stderr, err := executeJournalRecord(t, "--proposal", "demo",
+		"--stage", "design", "--action", "done", "--by", "team [core]",
+		"--reason", reasonWithBrackets,
+		"--artifacts", "docs/v1[draft].md,docs/{spec}.md"); err != nil {
+		t.Fatalf("journal record brackets failed: %v (stderr: %s)", err, stderr)
+	}
+
+	path := journalPath(docsDir, "demo")
+	events := readJournalEvents(t, path)
+	if len(events) != 2 {
+		t.Fatalf("expected 2 events, got %d: %+v", len(events), events)
+	}
+	if events[0].Reason != reasonWithComma {
+		t.Fatalf("comma reason truncated/corrupted: got %q want %q", events[0].Reason, reasonWithComma)
+	}
+	if events[1].Reason != reasonWithBrackets || events[1].By != "team [core]" {
+		t.Fatalf("bracket fields corrupted: got %+v", events[1])
+	}
+	if len(events[1].Artifacts) != 2 || events[1].Artifacts[0] != "docs/v1[draft].md" || events[1].Artifacts[1] != "docs/{spec}.md" {
+		t.Fatalf("bracket artifacts corrupted: got %#v", events[1].Artifacts)
+	}
+	if diagnostics := journalInvalidEventDiagnostics(t, filepath.Join(docsDir, "proposals")); len(diagnostics) != 0 {
+		t.Fatalf("expected 0 journal diagnostics, got %+v", diagnostics)
+	}
+
+	// Pre-write validation must reject corrupted candidate content without
+	// mutating an existing journal on disk.
+	beforeBytes, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	corrupted := "---\nflowforge:\n  schema: 1\n  role: journal\n  events:\n    - {round: 1, action: done, reason: bad, split}\n---\n"
+	if err := verifyJournalFrontmatterContent(path, corrupted, &tracker.JournalEvent{Round: 1, Action: "done", Reason: "bad, split"}); err == nil {
+		t.Fatalf("expected pre-write content verifier to reject split flow mapping")
+	}
+	afterBytes, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(beforeBytes) != string(afterBytes) {
+		t.Fatalf("journal file changed despite pre-write rejection")
+	}
+}
