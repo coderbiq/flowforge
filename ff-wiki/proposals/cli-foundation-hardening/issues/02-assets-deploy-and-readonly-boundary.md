@@ -72,6 +72,7 @@ See the design authority at [assets-and-subagents](../design.md#assets-and-subag
   - output: `--- PASS: TestApplyAgentsBlockPreservesUserContentOutsideBlock (0.00s)`（子用例 `before_and_after`/`after_only`/`before_only`/`neither` 全 PASS） / `--- PASS: TestGitignoreAppendIsIdempotentAndPreservesUserContent (0.00s)` / `--- PASS: TestEnsureDeployArtifactGitignoreInsertsIntoExistingBlock (0.00s)` / `--- PASS: TestUpgradeSyncManagesGitignore (0.08s)` / `--- PASS: TestGitignoreTrackedArtifactGuidance (0.03s)` / `ok  \tflowforge/internal/command\t0.119s` / lint `init_test.go` 命中 0 / `go test ./internal/...` 5 ok（`internal/command` 2.958s、`internal/config`、`internal/subagent`、`internal/tracker` 0.647s、`internal/update`）0 FAIL
   - artifact: internal/command/init_test.go
 
+## Constraints
 
 - must not 在 `assets/` 中写入本仓库专用的双机拓扑、本机路径或 Repo ID — [AGENTS.md](../../../../AGENTS.md#boundaries)
 - must 修改 `assets/` 后同步 `internal/command/assets/`（`make sync-assets`）并保证 `go test ./internal/...` 全绿 — [AGENTS.md](../../../../AGENTS.md#commands)
