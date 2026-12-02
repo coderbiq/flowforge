@@ -56,6 +56,8 @@ Thumbs.db
 .opencode
 competitor-reports
 # flowforge: managed deploy artifacts (per-machine)
+.flowforge/model-set.active
+.flowforge/test-author-grants/
 .claude/agents/
 .opencode/agent/
 .codex/agents/

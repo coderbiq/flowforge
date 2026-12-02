@@ -84,11 +84,11 @@ flowforge:
 
 ## Standards clauses
 
-- must not 在 `assets/` 中写入本仓库专用的双机拓扑、本机路径或 Repo ID — [AGENTS.md](../../../AGENTS.md#boundaries) [Constraints]
-- must 修改 `assets/` 后同步 `internal/command/assets/`（`make sync-assets`）并保证 `go test ./internal/...` 全绿 — [AGENTS.md](../../../AGENTS.md#commands) [Constraints]
-- must not 修改 Issue Schema 头规范或变更现有 CLI 参数签名 — [AGENTS.md](../../../AGENTS.md#boundaries) [Constraints]
-- must 保持托管 `.gitignore` 对 `.flowforge/config.yaml` 与 per-machine 产物的精确忽略，禁止整目录忽略 `.flowforge/` — [ADR 0002](../../adr/0002-deploy-artifact-localization-and-model-chain.md) [Constraints]
-- must 保持 `ff-wiki/CONTEXT.md` 中 `Permission label` 词条与编译层实际只读行为一致 — [CONTEXT.md](../../CONTEXT.md#glossary) [Conventions]
+- must not 在 `assets/` 中写入本仓库专用的双机拓扑、本机路径或 Repo ID — [AGENTS.md](../../../../../AGENTS.md#boundaries) [Constraints]
+- must 修改 `assets/` 后同步 `internal/command/assets/`（`make sync-assets`）并保证 `go test ./internal/...` 全绿 — [AGENTS.md](../../../../../AGENTS.md#commands) [Constraints]
+- must not 修改 Issue Schema 头规范或变更现有 CLI 参数签名 — [AGENTS.md](../../../../../AGENTS.md#boundaries) [Constraints]
+- must 保持托管 `.gitignore` 对 `.flowforge/config.yaml` 与 per-machine 产物的精确忽略，禁止整目录忽略 `.flowforge/` — [ADR 0002](../../../../adr/0002-deploy-artifact-localization-and-model-chain.md) [Constraints]
+- must 保持 `ff-wiki/CONTEXT.md` 中 `Permission label` 词条与编译层实际只读行为一致 — [CONTEXT.md](../../../../CONTEXT.md#glossary) [Conventions]
 
 ## 验证策略
 

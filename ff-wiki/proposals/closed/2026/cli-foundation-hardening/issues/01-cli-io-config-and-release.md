@@ -75,9 +75,9 @@ See the design authority at [cli-gates-and-io](../design.md#cli-gates-and-io) an
 
 ## Constraints
 
-- must not 在 `assets/` 中写入本仓库专用的双机拓扑、本机路径或 Repo ID — [AGENTS.md](../../../../AGENTS.md#boundaries)
-- must 修改 `assets/` 后同步 `internal/command/assets/`（`make sync-assets`）并保证 `go test ./internal/...` 全绿 — [AGENTS.md](../../../../AGENTS.md#commands)
-- must not 修改 Issue Schema 头规范或变更现有 CLI 参数签名 — [AGENTS.md](../../../../AGENTS.md#boundaries)
+- must not 在 `assets/` 中写入本仓库专用的双机拓扑、本机路径或 Repo ID — [AGENTS.md](../../../../../../AGENTS.md#boundaries)
+- must 修改 `assets/` 后同步 `internal/command/assets/`（`make sync-assets`）并保证 `go test ./internal/...` 全绿 — [AGENTS.md](../../../../../../AGENTS.md#commands)
+- must not 修改 Issue Schema 头规范或变更现有 CLI 参数签名 — [AGENTS.md](../../../../../../AGENTS.md#boundaries)
 - 保持 `internal/command/output_budget_test.go`（直接调 `newFrontierCmd()`/`newCheckCmd()` 且不调 `NewRootCmd()`）全部通过，不破坏 16KB 输出预算断言。
 - 本票测试文件修改仅限于覆盖本票新增/修复行为（如需通过 PI `flowforge_test_authority` 授权，由主会话按本票写集授权）。
 - Write set: `internal/tracker/catalog_standards.go`, `internal/tracker/catalog_standards_test.go`, `internal/command/root.go`, `internal/command/frontier.go`, `internal/command/frontier_test.go`, `internal/command/check_output_test.go`, `internal/command/upgrade.go`, `internal/command/upgrade_test.go`, `internal/config/config.go`, `internal/config/service.go`, `internal/config/config_test.go`, `.goreleaser.yml`, `internal/command/init_docs_test.go`

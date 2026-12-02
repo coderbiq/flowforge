@@ -8,7 +8,7 @@ flowforge:
 <a id="cli-foundation-hardening-requirements"></a>
 # CLI 核心缺陷与安全边界止血
 
-来源方向：[FlowForge 自治工程](../../roadmap/flowforge-self.md) — **CLI 核心缺陷与安全边界止血**
+来源方向：[FlowForge 自治工程](../../../../roadmap/flowforge-self.md) — **CLI 核心缺陷与安全边界止血**
 
 ## 问题与证据
 

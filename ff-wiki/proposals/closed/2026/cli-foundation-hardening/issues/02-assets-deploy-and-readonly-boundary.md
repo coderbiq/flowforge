@@ -74,10 +74,10 @@ See the design authority at [assets-and-subagents](../design.md#assets-and-subag
 
 ## Constraints
 
-- must not 在 `assets/` 中写入本仓库专用的双机拓扑、本机路径或 Repo ID — [AGENTS.md](../../../../AGENTS.md#boundaries)
-- must 修改 `assets/` 后同步 `internal/command/assets/`（`make sync-assets`）并保证 `go test ./internal/...` 全绿 — [AGENTS.md](../../../../AGENTS.md#commands)
-- must not 修改 Issue Schema 头规范或变更现有 CLI 参数签名 — [AGENTS.md](../../../../AGENTS.md#boundaries)
-- must 保持托管 `.gitignore` 对 `.flowforge/config.yaml` 与 per-machine 产物的精确忽略，禁止整目录忽略 `.flowforge/` — [ADR 0002](../../../adr/0002-deploy-artifact-localization-and-model-chain.md)
+- must not 在 `assets/` 中写入本仓库专用的双机拓扑、本机路径或 Repo ID — [AGENTS.md](../../../../../../AGENTS.md#boundaries)
+- must 修改 `assets/` 后同步 `internal/command/assets/`（`make sync-assets`）并保证 `go test ./internal/...` 全绿 — [AGENTS.md](../../../../../../AGENTS.md#commands)
+- must not 修改 Issue Schema 头规范或变更现有 CLI 参数签名 — [AGENTS.md](../../../../../../AGENTS.md#boundaries)
+- must 保持托管 `.gitignore` 对 `.flowforge/config.yaml` 与 per-machine 产物的精确忽略，禁止整目录忽略 `.flowforge/` — [ADR 0002](../../../../../adr/0002-deploy-artifact-localization-and-model-chain.md)
 - 本票测试文件修改（含更新 `wantManagedGitignoreEntries` 与新增单元测试）属于本票明确授权范围；`TestDefaultCompilationFrozenBeforeModelReasoning` 的既有断言不得放宽或删除。
 - Write set: `internal/command/assets_deploy.go`, `internal/command/init_test.go`, `internal/command/assets_deploy_test.go`, `internal/subagent/compile_pi.go`, `internal/subagent/compile_codex.go`, `internal/subagent/compile_test.go`, `assets/subagents/flowforge-frontend-reviewer.md`, `assets/agents/standards.md`, `assets/agents/issue-tracker.md`, `assets/pi/flowforge.ts`, `ff-wiki/CONTEXT.md`（外加 `make sync-assets` 自动同步的 `internal/command/assets/`，其处于 `.gitignore` 不入库）
 
@@ -128,7 +128,7 @@ See the design authority at [assets-and-subagents](../design.md#assets-and-subag
 
 ### Conventions
 
-- must 保持 `ff-wiki/CONTEXT.md` 中 `Permission label` 词条与编译层实际只读行为一致 — [CONTEXT.md](../../../CONTEXT.md#glossary)
+- must 保持 `ff-wiki/CONTEXT.md` 中 `Permission label` 词条与编译层实际只读行为一致 — [CONTEXT.md](../../../../../CONTEXT.md#glossary)
 - `assets/subagents/flowforge-frontend-reviewer.md` 修改后需保持 frontmatter 字段名与 `internal/subagent` 解析器兼容，并通过 `internal/command/subagent_source_test.go` 与 `internal/command/assets_deploy_test.go` 指针检查。
 
 ## Implementation note
