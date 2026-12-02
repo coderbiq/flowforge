@@ -412,3 +412,114 @@ func TestJournalWithIDWithoutRevisionProducesNoDiagnostics(t *testing.T) {
 		t.Fatalf("fixture must carry an id without a revision: id=%q revision=%d", artifact.ID, artifact.Revision)
 	}
 }
+
+// --- 02: shared ValidateJournalEvent whitelist seam ---
+
+// ValidateJournalEvent is the single whitelist used by both journal discovery
+// and `flowforge journal record`: every accepted combination yields no
+// diagnostic, every rejection carries the journal-invalid-event code, warning
+// severity, the journal path, and the actionable detail.
+func TestJournalValidateEventWhitelist(t *testing.T) {
+	path := "feature/journal.md"
+
+	valid := []tracker.JournalEvent{
+		{Round: 1, Stage: "align", Action: "done"},
+		{Round: 1, Stage: "review", Action: "skipped", Reason: "tiny change"},
+		{Round: 2, Action: "round-open", Source: "user", Reason: "reopen"},
+		{Round: 2, Action: "round-open", Source: "review", Reason: "reopen"},
+		{Round: 2, Action: "round-open", Source: "verification", Reason: "reopen"},
+		{Round: 2, Action: "round-close"},
+		{Round: 1, Action: "force-init", Source: "user", Reason: "reopen"},
+	}
+	for _, event := range valid {
+		if found := tracker.ValidateJournalEvent(path, event); len(found) != 0 {
+			t.Fatalf("event %+v must be valid, got %#v", event, found)
+		}
+	}
+
+	invalid := []struct {
+		event tracker.JournalEvent
+		want  string
+	}{
+		{tracker.JournalEvent{Round: 1, Stage: "gate", Action: "done"}, `stage "gate" is not allowed`},
+		{tracker.JournalEvent{Round: 1, Stage: "align", Action: "maybe"}, `action "maybe" is not allowed`},
+		{tracker.JournalEvent{Round: 1, Stage: "design", Action: "skipped"}, "skipped is missing reason"},
+		{tracker.JournalEvent{Round: 1, Stage: "design", Action: "skipped", Reason: "   "}, "skipped is missing reason"},
+		{tracker.JournalEvent{Round: 2, Action: "round-open", Source: "agent", Reason: "self-open"}, `source "agent" is not allowed`},
+		{tracker.JournalEvent{Round: 2, Action: "round-open", Source: "user"}, "round-open is missing reason"},
+		{tracker.JournalEvent{Round: 1, Action: "force-init", Source: "review", Reason: "reopen"}, "must be user"},
+		{tracker.JournalEvent{Round: 1, Action: "force-init", Source: "user"}, "force-init is missing reason"},
+	}
+	for _, tc := range invalid {
+		found := tracker.ValidateJournalEvent(path, tc.event)
+		if len(found) != 1 {
+			t.Fatalf("event %+v must report exactly one violation, got %#v", tc.event, found)
+		}
+		if found[0].Code != tracker.DiagnosticJournalInvalidEvent {
+			t.Fatalf("event %+v: code = %q, want journal-invalid-event", tc.event, found[0].Code)
+		}
+		if found[0].Severity != tracker.SeverityWarning {
+			t.Fatalf("event %+v: severity = %q, want warning", tc.event, found[0].Severity)
+		}
+		if found[0].Artifact != path {
+			t.Fatalf("event %+v: artifact = %q, want %q", tc.event, found[0].Artifact, path)
+		}
+		if !strings.Contains(found[0].Message, tc.want) {
+			t.Fatalf("event %+v: message %q must contain %q", tc.event, found[0].Message, tc.want)
+		}
+	}
+
+	// One event can break several rules at once; each violation is reported.
+	combined := tracker.JournalEvent{Round: 1, Stage: "gate", Action: "maybe"}
+	if found := tracker.ValidateJournalEvent(path, combined); len(found) != 2 {
+		t.Fatalf("stage+action violation must report two warnings, got %#v", found)
+	}
+}
+
+// Discovery delegates to ValidateJournalEvent: the per-event verdicts must add
+// up to exactly the diagnostics a journal artifact produces.
+func TestJournalValidateEventMatchesDiscovery(t *testing.T) {
+	root := t.TempDir()
+	path := writeJournalArtifact(t, root, ""+
+		"  - {round: 1, stage: gate, action: done}\n"+
+		"  - {round: 1, stage: align, action: done}\n"+
+		"  - {round: 1, stage: plan, action: skipped}\n"+
+		"  - {round: 2, action: round-open, source: agent, reason: \"self-open\"}\n"+
+		"  - {round: 2, action: round-close}\n")
+
+	catalog, err := tracker.DiscoverArtifacts(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	discovered := journalDiagnostics(catalog.Diagnostics, path)
+	if len(discovered) != 3 {
+		t.Fatalf("fixture must produce 3 journal-invalid-event warnings, got %#v", discovered)
+	}
+
+	recorded := []tracker.JournalEvent{
+		{Round: 1, Stage: "gate", Action: "done"},
+		{Round: 1, Stage: "align", Action: "done"},
+		{Round: 1, Stage: "plan", Action: "skipped"},
+		{Round: 2, Action: "round-open", Source: "agent", Reason: "self-open"},
+		{Round: 2, Action: "round-close"},
+	}
+	var validated []string
+	for _, event := range recorded {
+		for _, diagnostic := range tracker.ValidateJournalEvent(path, event) {
+			validated = append(validated, diagnostic.Message)
+		}
+	}
+	var reported []string
+	for _, diagnostic := range discovered {
+		reported = append(reported, diagnostic.Message)
+	}
+	if len(validated) != len(discovered) {
+		t.Fatalf("ValidateJournalEvent reported %d warnings, discovery reported %d:\n%v\n%v",
+			len(validated), len(discovered), validated, reported)
+	}
+	for i := range reported {
+		if validated[i] != reported[i] {
+			t.Fatalf("warning %d differs: ValidateJournalEvent %q vs discovery %q", i, validated[i], reported[i])
+		}
+	}
+}

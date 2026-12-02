@@ -11,6 +11,9 @@ import (
 func main() {
 	if err := command.NewRootCmd().ExecuteContext(context.Background()); err != nil {
 		fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
+		// ExitCode preserves richer command contracts (2 = verification command
+		// failed, 3 = circuit breaker tripped) and falls back to 1 for every
+		// other error, keeping existing behavior intact.
+		os.Exit(command.ExitCode(err))
 	}
 }

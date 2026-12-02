@@ -2,9 +2,11 @@ package command
 
 import (
 	"bytes"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -534,5 +536,368 @@ func TestJournalInitForceTraceStaysWhitelistLegal(t *testing.T) {
 	diagnostics := journalInvalidEventDiagnostics(t, filepath.Join(docsDir, "proposals"))
 	if len(diagnostics) != 0 {
 		t.Fatalf("force-run journal must stay whitelist-legal, got %+v", diagnostics)
+	}
+}
+
+// --- 02: `flowforge journal record` ---
+
+// executeJournalRecord runs `flowforge journal record [args...]` in the current
+// working directory, keeping stdout and stderr apart so the stream contract is
+// observable.
+func executeJournalRecord(t *testing.T, args ...string) (stdout, stderr string, err error) {
+	t.Helper()
+	cmd := newJournalCmd()
+	var out, errBuf bytes.Buffer
+	cmd.SetOut(&out)
+	cmd.SetErr(&errBuf)
+	cmd.SilenceUsage = true
+	cmd.SilenceErrors = true
+	cmd.SetArgs(append([]string{"record"}, args...))
+	err = cmd.Execute()
+	return out.String(), errBuf.String(), err
+}
+
+// readJournalFrontmatterText returns the raw text between the journal's
+// frontmatter delimiters; every generated event must live inside it.
+func readJournalFrontmatterText(t *testing.T, path string) string {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read %s: %v", path, err)
+	}
+	text := strings.ReplaceAll(string(data), "\r\n", "\n")
+	if !strings.HasPrefix(text, "---\n") {
+		t.Fatalf("%s: journal frontmatter is missing:\n%s", path, text)
+	}
+	rest := strings.TrimPrefix(text, "---\n")
+	end := strings.Index(rest, "\n---\n")
+	if end < 0 {
+		t.Fatalf("%s: journal frontmatter is not closed:\n%s", path, text)
+	}
+	return rest[:end]
+}
+
+func TestJournalRecordCreatesSkeletonAndAppendsEvents(t *testing.T) {
+	root, docsDir := journalTestProject(t)
+	withWorkingDir(t, root)
+	journalWriteProposal(t, docsDir, "demo", "requirements.md")
+	path := journalPath(docsDir, "demo")
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatal("fixture must start without journal.md")
+	}
+
+	stdout, stderr, err := executeJournalRecord(t, "--proposal", "demo",
+		"--stage", "align", "--action", "done", "--by", "flowforge-align", "--artifacts", "requirements.md")
+	if err != nil {
+		t.Fatalf("journal record: %v (stderr: %s)", err, stderr)
+	}
+	if stderr != "" {
+		t.Fatalf("a successful record must keep stderr clean, got %q", stderr)
+	}
+	if !strings.Contains(stdout, "round 1") || !strings.Contains(stdout, "align") {
+		t.Fatalf("stdout must report the recorded event, got %q", stdout)
+	}
+
+	probe := readJournalProbe(t, path)
+	if probe.FlowForge.Schema != 1 || probe.FlowForge.Role != "journal" || probe.FlowForge.ID != "demo-journal" {
+		t.Fatalf("skeleton frontmatter = %+v, want schema 1 / role journal / id demo-journal", probe.FlowForge)
+	}
+	if len(probe.FlowForge.Events) != 1 {
+		t.Fatalf("a fresh skeleton must hold exactly the first event, got %+v", probe.FlowForge.Events)
+	}
+	first := probe.FlowForge.Events[0]
+	if first.Round != 1 || first.Stage != "align" || first.Action != "done" || first.By != "flowforge-align" {
+		t.Fatalf("first event = %+v", first)
+	}
+	if !reflect.DeepEqual(first.Artifacts, []string{"requirements.md"}) {
+		t.Fatalf("first event artifacts = %+v, want [requirements.md]", first.Artifacts)
+	}
+	if ts := assertRFC3339(t, "first event ts", first.Ts); ts.Location() != time.UTC || !strings.HasSuffix(first.Ts, "Z") {
+		t.Fatalf("ts %q must be UTC RFC3339", first.Ts)
+	}
+
+	steps := [][]string{
+		{"--stage", "design", "--action", "done", "--by", "flowforge-solution-design"},
+		{"--stage", "plan", "--action", "done", "--by", "flowforge-plan"},
+		{"--stage", "review", "--action", "done", "--by", "flowforge-review"},
+		{"--action", "round-close"},
+		{"--action", "round-open", "--source", "user", "--reason", "rework after review"},
+	}
+	for _, step := range steps {
+		if _, stderr, err := executeJournalRecord(t, append([]string{"--proposal", "demo"}, step...)...); err != nil {
+			t.Fatalf("record %v: %v (stderr: %s)", step, err, stderr)
+		}
+	}
+
+	probe = readJournalProbe(t, path)
+	events := probe.FlowForge.Events
+	if len(events) != 1+len(steps) {
+		t.Fatalf("journal must hold %d events, got %d: %+v", 1+len(steps), len(events), events)
+	}
+	if !reflect.DeepEqual(events[0], first) {
+		t.Fatalf("appending must not rewrite the first event: %+v -> %+v", first, events[0])
+	}
+	for _, event := range events[:len(events)-1] {
+		if event.Round != 1 {
+			t.Fatalf("round-1 event drifted to round %d: %+v", event.Round, event)
+		}
+		if event.Ts == "" {
+			t.Fatalf("event lost its ts: %+v", event)
+		}
+	}
+	if got := events[len(events)-1].Round; got != 2 {
+		t.Fatalf("round-open must open round 2, got round %d: %+v", got, events)
+	}
+
+	state := tracker.FoldJournal(events)
+	if state.ActiveRound != 2 {
+		t.Fatalf("active round = %d, want 2", state.ActiveRound)
+	}
+	for _, stage := range []string{"align", "design", "plan", "review"} {
+		if got := state.Stages[1][stage]; got != "done" {
+			t.Fatalf("round-1 stage %s = %q, want done", stage, got)
+		}
+	}
+
+	// Every event stayed inside the frontmatter as one single-line mapping with
+	// exactly one ts key: no write may land outside the closing --- or push a
+	// duplicate key into the YAML.
+	frontmatter := readJournalFrontmatterText(t, path)
+	if got := strings.Count(frontmatter, "- {"); got != len(events) {
+		t.Fatalf("frontmatter holds %d event lines, want %d:\n%s", got, len(events), frontmatter)
+	}
+	if got := strings.Count(frontmatter, ", ts: "); got != len(events) {
+		t.Fatalf("frontmatter carries %d ts keys for %d events (duplicate key?):\n%s", got, len(events), frontmatter)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), "\n---\n# Journal: demo\n") {
+		t.Fatalf("closing delimiter and journal body must stay intact:\n%s", string(data))
+	}
+}
+
+func TestJournalRecordResolvesDirTargetAndExplicitRound(t *testing.T) {
+	root, docsDir := journalTestProject(t)
+	withWorkingDir(t, root)
+	journalWriteProposal(t, docsDir, "demo", "design.md")
+	dir := filepath.Join(docsDir, "proposals", "demo")
+
+	if _, stderr, err := executeJournalRecord(t, "--dir", dir, "--stage", "design", "--action", "done"); err != nil {
+		t.Fatalf("journal record --dir: %v (stderr: %s)", err, stderr)
+	}
+	probe := readJournalProbe(t, journalPath(docsDir, "demo"))
+	if probe.FlowForge.ID != "demo-journal" {
+		t.Fatalf("--dir must derive the skeleton id from the directory name, got %q", probe.FlowForge.ID)
+	}
+	if len(probe.FlowForge.Events) != 1 || probe.FlowForge.Events[0].Round != 1 {
+		t.Fatalf("--dir event = %+v, want one round-1 event", probe.FlowForge.Events)
+	}
+
+	// An explicit --round wins over inference, both up and back down.
+	for _, round := range []int{7, 3} {
+		if _, stderr, err := executeJournalRecord(t, "--proposal", "demo", "--stage", "review", "--action", "done",
+			"--round", strconv.Itoa(round)); err != nil {
+			t.Fatalf("journal record --round %d: %v (stderr: %s)", round, err, stderr)
+		}
+	}
+	events := readJournalEvents(t, journalPath(docsDir, "demo"))
+	if len(events) != 3 {
+		t.Fatalf("expected 3 events, got %+v", events)
+	}
+	if events[1].Round != 7 || events[2].Round != 3 {
+		t.Fatalf("explicit rounds must be honoured, got %d and %d", events[1].Round, events[2].Round)
+	}
+}
+
+func TestJournalRecordRejectsInvalidInputWithoutTouchingDisk(t *testing.T) {
+	root, docsDir := journalTestProject(t)
+	withWorkingDir(t, root)
+	journalWriteProposal(t, docsDir, "demo", "requirements.md")
+	path := journalPath(docsDir, "demo")
+	if _, _, err := executeJournalRecord(t, "--proposal", "demo", "--stage", "align", "--action", "done"); err != nil {
+		t.Fatalf("seed record: %v", err)
+	}
+	before, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	cases := []struct {
+		name   string
+		args   []string
+		want   string
+		onDisk bool // the whitelist rejection also reports itself on stderr
+	}{
+		{name: "unknown stage", args: []string{"--stage", "bogus", "--action", "done"}, want: `stage "bogus" is not allowed`, onDisk: true},
+		{name: "unknown action", args: []string{"--stage", "align", "--action", "maybe"}, want: `action "maybe" is not allowed`, onDisk: true},
+		{name: "skipped without reason", args: []string{"--stage", "align", "--action", "skipped"}, want: "skipped is missing reason", onDisk: true},
+		{name: "round-open with bad source", args: []string{"--action", "round-open", "--source", "bad", "--reason", "x"}, want: `source "bad" is not allowed`, onDisk: true},
+		{name: "round-open without reason", args: []string{"--action", "round-open", "--source", "user"}, want: "round-open is missing reason", onDisk: true},
+		{name: "reason over 500 bytes", args: []string{"--stage", "align", "--action", "done", "--reason", strings.Repeat("x", 501)}, want: "over the 500-byte limit"},
+		{name: "both targets", args: []string{"--proposal", "demo", "--dir", filepath.Join(docsDir, "proposals", "demo"), "--stage", "align", "--action", "done"}, want: "not both"},
+		{name: "unknown proposal", args: []string{"--proposal", "nope", "--stage", "align", "--action", "done"}, want: "not found"},
+		{name: "proposal escapes proposals dir", args: []string{"--proposal", "../escape", "--stage", "align", "--action", "done"}, want: "single proposal"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			stdout, stderr, err := executeJournalRecord(t, append([]string{"--proposal", "demo"}, tc.args...)...)
+			if err == nil {
+				t.Fatalf("%v must be rejected, stdout:\n%s", tc.args, stdout)
+			}
+			if !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("error must mention %q, got: %v", tc.want, err)
+			}
+			if tc.onDisk && !strings.Contains(stderr, tc.want) {
+				// Whitelist rejections report the offending event on stderr.
+				t.Fatalf("stderr must report %q, got %q", tc.want, stderr)
+			}
+			after, rerr := os.ReadFile(path)
+			if rerr != nil {
+				t.Fatal(rerr)
+			}
+			if string(before) != string(after) {
+				t.Fatalf("rejected record must not touch %s", path)
+			}
+		})
+	}
+
+	// --dir target resolution: a missing directory and a plain file are both
+	// refused without creating a journal.
+	for _, dirCase := range []struct {
+		name string
+		dir  string
+	}{
+		{"unknown dir", filepath.Join(docsDir, "proposals", "missing")},
+		{"dir is a file", path},
+	} {
+		t.Run(dirCase.name, func(t *testing.T) {
+			if _, _, err := executeJournalRecord(t, "--dir", dirCase.dir, "--stage", "align", "--action", "done"); err == nil {
+				t.Fatalf("--dir %s must be rejected", dirCase.dir)
+			} else if !strings.Contains(err.Error(), "not found") {
+				t.Fatalf("error must mention \"not found\", got: %v", err)
+			}
+		})
+	}
+
+	// A record without any target is refused before any disk access.
+	if _, _, err := executeJournalRecord(t, "--stage", "align", "--action", "done"); err == nil {
+		t.Fatal("a record without --proposal or --dir must be rejected")
+	} else if !strings.Contains(err.Error(), "--proposal") {
+		t.Fatalf("target error must name the flags, got: %v", err)
+	}
+
+	// A rejected record on a proposal without a journal must not create one.
+	journalWriteProposal(t, docsDir, "fresh", "requirements.md")
+	if _, _, err := executeJournalRecord(t, "--proposal", "fresh", "--stage", "bogus", "--action", "done"); err == nil {
+		t.Fatal("invalid event must be rejected")
+	}
+	if _, err := os.Stat(journalPath(docsDir, "fresh")); !os.IsNotExist(err) {
+		t.Fatal("a rejected record must not create journal.md")
+	}
+
+	// Exactly 500 bytes is still accepted: the limit is inclusive.
+	if _, stderr, err := executeJournalRecord(t, "--proposal", "demo",
+		"--stage", "plan", "--action", "done", "--reason", strings.Repeat("y", 500)); err != nil {
+		t.Fatalf("a 500-byte reason must be accepted: %v (stderr: %s)", err, stderr)
+	}
+	events := readJournalEvents(t, path)
+	if len(events) != 2 || len(events[1].Reason) != 500 {
+		t.Fatalf("500-byte reason event = %+v", events)
+	}
+}
+
+func TestJournalRecordAppendsToInlineEmptyEventsListPreservingBody(t *testing.T) {
+	root, docsDir := journalTestProject(t)
+	withWorkingDir(t, root)
+	journalWriteProposal(t, docsDir, "inline", "requirements.md")
+	body := "---\nflowforge:\n  schema: 1\n  role: journal\n  id: inline-journal\n  events: []\n---\n# Journal\n\nHand-written notes after the frontmatter.\n"
+	path := journalWriteJournal(t, docsDir, "inline", body)
+
+	if _, stderr, err := executeJournalRecord(t, "--proposal", "inline",
+		"--stage", "align", "--action", "done", "--artifacts", "requirements.md,design.md"); err != nil {
+		t.Fatalf("journal record on an inline empty events list: %v (stderr: %s)", err, stderr)
+	}
+
+	events := readJournalEvents(t, path)
+	if len(events) != 1 || events[0].Stage != "align" || events[0].Action != "done" {
+		t.Fatalf("inline empty events list must hold exactly one event, got %+v", events)
+	}
+	if !reflect.DeepEqual(events[0].Artifacts, []string{"requirements.md", "design.md"}) {
+		t.Fatalf("--artifacts must split on commas, got %+v", events[0].Artifacts)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasSuffix(string(data), "---\n# Journal\n\nHand-written notes after the frontmatter.\n") {
+		t.Fatalf("markdown body after the frontmatter must stay byte-identical:\n%s", string(data))
+	}
+}
+
+func TestJournalRecordJSONOutputAndCatalogStaysClean(t *testing.T) {
+	root, docsDir := journalTestProject(t)
+	withWorkingDir(t, root)
+	journalWriteProposal(t, docsDir, "demo", "requirements.md", "design.md")
+
+	stdout, stderr, err := executeJournalRecord(t, "--proposal", "demo",
+		"--stage", "align", "--action", "done", "--by", "flowforge-align",
+		"--artifacts", "requirements.md", "--json")
+	if err != nil {
+		t.Fatalf("journal record --json: %v (stderr: %s)", err, stderr)
+	}
+	var payload struct {
+		Proposal string               `json:"proposal"`
+		Journal  string               `json:"journal"`
+		Created  bool                 `json:"created"`
+		Event    tracker.JournalEvent `json:"event"`
+	}
+	if err := json.Unmarshal([]byte(stdout), &payload); err != nil {
+		t.Fatalf("--json must print a JSON object on stdout, got %q: %v", stdout, err)
+	}
+	if payload.Proposal != "demo" || payload.Journal != journalPath(docsDir, "demo") || !payload.Created {
+		t.Fatalf("--json payload = %+v", payload)
+	}
+	if payload.Event.Stage != "align" || payload.Event.Action != "done" || payload.Event.Round != 1 {
+		t.Fatalf("--json event = %+v", payload.Event)
+	}
+	assertRFC3339(t, "--json event ts", payload.Event.Ts)
+
+	// The second call reports created=false and reuses the existing skeleton.
+	stdout, stderr, err = executeJournalRecord(t, "--proposal", "demo",
+		"--stage", "design", "--action", "skipped", "--reason", "tiny change", "--json")
+	if err != nil {
+		t.Fatalf("second journal record --json: %v (stderr: %s)", err, stderr)
+	}
+	if err := json.Unmarshal([]byte(stdout), &payload); err != nil {
+		t.Fatalf("second --json payload: %v (stdout %q)", err, stdout)
+	}
+	if payload.Created {
+		t.Fatalf("an existing journal must report created=false, got %+v", payload)
+	}
+	if payload.Event.Stage != "design" || payload.Event.Action != "skipped" || payload.Event.Reason != "tiny change" {
+		t.Fatalf("second --json event = %+v", payload.Event)
+	}
+
+	// Recorded events must be exactly what the checker accepts: a written
+	// journal stays free of journal diagnostics.
+	if diagnostics := journalInvalidEventDiagnostics(t, filepath.Join(docsDir, "proposals")); len(diagnostics) != 0 {
+		t.Fatalf("recorded journal must not produce journal-invalid-event, got %+v", diagnostics)
+	}
+	catalog, err := tracker.DiscoverArtifacts(filepath.Join(docsDir, "proposals"))
+	if err != nil {
+		t.Fatalf("discovering artifacts: %v", err)
+	}
+	path := journalPath(docsDir, "demo")
+	for _, diagnostic := range catalog.Diagnostics {
+		if diagnostic.Artifact == path {
+			t.Fatalf("recorded journal must stay diagnostic-free, got %+v", diagnostic)
+		}
+	}
+	events := readJournalEvents(t, path)
+	state := tracker.FoldJournal(events)
+	if state.ActiveRound != 1 || state.Stages[1]["align"] != "done" || state.Stages[1]["design"] != "skipped" {
+		t.Fatalf("folded recorded journal = %+v", state)
 	}
 }

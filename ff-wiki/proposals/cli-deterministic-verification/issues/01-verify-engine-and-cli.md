@@ -39,11 +39,31 @@ See the design authority at [verify-and-breaker](../design.md#verify-and-breaker
 
 ## Changes
 
-- [ ] 1. 创建 `internal/verify/runner.go`：实现命令直接执行（`exec.CommandContext(ctx, args[0], args[1:]...)`，工作目录为 `projectRoot`）、合并 `stdout`+`stderr`（硬上限 1MB 防 OOM）、写入带元信息头的 `.flowforge/verify-logs/<feature>/<ticket-stem>-<YYYYMMDD-HHMMSS>.log`，以及 `FormatSummary`（提取尾部有效非空行、清除换行/制表符/反引号并折叠空白、截断至 ≤200 字符并附 `(log: <relPath>)`）。
-- [ ] 2. 创建 `internal/verify/ticket_writer.go`：实现 `ParseChangeSpec`（支持 `1`, `1,3`, `1-5`, `1-3,6` 升序去重）、`WriteEvidence`（严格限定在 `## Changes` 至下一 `## ` 标题之间匹配全部目标编号，缺失任一编号直接失败不改文件；原地替换或插入 2 空格缩进四元组；仅当 `exit == 0 && check && artifactExists` 才把 `- [ ]` 改为 `- [x]`，非零严禁勾选，绝不破坏 `## Constraints` 等后续标题）与 `AppendBlockedEvidence`（票尾追加或更新结构化 `## Blocked evidence`）。
-- [ ] 3. 创建 `internal/verify/breaker.go`：实现 `.flowforge/verify-state.json` 读写（键为 `<ticket-rel-path>\x00<normalized-cmd>`）、`TreeFingerprint(projectRoot)`（`git status --porcelain` + `git diff HEAD` SHA-256，非 git 目录为空串）、运行前熔断检查（`--reset-breaker` 或源码指纹变化自动重置，未变且 `count >= maxFailures` 拒绝执行）与运行后更新（`exit == 0` 删键，`exit != 0` 递增并在达阈值时返回 `Tripped: true`）。
-- [ ] 4. 新增 `internal/command/exit_error.go`（`ExitError` 与 `ExitCode`）、`internal/command/verify.go`（`flowforge verify <ticket> --changes <spec> --artifact <rel-path> [--check] [--reset-breaker] [--max-failures 3] [--json] -- <cmd...>`，退出码 `0/1/2/3`，主输出写 `cmd.OutOrStdout()`、错误与熔断提示写 `cmd.ErrOrStderr()`），在 `internal/command/root.go` 注册 `newVerifyCmd()`，并在 `cmd/flowforge/main.go` 使用 `command.ExitCode(err)` 退出。
-- [ ] 5. 编写 `internal/verify/verify_test.go` 与 `internal/command/verify_test.go`：完整覆盖单行摘要与 `tracker.DiscoverCatalog` 联合 0 告警、非零拒绝勾选、3 次连续失败自动追加 `## Blocked evidence` 且返回退出码 `3`、第 4 次拒绝执行、源码变更与 `--reset-breaker` 恢复、缺失 Change 编号/缺失 artifact 快速失败、`--json` 输出至 `stdout` 与 `## Constraints` 完好保留。
+- [x] 1. 创建 `internal/verify/runner.go`：实现命令直接执行（`exec.CommandContext(ctx, args[0], args[1:]...)`，工作目录为 `projectRoot`）、合并 `stdout`+`stderr`（硬上限 1MB 防 OOM）、写入带元信息头的 `.flowforge/verify-logs/<feature>/<ticket-stem>-<YYYYMMDD-HHMMSS>.log`，以及 `FormatSummary`（提取尾部有效非空行、清除换行/制表符/反引号并折叠空白、截断至 ≤200 字符并附 `(log: <relPath>)`）。
+  - cmd: GOPROXY=https://goproxy.cn,direct go test -v ./internal/verify
+  - exit: 0
+  - output: 21 top-level tests PASS, 0 FAIL; ok flowforge/internal/verify 0.038s
+  - artifact: internal/verify/runner.go
+- [x] 2. 创建 `internal/verify/ticket_writer.go`：实现 `ParseChangeSpec`（支持 `1`, `1,3`, `1-5`, `1-3,6` 升序去重）、`WriteEvidence`（严格限定在 `## Changes` 至下一 `## ` 标题之间匹配全部目标编号，缺失任一编号直接失败不改文件；原地替换或插入 2 空格缩进四元组；仅当 `exit == 0 && check && artifactExists` 才把 `- [ ]` 改为 `- [x]`，非零严禁勾选，绝不破坏 `## Constraints` 等后续标题）与 `AppendBlockedEvidence`（票尾追加或更新结构化 `## Blocked evidence`）。
+  - cmd: GOPROXY=https://goproxy.cn,direct go test -v ./internal/verify
+  - exit: 0
+  - output: 21 top-level tests PASS, 0 FAIL; ok flowforge/internal/verify 0.038s
+  - artifact: internal/verify/ticket_writer.go
+- [x] 3. 创建 `internal/verify/breaker.go`：实现 `.flowforge/verify-state.json` 读写（键为 `<ticket-rel-path>\x00<normalized-cmd>`）、`TreeFingerprint(projectRoot)`（`git status --porcelain` + `git diff HEAD` SHA-256，非 git 目录为空串）、运行前熔断检查（`--reset-breaker` 或源码指纹变化自动重置，未变且 `count >= maxFailures` 拒绝执行）与运行后更新（`exit == 0` 删键，`exit != 0` 递增并在达阈值时返回 `Tripped: true`）。
+  - cmd: GOPROXY=https://goproxy.cn,direct go test -v ./internal/verify
+  - exit: 0
+  - output: 21 top-level tests PASS, 0 FAIL; ok flowforge/internal/verify 0.038s
+  - artifact: internal/verify/breaker.go
+- [x] 4. 新增 `internal/command/exit_error.go`（`ExitError` 与 `ExitCode`）、`internal/command/verify.go`（`flowforge verify <ticket> --changes <spec> --artifact <rel-path> [--check] [--reset-breaker] [--max-failures 3] [--json] -- <cmd...>`，退出码 `0/1/2/3`，主输出写 `cmd.OutOrStdout()`、错误与熔断提示写 `cmd.ErrOrStderr()`），在 `internal/command/root.go` 注册 `newVerifyCmd()`，并在 `cmd/flowforge/main.go` 使用 `command.ExitCode(err)` 退出。
+  - cmd: GOPROXY=https://goproxy.cn,direct go test -v ./internal/command -run TestVerify
+  - exit: 0
+  - output: 10 top-level TestVerify* tests PASS, 0 FAIL; ok flowforge/internal/command 0.112s
+  - artifact: internal/command/verify.go
+- [x] 5. 编写 `internal/verify/verify_test.go` 与 `internal/command/verify_test.go`：完整覆盖单行摘要与 `tracker.DiscoverCatalog` 联合 0 告警、非零拒绝勾选、3 次连续失败自动追加 `## Blocked evidence` 且返回退出码 `3`、第 4 次拒绝执行、源码变更与 `--reset-breaker` 恢复、缺失 Change 编号/缺失 artifact 快速失败、`--json` 输出至 `stdout` 与 `## Constraints` 完好保留。
+  - cmd: GOPROXY=https://goproxy.cn,direct go test -v ./internal/command -run TestVerify
+  - exit: 0
+  - output: 10 top-level TestVerify* tests PASS, 0 FAIL; ok flowforge/internal/command 0.112s
+  - artifact: internal/command/verify_test.go
 
 ## Constraints
 
@@ -66,6 +86,43 @@ See the design authority at [verify-and-breaker](../design.md#verify-and-breaker
 本票 5 项 Changes 组成 1 个连续实现组：按序完成 Changes 1–5 后，在组末集中执行 `GOPROXY=https://goproxy.cn,direct go test -v ./internal/verify`、`GOPROXY=https://goproxy.cn,direct go test -v ./internal/command -run TestVerify`、临时二进制端到端 `0/2/3` 退出码实测，以及全量 `GOPROXY=https://goproxy.cn,direct go test ./internal/... && go vet ./cmd/... ./internal/...`；全部结果记录在本票 Implementation note 与最终 Completion evidence 中。
 
 ---
+
+## Implementation note
+
+### Phase 0 — execution confirmation
+
+- **Group executed:** the ticket's single continuous group (`### Verification schedule`), Changes 1–5. Published checks and expected results: `go test -v ./internal/verify` (all pass, 0 fail); `go test -v ./internal/command -run TestVerify` (all pass, incl. exit codes 0/1/2/3, `--json` on stdout, `tracker.DiscoverCatalog` zero `evidence-*`); temp-binary end-to-end 0/2/3 on a temp git dir; `go test ./internal/... && go vet ./cmd/... ./internal/...` (all pass).
+- **Failure conditions that send the work back:** any constraint violation (CLI carrying long text, Issue Schema header change, `assets/` write, broken existing CLI signature), a schedule that no longer matches this fixed point, a named command that does not exist, or a need to modify a test outside the write set. Write set this round: `internal/verify/`, `internal/command/exit_error.go`, `internal/command/verify.go`, `internal/command/verify_test.go`, `internal/command/root.go`, `cmd/flowforge/main.go`.
+- **Test permission:** this round creates `internal/verify/verify_test.go` and `internal/command/verify_test.go` (they are in the write set, Changes 5); no pre-existing test may be modified.
+- **Exceptions:** none. Changes, Constraints and Execution scenarios are cited by reference, unchanged.
+
+### Completed Changes
+
+All five Changes (1–5) are implemented and checked off; each carries the evidence quadruple of the group run that covers it. Files delivered: `internal/verify/runner.go`, `internal/verify/ticket_writer.go`, `internal/verify/breaker.go`, `internal/verify/verify_test.go`, `internal/command/exit_error.go`, `internal/command/verify.go`, `internal/command/verify_test.go` (modified: `internal/command/root.go`, `cmd/flowforge/main.go`).
+
+Write-set compliance: all modifications are inside the declared write set; `assets/`, journal files and frontier files were not touched.
+
+### Verification runs (one continuous group, run once each at this fixed point)
+
+1. `GOPROXY=https://goproxy.cn,direct go test -v ./internal/verify` → exit `0`; 21 top-level tests PASS, 0 FAIL (`ok flowforge/internal/verify 0.038s`). Covers Changes 1–3 and the engine half of Change 5.
+2. `GOPROXY=https://goproxy.cn,direct go test -v ./internal/command -run TestVerify` → exit `0`; 10 top-level tests PASS, 0 FAIL (`ok flowforge/internal/command 0.112s`). Covers Changes 4–5, including exit codes `0/1/2/3`, `--json` on `stdout`, breaker refusal with diagnostics on `stderr`, and `tracker.DiscoverArtifactsWithConfig` reporting zero `evidence-*` diagnostics after a successful run.
+3. Temp-binary end-to-end (`go build -o /tmp/ff-verify-e2e ./cmd/flowforge`, real temp git repo, both cleaned afterwards): success run exit `0` with Changes 1–2 checked, `## Constraints` intact and log written under `.flowforge/verify-logs/demo/`; three consecutive failures exit `2`, `2`, `3` (Change 1 stays `- [ ]`, ticket gains `## Blocked evidence` with `consecutive_failures: 3 (threshold 3)`); fourth call refused with exit `3` while the marker file proved the child command did not run (3 executions); `--reset-breaker` re-ran it (4 executions) with exit `2`; missing artifact exit `1`; `--json` result on `stdout` with exit `2`.
+4. `GOPROXY=https://goproxy.cn,direct go test ./internal/... && go vet ./cmd/... ./internal/...` → exit `0` for both; all six test packages `ok` (command, config, subagent, tracker, update, verify), `version` has no test files, and `go vet` produced no output.
+
+No `.flowforge/verify-logs/` or `.flowforge/verify-state.json` was left in the repository root: every test isolates through `t.TempDir()` + `withWorkingDir`, and the end-to-end run used a throwaway temp directory.
+
+### Implementation decisions worth review attention
+
+- **Log file collisions.** The documented `<ticket-stem>-<YYYYMMDD-HHMMSS>.log` name would overwrite itself when two runs finish inside the same second (exactly what the 3-failure scenario does), destroying the previous run's raw output. `RunCommand` therefore opens the log with `O_EXCL` and appends `-1`, `-2`, … on collision, keeping the documented prefix while every run stays addressable.
+- **Fingerprint timing.** The breaker records its `tree_fingerprint` after `WriteEvidence`/`AppendBlockedEvidence` have finished, so `verify`'s own ticket writes do not count as "the developer changed something"; only an external edit refreshes a tripped breaker (design 1.5 recovery path).
+- **Checkbox on non-zero exit.** When `--check` is passed and the command exits non-zero, an already-checked Change is explicitly returned to `- [ ]` together with the non-zero quadruple, so a checked item can never carry `exit != 0` (tracker `evidence-exit-nonzero`).
+- **Command identity.** `cmd:` records the argv joined by single spaces, matching the tracker's `normalizeEvidenceCmd`/`strings.Fields` identity so the breaker key and the reviewer-facing command agree. The argv itself is executed without a shell; callers needing a pipeline pass `-- sh -c "..."` as the design requires.
+- **`--artifact` is required.** It is a required flag (exit `1` when absent), matching the design's signature; the existence check runs before the ticket file is touched, so a missing artifact leaves the ticket byte-identical.
+- **`.gitignore` managed entries** for `.flowforge/verify-logs/` and `.flowforge/verify-state.json` are outside this ticket's write set (`internal/command/assets_deploy.go`, `internal/command/init_test.go`) and are owned by ticket `03` (design 1.5 + section 3.2); nothing was changed there.
+
+### Open item for the round owner
+
+The dispatcher's completion definition asked for `Completion evidence` plus `**Status:** done`. This ticket declares `**Mode:** lightweight`, and both the flowforge-implement contract (3e) and the implementer role boundary reserve review, Completion evidence and status transition to the reviewing session / main session that owns the round. This session therefore stopped at a fully evidenced, checked-off implementation note and left `**Status:** open` for the reviewer to consume.
 
 ## Execution detail
 

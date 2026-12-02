@@ -54,54 +54,66 @@ var (
 
 // discoverJournalDiagnostics validates journal events against the whitelist in
 // design#B2 and reports one journal-invalid-event warning per violating event.
-// Stage-less round/audit events (round-open/round-close, force-init) are not
-// subject to the stage/action whitelist: round-open and force-init carry their
-// own source/reason contract instead.
 func discoverJournalDiagnostics(path string, events []JournalEvent) []Diagnostic {
 	diagnostics := []Diagnostic{}
 	for _, event := range events {
-		switch event.Action {
-		case "round-open":
-			if !journalRoundSourceWhitelist[event.Source] {
-				diagnostics = append(diagnostics, journalInvalidEvent(path, event.Round,
-					fmt.Sprintf("source %q is not allowed", event.Source),
-					"must be user, review, or verification"))
-			}
-			if strings.TrimSpace(event.Reason) == "" {
-				diagnostics = append(diagnostics, journalInvalidEvent(path, event.Round,
-					"round-open is missing reason", "reason is required"))
-			}
-			continue
-		case "round-close":
-			continue
-		case "force-init":
-			// Stage-less round-level audit event (design#B2 revision 2026-10-12):
-			// `journal init --force` records it with source=user and a reason.
-			if event.Source != "user" {
-				diagnostics = append(diagnostics, journalInvalidEvent(path, event.Round,
-					fmt.Sprintf("source %q is not allowed", event.Source),
-					"must be user"))
-			}
-			if strings.TrimSpace(event.Reason) == "" {
-				diagnostics = append(diagnostics, journalInvalidEvent(path, event.Round,
-					"force-init is missing reason", "reason is required"))
-			}
-			continue
-		}
-		if !journalStageWhitelist[event.Stage] {
+		diagnostics = append(diagnostics, ValidateJournalEvent(path, event)...)
+	}
+	return diagnostics
+}
+
+// ValidateJournalEvent validates one journal event against the design#B2
+// whitelist and returns one journal-invalid-event warning per violation.
+//
+// It is the single shared seam between reading a journal (`flowforge check`
+// via discoverJournalDiagnostics) and writing one (`flowforge journal record`),
+// so the CLI can never append an event the checker would then reject.
+// Stage-less round/audit events (round-open/round-close, force-init) are not
+// subject to the stage/action whitelist: round-open and force-init carry their
+// own source/reason contract instead.
+func ValidateJournalEvent(path string, event JournalEvent) []Diagnostic {
+	diagnostics := []Diagnostic{}
+	switch event.Action {
+	case "round-open":
+		if !journalRoundSourceWhitelist[event.Source] {
 			diagnostics = append(diagnostics, journalInvalidEvent(path, event.Round,
-				fmt.Sprintf("stage %q is not allowed", event.Stage),
-				"must be align, design, plan, or review"))
+				fmt.Sprintf("source %q is not allowed", event.Source),
+				"must be user, review, or verification"))
 		}
-		if !journalActionWhitelist[event.Action] {
+		if strings.TrimSpace(event.Reason) == "" {
 			diagnostics = append(diagnostics, journalInvalidEvent(path, event.Round,
-				fmt.Sprintf("action %q is not allowed", event.Action),
-				"must be done or skipped"))
+				"round-open is missing reason", "reason is required"))
 		}
-		if event.Action == "skipped" && strings.TrimSpace(event.Reason) == "" {
+		return diagnostics
+	case "round-close":
+		return diagnostics
+	case "force-init":
+		// Stage-less round-level audit event (design#B2 revision 2026-10-12):
+		// `journal init --force` records it with source=user and a reason.
+		if event.Source != "user" {
 			diagnostics = append(diagnostics, journalInvalidEvent(path, event.Round,
-				"skipped is missing reason", "reason is required"))
+				fmt.Sprintf("source %q is not allowed", event.Source),
+				"must be user"))
 		}
+		if strings.TrimSpace(event.Reason) == "" {
+			diagnostics = append(diagnostics, journalInvalidEvent(path, event.Round,
+				"force-init is missing reason", "reason is required"))
+		}
+		return diagnostics
+	}
+	if !journalStageWhitelist[event.Stage] {
+		diagnostics = append(diagnostics, journalInvalidEvent(path, event.Round,
+			fmt.Sprintf("stage %q is not allowed", event.Stage),
+			"must be align, design, plan, or review"))
+	}
+	if !journalActionWhitelist[event.Action] {
+		diagnostics = append(diagnostics, journalInvalidEvent(path, event.Round,
+			fmt.Sprintf("action %q is not allowed", event.Action),
+			"must be done or skipped"))
+	}
+	if event.Action == "skipped" && strings.TrimSpace(event.Reason) == "" {
+		diagnostics = append(diagnostics, journalInvalidEvent(path, event.Round,
+			"skipped is missing reason", "reason is required"))
 	}
 	return diagnostics
 }

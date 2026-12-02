@@ -1,0 +1,424 @@
+package command
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"flowforge/internal/tracker"
+)
+
+// verifyTicketBody is the minimal executable ticket used by the verify CLI
+// tests: a Changes block with three unchecked items, a Write set line (so the
+// tracker's evidence diagnostics run) and a later section that must never be
+// touched by the writer.
+const verifyTicketBody = `---
+flowforge:
+  schema: 1
+  role: ticket
+---
+
+# 01: Verify sample
+
+**Blocked by:** None
+**Status:** open
+**Mode:** lightweight
+
+## Delivery
+
+Runs a verification command and records the evidence.
+
+## Changes
+
+- [ ] 1. First thing.
+- [ ] 2. Second thing.
+- [ ] 3. Third thing.
+
+## Constraints
+
+- must not break existing CLI signatures
+
+- Write set: ` + "`internal/foo/`" + `
+
+## Done and verify
+
+- go test ./internal/foo
+`
+
+type verifyFixture struct {
+	root        string
+	ticketRel   string
+	ticketPath  string
+	artifactRel string
+}
+
+func newVerifyFixture(t *testing.T) verifyFixture {
+	t.Helper()
+	if _, err := exec.LookPath("sh"); err != nil {
+		t.Skip("POSIX shell required")
+	}
+
+	root := t.TempDir()
+	writeCommandFile(t, filepath.Join(root, ".flowforge", "config.yaml"), "version: 1\ndocs_dir: ff-wiki\n")
+
+	ticketRel := "ff-wiki/proposals/demo/issues/01-sample.md"
+	ticketPath := filepath.Join(root, filepath.FromSlash(ticketRel))
+	writeCommandFile(t, ticketPath, verifyTicketBody)
+
+	artifactRel := "internal/foo/foo.go"
+	writeCommandFile(t, filepath.Join(root, filepath.FromSlash(artifactRel)), "package foo\n")
+
+	withWorkingDir(t, root)
+	return verifyFixture{root: root, ticketRel: ticketRel, ticketPath: ticketPath, artifactRel: artifactRel}
+}
+
+func (f verifyFixture) execute(t *testing.T, args ...string) (string, string, error) {
+	t.Helper()
+	cmd := NewRootCmd()
+	var stdout, stderr bytes.Buffer
+	cmd.SetOut(&stdout)
+	cmd.SetErr(&stderr)
+	cmd.SetArgs(append([]string{"verify"}, args...))
+	err := cmd.Execute()
+	return stdout.String(), stderr.String(), err
+}
+
+func (f verifyFixture) read(t *testing.T) string {
+	t.Helper()
+	data, err := os.ReadFile(f.ticketPath)
+	if err != nil {
+		t.Fatalf("reading ticket: %v", err)
+	}
+	return string(data)
+}
+
+func TestVerifySuccessChecksChangesAndWritesLog(t *testing.T) {
+	f := newVerifyFixture(t)
+
+	stdout, stderr, err := f.execute(t,
+		f.ticketRel, "--changes", "1-2", "--artifact", f.artifactRel, "--check",
+		"--", "sh", "-c", "echo verify-ok; echo noise >&2",
+	)
+	if err != nil {
+		t.Fatalf("verify returned error: %v (stderr: %s)", err, stderr)
+	}
+	if code := ExitCode(err); code != 0 {
+		t.Fatalf("ExitCode = %d, want 0", code)
+	}
+	if !strings.Contains(stdout, "verify: sh -c") {
+		t.Fatalf("stdout should report the run, got:\n%s", stdout)
+	}
+	if !strings.Contains(stdout, "checked: 1, 2") {
+		t.Fatalf("stdout should report the checked Changes, got:\n%s", stdout)
+	}
+
+	body := f.read(t)
+	if !strings.Contains(body, "- [x] 1. First thing.") || !strings.Contains(body, "- [x] 2. Second thing.") {
+		t.Fatalf("Changes 1-2 were not checked:\n%s", body)
+	}
+	if !strings.Contains(body, "- [ ] 3. Third thing.") {
+		t.Fatalf("Change 3 must stay unchecked:\n%s", body)
+	}
+	if !strings.Contains(body, "  - exit: 0") || !strings.Contains(body, "  - artifact: "+f.artifactRel) {
+		t.Fatalf("quadruple incomplete:\n%s", body)
+	}
+	if !strings.Contains(body, "- must not break existing CLI signatures") {
+		t.Fatalf("## Constraints content must be preserved:\n%s", body)
+	}
+
+	logs, err := filepath.Glob(filepath.Join(f.root, ".flowforge", "verify-logs", "demo", "01-sample-*.log"))
+	if err != nil || len(logs) != 1 {
+		t.Fatalf("expected one log file under .flowforge/verify-logs/demo, got %v (err: %v)", logs, err)
+	}
+}
+
+func TestVerifyJSONGoesToStdout(t *testing.T) {
+	f := newVerifyFixture(t)
+
+	stdout, stderr, err := f.execute(t,
+		f.ticketRel, "--changes", "1", "--artifact", f.artifactRel, "--check", "--json",
+		"--", "sh", "-c", "echo json-ok",
+	)
+	if err != nil {
+		t.Fatalf("verify returned error: %v (stderr: %s)", err, stderr)
+	}
+
+	var payload map[string]any
+	if err := json.Unmarshal([]byte(stdout), &payload); err != nil {
+		t.Fatalf("stdout is not valid JSON (%v): %q", err, stdout)
+	}
+	if payload["exit_code"] != float64(0) {
+		t.Fatalf("exit_code = %v, want 0", payload["exit_code"])
+	}
+	if payload["tripped"] != false {
+		t.Fatalf("tripped = %v, want false", payload["tripped"])
+	}
+	checked, ok := payload["checked"].([]any)
+	if !ok || len(checked) != 1 || checked[0] != float64(1) {
+		t.Fatalf("checked = %v, want [1]", payload["checked"])
+	}
+	logPath, _ := payload["log"].(string)
+	if !strings.Contains(logPath, ".flowforge/verify-logs/demo/01-sample-") {
+		t.Fatalf("log = %q, want a verify-logs path", logPath)
+	}
+	if strings.Contains(stderr, "json-ok") {
+		t.Fatalf("summary leaked to stderr: %s", stderr)
+	}
+}
+
+func TestVerifyNonZeroExitKeepsUncheckedWithExitTwo(t *testing.T) {
+	f := newVerifyFixture(t)
+
+	stdout, stderr, err := f.execute(t,
+		f.ticketRel, "--changes", "1", "--artifact", f.artifactRel, "--check",
+		"--", "sh", "-c", "echo boom >&2; exit 7",
+	)
+	if code := ExitCode(err); code != 2 {
+		t.Fatalf("ExitCode = %d, want 2 (err: %v, stderr: %s)", code, err, stderr)
+	}
+	if !strings.Contains(stdout, "exit:    7") {
+		t.Fatalf("stdout should report exit 7, got:\n%s", stdout)
+	}
+
+	body := f.read(t)
+	if strings.Contains(body, "- [x] 1. First thing.") {
+		t.Fatalf("a non-zero command must never check off a Change:\n%s", body)
+	}
+	if !strings.Contains(body, "  - exit: 7") {
+		t.Fatalf("non-zero exit must still be recorded:\n%s", body)
+	}
+}
+
+func TestVerifyBreakerTripsAfterThreeFailuresAndRefusesFourth(t *testing.T) {
+	f := newVerifyFixture(t)
+	marker := filepath.Join(f.root, "runs.txt")
+	args := []string{
+		f.ticketRel, "--changes", "1", "--artifact", f.artifactRel, "--check",
+		"--", "sh", "-c", "echo run >> runs.txt; echo boom >&2; exit 7",
+	}
+
+	for i := 1; i <= 2; i++ {
+		_, stderr, err := f.execute(t, args...)
+		if code := ExitCode(err); code != 2 {
+			t.Fatalf("run %d ExitCode = %d, want 2 (stderr: %s)", i, code, stderr)
+		}
+	}
+
+	stdout, stderr, err := f.execute(t, args...)
+	if code := ExitCode(err); code != 3 {
+		t.Fatalf("third run ExitCode = %d, want 3 (stdout: %s stderr: %s)", code, stdout, stderr)
+	}
+	if !strings.Contains(stderr, "circuit breaker tripped") {
+		t.Fatalf("third run should explain the trip on stderr, got: %s", stderr)
+	}
+	body := f.read(t)
+	if !strings.Contains(body, "## Blocked evidence") ||
+		!strings.Contains(body, "- consecutive_failures: 3 (threshold 3)") ||
+		!strings.Contains(body, "- log: .flowforge/verify-logs/demo/") {
+		t.Fatalf("third run should append blocked evidence:\n%s", body)
+	}
+
+	stdout, stderr, err = f.execute(t, args...)
+	if code := ExitCode(err); code != 3 {
+		t.Fatalf("fourth run ExitCode = %d, want 3 (stdout: %s stderr: %s)", code, stdout, stderr)
+	}
+	if !strings.Contains(stderr, "circuit breaker tripped") {
+		t.Fatalf("refusal should be reported on stderr, got: %s", stderr)
+	}
+	if strings.Contains(stdout, "circuit breaker tripped") {
+		t.Fatalf("breaker diagnostics must not go to stdout, got: %s", stdout)
+	}
+
+	runs, readErr := os.ReadFile(marker)
+	if readErr != nil {
+		t.Fatalf("reading marker: %v", readErr)
+	}
+	if got := strings.Count(string(runs), "run\n"); got != 3 {
+		t.Fatalf("command executed %d times, want 3 (the fourth call must be refused)", got)
+	}
+}
+
+func TestVerifyResetBreakerRecovers(t *testing.T) {
+	f := newVerifyFixture(t)
+	marker := filepath.Join(f.root, "runs.txt")
+	args := []string{
+		f.ticketRel, "--changes", "1", "--artifact", f.artifactRel,
+		"--", "sh", "-c", "echo run >> runs.txt; exit 7",
+	}
+
+	for i := 0; i < 3; i++ {
+		if _, _, err := f.execute(t, args...); ExitCode(err) == 0 {
+			t.Fatalf("run %d unexpectedly succeeded", i+1)
+		}
+	}
+
+	stdout, stderr, err := f.execute(t, append([]string{"--reset-breaker"}, args...)...)
+	if code := ExitCode(err); code != 2 {
+		t.Fatalf("--reset-breaker run ExitCode = %d, want 2 (stdout: %s stderr: %s)", code, stdout, stderr)
+	}
+
+	runs, readErr := os.ReadFile(marker)
+	if readErr != nil {
+		t.Fatalf("reading marker: %v", readErr)
+	}
+	if got := strings.Count(string(runs), "run\n"); got != 4 {
+		t.Fatalf("command executed %d times, want 4 (reset must re-run it)", got)
+	}
+}
+
+func TestVerifyBreakerRecoversAfterWorkingTreeChange(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not available")
+	}
+	f := newVerifyFixture(t)
+	gitInit(t, f.root)
+
+	marker := filepath.Join(f.root, "runs.txt")
+	args := []string{
+		f.ticketRel, "--changes", "1", "--artifact", f.artifactRel,
+		"--", "sh", "-c", "echo run >> runs.txt; exit 7",
+	}
+	for i := 0; i < 3; i++ {
+		if _, _, err := f.execute(t, args...); ExitCode(err) == 0 {
+			t.Fatalf("run %d unexpectedly succeeded", i+1)
+		}
+	}
+	if _, stderr, err := f.execute(t, args...); ExitCode(err) != 3 || !strings.Contains(stderr, "circuit breaker tripped") {
+		t.Fatalf("expected a refusal before the tree changed (exit %d, stderr %s)", ExitCode(err), stderr)
+	}
+
+	// A real source edit must refresh the tripped breaker.
+	writeCommandFile(t, filepath.Join(f.root, filepath.FromSlash(f.artifactRel)), "package foo\n\n// changed\n")
+	stdout, stderr, err := f.execute(t, args...)
+	if code := ExitCode(err); code != 2 {
+		t.Fatalf("after a tree change ExitCode = %d, want 2 (stdout: %s stderr: %s)", code, stdout, stderr)
+	}
+
+	runs, readErr := os.ReadFile(marker)
+	if readErr != nil {
+		t.Fatalf("reading marker: %v", readErr)
+	}
+	if got := strings.Count(string(runs), "run\n"); got != 4 {
+		t.Fatalf("command executed %d times, want 4 (tree change must refresh the breaker)", got)
+	}
+}
+
+func TestVerifyMissingChangeNumberExitsOneWithoutTouchingTicket(t *testing.T) {
+	f := newVerifyFixture(t)
+	before := f.read(t)
+
+	_, _, err := f.execute(t,
+		f.ticketRel, "--changes", "99", "--artifact", f.artifactRel, "--check",
+		"--", "sh", "-c", "echo should-not-run",
+	)
+	if code := ExitCode(err); code != 1 {
+		t.Fatalf("ExitCode = %d, want 1 (err: %v)", code, err)
+	}
+	if got := f.read(t); got != before {
+		t.Fatalf("ticket must stay byte-identical when a Change number is missing:\n%s", got)
+	}
+}
+
+func TestVerifyMissingArtifactExitsOneWithoutTouchingTicket(t *testing.T) {
+	f := newVerifyFixture(t)
+	before := f.read(t)
+
+	_, _, err := f.execute(t,
+		f.ticketRel, "--changes", "1", "--artifact", "nonexistent.go", "--check",
+		"--", "sh", "-c", "echo ok",
+	)
+	if code := ExitCode(err); code != 1 {
+		t.Fatalf("ExitCode = %d, want 1 (err: %v)", code, err)
+	}
+	if got := f.read(t); got != before {
+		t.Fatalf("ticket must stay byte-identical when the artifact is missing:\n%s", got)
+	}
+}
+
+func TestVerifyLeavesNoEvidenceDiagnostics(t *testing.T) {
+	f := newVerifyFixture(t)
+
+	if _, stderr, err := f.execute(t,
+		f.ticketRel, "--changes", "1-3", "--artifact", f.artifactRel, "--check",
+		"--", "sh", "-c", "echo ok",
+	); err != nil {
+		t.Fatalf("verify returned error: %v (stderr: %s)", err, stderr)
+	}
+
+	proposalsDir := filepath.Join(f.root, "ff-wiki", "proposals")
+	catalog, err := tracker.DiscoverArtifactsWithConfig(proposalsDir, tracker.Options{})
+	if err != nil {
+		t.Fatalf("discovering catalog: %v", err)
+	}
+	for _, diagnostic := range catalog.Diagnostics {
+		if strings.HasPrefix(string(diagnostic.Code), "evidence-") {
+			t.Fatalf("unexpected evidence diagnostic after a successful verify: %s - %s", diagnostic.Code, diagnostic.Message)
+		}
+	}
+}
+
+func TestVerifyRejectsMissingChangesFlag(t *testing.T) {
+	f := newVerifyFixture(t)
+
+	_, _, err := f.execute(t, f.ticketRel, "--artifact", f.artifactRel, "--", "sh", "-c", "echo ok")
+	if err == nil {
+		t.Fatal("expected an error when --changes is missing")
+	}
+	if code := ExitCode(err); code != 1 {
+		t.Fatalf("ExitCode = %d, want 1", code)
+	}
+}
+
+func TestExitCodeMapsErrors(t *testing.T) {
+	if got := ExitCode(nil); got != 0 {
+		t.Fatalf("ExitCode(nil) = %d, want 0", got)
+	}
+	if got := ExitCode(errors.New("boom")); got != 1 {
+		t.Fatalf("ExitCode(generic) = %d, want 1", got)
+	}
+	if got := ExitCode(&ExitError{Code: 2, Err: errors.New("cmd failed")}); got != 2 {
+		t.Fatalf("ExitCode(ExitError 2) = %d, want 2", got)
+	}
+	wrapped := errors.Join(errors.New("outer"), &ExitError{Code: 3, Err: errors.New("tripped")})
+	if got := ExitCode(wrapped); got != 3 {
+		t.Fatalf("ExitCode(wrapped ExitError 3) = %d, want 3", got)
+	}
+	if err := (&ExitError{Code: 2, Err: errors.New("inner")}); !strings.Contains(err.Error(), "inner") {
+		t.Fatalf("ExitError should expose its cause, got %q", err.Error())
+	}
+}
+
+func writeCommandFile(t *testing.T, path, body string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatalf("creating dir for %s: %v", path, err)
+	}
+	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+		t.Fatalf("writing %s: %v", path, err)
+	}
+}
+
+func gitInit(t *testing.T, dir string) {
+	t.Helper()
+	run := func(args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", args...)
+		cmd.Dir = dir
+		cmd.Env = append(os.Environ(),
+			"GIT_CONFIG_NOSYSTEM=1",
+			"GIT_AUTHOR_DATE=2024-01-01T00:00:00Z",
+			"GIT_COMMITTER_DATE=2024-01-01T00:00:00Z",
+		)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %s: %v\n%s", strings.Join(args, " "), err, out)
+		}
+	}
+	run("init", "-q")
+	run("add", "-A")
+	run("-c", "user.email=verify@example.com", "-c", "user.name=verify", "commit", "-q", "-m", "init")
+}

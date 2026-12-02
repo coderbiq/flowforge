@@ -40,6 +40,7 @@ for the FlowForge engineering skills methodology.`,
 		newModelSetCmd(),
 		newJournalCmd(),
 		newProposalCmd(),
+		newVerifyCmd(),
 	)
 
 	return cmd

@@ -1,6 +1,7 @@
 package command
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -20,18 +21,25 @@ import (
 // reconstructs from a proposal's current state (design B5).
 const journalInitBy = "journal init"
 
+// journalReasonMaxBytes caps `journal record --reason`: the CLI never carries
+// long prose (AGENTS.md core design principle 1), so a journal reason stays a
+// short single-line value.
+const journalReasonMaxBytes = 500
+
 // newJournalCmd builds the `flowforge journal` command group:
 //
-//	init — one repository-level migration that backfills a round-1 journal for
-//	       every proposal without one, then sets config journal.migrated.
+//	init   — one repository-level migration that backfills a round-1 journal for
+//	         every proposal without one, then sets config journal.migrated.
+//	record — appends one whitelist-validated event to a single proposal journal.
 //
-// Design: docs/proposals/process-execution-gates/design.md (B5).
+// Design: docs/proposals/process-execution-gates/design.md (B5) and
+// ff-wiki/proposals/cli-deterministic-verification/design.md (2.2).
 func newJournalCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "journal",
 		Short: "Manage proposal journals",
 	}
-	cmd.AddCommand(newJournalInitCmd())
+	cmd.AddCommand(newJournalInitCmd(), newJournalRecordCmd())
 	return cmd
 }
 
@@ -149,6 +157,203 @@ func runJournalInitForce(cmd *cobra.Command, cfg *config.Config, proposalsDir, r
 	}
 	cmd.Printf("journal init --force: appended force-init entry to %s/journal.md (reason %q)\n", name, reason)
 	return nil
+}
+
+// journalRecordOptions carries the parsed flags of one `journal record` call.
+type journalRecordOptions struct {
+	Proposal  string
+	Dir       string
+	Stage     string
+	Action    string
+	Round     int
+	By        string
+	Source    string
+	Reason    string
+	Artifacts string
+	JSON      bool
+}
+
+// journalRecordOutput is the `--json` payload of one recorded event.
+type journalRecordOutput struct {
+	Proposal string               `json:"proposal"`
+	Journal  string               `json:"journal"`
+	Created  bool                 `json:"created"`
+	Event    tracker.JournalEvent `json:"event"`
+}
+
+// newJournalRecordCmd builds `flowforge journal record`: one short-argument
+// command that appends a whitelist-validated event inside a proposal journal's
+// frontmatter, replacing hand-edited journal.md writes (design 2.2).
+func newJournalRecordCmd() *cobra.Command {
+	var opts journalRecordOptions
+
+	cmd := &cobra.Command{
+		Use:   "record",
+		Short: "Append one validated event to a proposal journal",
+		Long: `Append a single event to <docs_dir>/proposals/<slug>/journal.md without
+hand-editing YAML.
+
+The event lands at the end of the frontmatter events list, never outside the
+closing ---, never rewriting or deleting a historical line, and never emitting
+a duplicate key. A missing journal.md is created as a standard schema v1
+skeleton (role: journal, id: <slug>-journal) holding this first event.
+
+The stage/action/source/reason combination is checked with the same whitelist
+flowforge check uses, so an invalid combination is refused before anything is
+written. ts is stamped in UTC RFC3339 and the round is inferred from the
+existing events unless --round is given (round-open opens activeRound+1, every
+other action stays on max(1, activeRound)).`,
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return runJournalRecord(cmd, opts)
+		},
+	}
+
+	cmd.Flags().StringVar(&opts.Proposal, "proposal", "", "proposal slug under <docs_dir>/proposals")
+	cmd.Flags().StringVar(&opts.Dir, "dir", "", "proposal directory to write into (alternative to --proposal)")
+	cmd.Flags().StringVar(&opts.Stage, "stage", "", "stage: align, design, plan, or review")
+	cmd.Flags().StringVar(&opts.Action, "action", "", "action: done, skipped, round-open, or round-close")
+	cmd.Flags().IntVar(&opts.Round, "round", 0, "journal round (default: inferred from the existing journal)")
+	cmd.Flags().StringVar(&opts.By, "by", "", "actor recording the event")
+	cmd.Flags().StringVar(&opts.Source, "source", "", "round-open source: user, review, or verification")
+	cmd.Flags().StringVar(&opts.Reason, "reason", "", "short reason (required for skipped and round-open, max 500 bytes)")
+	cmd.Flags().StringVar(&opts.Artifacts, "artifacts", "", "comma-separated artifact paths the event covers")
+	cmd.Flags().BoolVar(&opts.JSON, "json", false, "emit the recorded event as JSON on stdout")
+
+	return cmd
+}
+
+func runJournalRecord(cmd *cobra.Command, opts journalRecordOptions) error {
+	ts := time.Now().UTC().Format(time.RFC3339)
+
+	if len(opts.Reason) > journalReasonMaxBytes {
+		return fmt.Errorf("journal record: --reason is %d bytes, over the %d-byte limit; long prose belongs in the proposal files",
+			len(opts.Reason), journalReasonMaxBytes)
+	}
+
+	dir, proposalName, err := resolveJournalTarget(opts.Proposal, opts.Dir)
+	if err != nil {
+		return err
+	}
+	journalPath := filepath.Join(dir, "journal.md")
+	exists, err := journalFileExists(journalPath)
+	if err != nil {
+		return err
+	}
+
+	round := opts.Round
+	if round <= 0 {
+		events, err := journalEventsFromFile(journalPath)
+		if err != nil {
+			return err
+		}
+		round = inferJournalRound(events, strings.TrimSpace(opts.Action))
+	}
+
+	event := tracker.JournalEvent{
+		Round:     round,
+		Stage:     strings.TrimSpace(opts.Stage),
+		Action:    strings.TrimSpace(opts.Action),
+		Ts:        ts,
+		By:        strings.TrimSpace(opts.By),
+		Reason:    opts.Reason,
+		Source:    strings.TrimSpace(opts.Source),
+		Artifacts: splitJournalArtifacts(opts.Artifacts),
+	}
+
+	// The checker's own whitelist gates the write: an event flowforge check
+	// would warn about is refused here, leaving the file untouched.
+	if diagnostics := tracker.ValidateJournalEvent(journalPath, event); len(diagnostics) > 0 {
+		details := make([]string, 0, len(diagnostics))
+		for _, diagnostic := range diagnostics {
+			fmt.Fprintf(cmd.ErrOrStderr(), "%s: %s — %s\n", diagnostic.Severity, diagnostic.Code, diagnostic.Message)
+			details = append(details, diagnostic.Message)
+		}
+		return fmt.Errorf("journal record: refusing to write an invalid event to %s: %s", journalPath, strings.Join(details, "; "))
+	}
+
+	if err := appendJournalEvent(journalPath, proposalName, event); err != nil {
+		return err
+	}
+
+	if opts.JSON {
+		data, err := json.MarshalIndent(journalRecordOutput{
+			Proposal: proposalName,
+			Journal:  journalPath,
+			Created:  !exists,
+			Event:    event,
+		}, "", "  ")
+		if err != nil {
+			return err
+		}
+		fmt.Fprintln(cmd.OutOrStdout(), string(data))
+		return nil
+	}
+
+	label := event.Action
+	if event.Stage != "" {
+		label = event.Stage + " " + event.Action
+	}
+	fmt.Fprintf(cmd.OutOrStdout(), "journal record: appended %s event (round %d) to %s\n", label, event.Round, journalPath)
+	return nil
+}
+
+// resolveJournalTarget turns --proposal or --dir into the proposal directory
+// and the proposal name used for the skeleton id.
+func resolveJournalTarget(proposalName, dir string) (string, string, error) {
+	name := strings.TrimSpace(proposalName)
+	explicitDir := strings.TrimSpace(dir)
+
+	switch {
+	case name != "" && explicitDir != "":
+		return "", "", fmt.Errorf("journal record: pass either --proposal <slug> or --dir <proposal-dir>, not both")
+	case name == "" && explicitDir == "":
+		return "", "", fmt.Errorf("journal record requires --proposal <slug> or --dir <proposal-dir>")
+	case explicitDir != "":
+		clean := filepath.Clean(explicitDir)
+		if info, err := os.Stat(clean); err != nil || !info.IsDir() {
+			return "", "", fmt.Errorf("journal record: proposal directory %q not found", explicitDir)
+		}
+		return clean, filepath.Base(clean), nil
+	}
+
+	if name == "." || name == ".." || strings.ContainsAny(name, `/\`) {
+		return "", "", fmt.Errorf("journal record: --proposal must be a single proposal directory name, got %q", name)
+	}
+	proposalsDir, err := config.ResolveProposalsDir(".")
+	if err != nil {
+		return "", "", err
+	}
+	target := filepath.Join(proposalsDir, name)
+	if info, err := os.Stat(target); err != nil || !info.IsDir() {
+		return "", "", fmt.Errorf("journal record: proposal %q not found under %s", name, proposalsDir)
+	}
+	return target, name, nil
+}
+
+// inferJournalRound picks the round for an event that carries no explicit
+// --round: round-open opens the next round, every other action stays on the
+// active one, and an empty journal starts at round 1.
+func inferJournalRound(events []tracker.JournalEvent, action string) int {
+	activeRound := tracker.FoldJournal(events).ActiveRound
+	if action == "round-open" {
+		return activeRound + 1
+	}
+	if activeRound < 1 {
+		return 1
+	}
+	return activeRound
+}
+
+// splitJournalArtifacts parses the comma-separated --artifacts value.
+func splitJournalArtifacts(value string) []string {
+	var artifacts []string
+	for _, item := range strings.Split(value, ",") {
+		if trimmed := strings.TrimSpace(item); trimmed != "" {
+			artifacts = append(artifacts, trimmed)
+		}
+	}
+	return artifacts
 }
 
 func backfillJournals(cmd *cobra.Command, proposalsDir string, names []string, ts string) (written, skipped []string, err error) {
@@ -307,6 +512,33 @@ func writeJournalFile(path, proposalName string, events []tracker.JournalEvent) 
 // appendForceInitEvent inserts one force-init audit entry (design B5) into an
 // existing journal's events list without touching the rest of the file.
 func appendForceInitEvent(path, reason, ts string) error {
+	proposalName := filepath.Base(filepath.Dir(path))
+	return appendJournalEvent(path, proposalName, tracker.JournalEvent{
+		Action: "force-init",
+		Source: "user",
+		Reason: reason,
+		Ts:     ts,
+	})
+}
+
+// appendJournalEvent writes one event into a proposal journal: a missing file
+// is created as a standard schema v1 skeleton holding that first event, and an
+// existing file receives the entry at the end of its `events:` block, never
+// outside the closing `---`, never rewriting or deleting a historical line.
+// The write is followed by a frontmatter YAML re-read so a malformed insertion
+// can never land silently (design 2.2).
+func appendJournalEvent(path, proposalName string, event tracker.JournalEvent) error {
+	exists, err := journalFileExists(path)
+	if err != nil {
+		return err
+	}
+	if !exists {
+		if err := writeJournalFile(path, proposalName, []tracker.JournalEvent{event}); err != nil {
+			return err
+		}
+		return verifyJournalFrontmatter(path)
+	}
+
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return fmt.Errorf("read journal %s: %w", path, err)
@@ -370,12 +602,7 @@ func appendForceInitEvent(path, reason, ts string) error {
 	if inline == "[]" {
 		keyLine = strings.TrimRight(strings.Replace(keyLine, "[]", "", 1), " \t")
 	}
-	entry := journalEventLine(strings.Repeat(" ", itemIndent), tracker.JournalEvent{
-		Action: "force-init",
-		Source: "user",
-		Reason: reason,
-		Ts:     ts,
-	})
+	entry := journalEventLine(strings.Repeat(" ", itemIndent), event)
 
 	updated := make([]string, 0, len(lines)+1)
 	updated = append(updated, lines[:eventsIdx]...)
@@ -386,6 +613,74 @@ func appendForceInitEvent(path, reason, ts string) error {
 
 	if err := os.WriteFile(path, []byte(strings.Join(updated, "\n")), 0o644); err != nil {
 		return fmt.Errorf("writing %s: %w", path, err)
+	}
+	return verifyJournalFrontmatter(path)
+}
+
+// splitJournalFrontmatter returns the YAML body between the opening and
+// closing `---` delimiters of a journal file.
+func splitJournalFrontmatter(path, content string) (string, error) {
+	text := strings.ReplaceAll(content, "\r\n", "\n")
+	if !strings.HasPrefix(text, "---\n") {
+		return "", fmt.Errorf("journal %s has no frontmatter", path)
+	}
+	rest := strings.TrimPrefix(text, "---\n")
+	if end := strings.Index(rest, "\n---\n"); end >= 0 {
+		return rest[:end], nil
+	}
+	if trimmed, ok := strings.CutSuffix(rest, "\n---"); ok {
+		return trimmed, nil
+	}
+	return "", fmt.Errorf("journal %s frontmatter is not closed", path)
+}
+
+// journalFrontmatter reads a journal file and returns its frontmatter body.
+func journalFrontmatter(path string) (string, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return "", fmt.Errorf("read journal %s: %w", path, err)
+	}
+	return splitJournalFrontmatter(path, string(data))
+}
+
+// journalEventsFromFile reads the events already recorded in a journal; a
+// missing journal yields no events.
+func journalEventsFromFile(path string) ([]tracker.JournalEvent, error) {
+	exists, err := journalFileExists(path)
+	if err != nil || !exists {
+		return nil, err
+	}
+	frontmatter, err := journalFrontmatter(path)
+	if err != nil {
+		return nil, err
+	}
+	var probe struct {
+		FlowForge struct {
+			Events []tracker.JournalEvent `yaml:"events"`
+		} `yaml:"flowforge"`
+	}
+	if err := yaml.Unmarshal([]byte(frontmatter), &probe); err != nil {
+		return nil, fmt.Errorf("parsing %s frontmatter: %w", path, err)
+	}
+	return probe.FlowForge.Events, nil
+}
+
+// verifyJournalFrontmatter re-reads a journal after a write and proves its
+// frontmatter still parses as YAML, keeping a malformed insertion from landing
+// silently (requirement: the file must parse warning-free afterwards).
+func verifyJournalFrontmatter(path string) error {
+	frontmatter, err := journalFrontmatter(path)
+	if err != nil {
+		return fmt.Errorf("journal self-check failed: %w", err)
+	}
+	var probe struct {
+		FlowForge struct {
+			Role   string                 `yaml:"role"`
+			Events []tracker.JournalEvent `yaml:"events"`
+		} `yaml:"flowforge"`
+	}
+	if err := yaml.Unmarshal([]byte(frontmatter), &probe); err != nil {
+		return fmt.Errorf("journal self-check failed: %s is not valid YAML: %w", path, err)
 	}
 	return nil
 }
@@ -416,7 +711,13 @@ func journalEventLine(indent string, event tracker.JournalEvent) string {
 		fields = append(fields, "by: "+yamlScalar(event.By))
 	}
 	if len(event.Artifacts) > 0 {
-		fields = append(fields, "artifacts: ["+strings.Join(event.Artifacts, ", ")+"]")
+		// Escape every element so a path carrying flow-sequence metacharacters
+		// cannot break the single-line mapping (design Conventions).
+		quoted := make([]string, 0, len(event.Artifacts))
+		for _, artifact := range event.Artifacts {
+			quoted = append(quoted, yamlScalar(artifact))
+		}
+		fields = append(fields, "artifacts: ["+strings.Join(quoted, ", ")+"]")
 	}
 	if event.Backfill {
 		fields = append(fields, "backfill: true")
