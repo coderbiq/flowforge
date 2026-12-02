@@ -177,6 +177,17 @@ return to this session and re-delegate based on each subagent's `Next Action`.
 | Any code review, implementation audit, or completed-work review | `flowforge-reviewer` | `flowforge-review` |
 | A bounded research/diagnosis question blocks a decision | `flowforge-investigator` | `flowforge-diagnose` / `flowforge-research` |
 
+A `flowforge frontier` run also reports a separate `NEEDS REFINE` queue
+(`"needs_refine"` in `--json`): tickets whose only unwaived gap is
+`execution-contract-incomplete`. It is not implementation work — dispatch
+`flowforge-refine-ticket` for it so the missing Execution detail (verified
+contracts, execution scenarios, expected tests, generated artifacts,
+conventions) is filled from repository evidence before any implementer is
+launched; sending an implementer there only hits its execution-contract
+preflight. A ticket that also carries another unwaived gap
+(`verification-unselected`, `design-decision-missing`) stays in `GAPS` and
+returns to the design or planning owner instead.
+
 The main session is the workflow owner: it selects and dispatches these roles,
 aggregates their findings, adjudicates, and writes the resulting ticket
 artifacts back. A dispatched read-only role — Round 0 audit, Standards axis,

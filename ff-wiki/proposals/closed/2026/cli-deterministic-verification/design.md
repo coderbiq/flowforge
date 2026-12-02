@@ -92,13 +92,13 @@ flowforge journal record (--proposal <slug> | --dir <proposal-dir>) --action <do
 
 ## Standards clauses
 
-- must not 引入通过 CLI 传大段长文本的接口（`journal record --reason` 与 `verify` 参数均保持短参数，长内容由文件承载） — [AGENTS.md](../../../AGENTS.md#核心设计原则) [Constraints]
-- must not 修改 Issue Schema 头规范或破坏现有 CLI 命令的参数签名与兼容语义 — [AGENTS.md](../../../AGENTS.md#boundaries) [Constraints]
-- must not 在 `assets/` 中写入本仓库专用的双机拓扑、本机路径或 Repo ID — [AGENTS.md](../../../AGENTS.md#boundaries) [Constraints]
-- must 修改 `assets/` 后同步 `internal/command/assets/`（`make sync-assets`）并保证 `go test ./internal/...` 全绿 — [AGENTS.md](../../../AGENTS.md#commands) [Constraints]
-- must 保持托管 `.gitignore` 对 `.flowforge/verify-logs/`、`.flowforge/verify-state.json` 与 `.flowforge/config.yaml` 的精确路径忽略，禁止整目录忽略 `.flowforge/` — [ADR 0002](../../adr/0002-deploy-artifact-localization-and-model-chain.md) [Constraints]
-- must 保持 `frontier` 默认输出满足 `MaxAgentOutputBytes = 16KB` 预算锁定约束 — [output_budget.go](../../../internal/command/output_budget.go) [Constraints]
-- must 主输出（含 `--json`）写往 `cmd.OutOrStdout()` / `stdout`，告警与错误写往 `cmd.ErrOrStderr()` / `stderr` — [root.go](../../../internal/command/root.go) [Conventions]
+- must not 引入通过 CLI 传大段长文本的接口（`journal record --reason` 与 `verify` 参数均保持短参数，长内容由文件承载） — [AGENTS.md](../../../../../AGENTS.md#核心设计原则) [Constraints]
+- must not 修改 Issue Schema 头规范或破坏现有 CLI 命令的参数签名与兼容语义 — [AGENTS.md](../../../../../AGENTS.md#boundaries) [Constraints]
+- must not 在 `assets/` 中写入本仓库专用的双机拓扑、本机路径或 Repo ID — [AGENTS.md](../../../../../AGENTS.md#boundaries) [Constraints]
+- must 修改 `assets/` 后同步 `internal/command/assets/`（`make sync-assets`）并保证 `go test ./internal/...` 全绿 — [AGENTS.md](../../../../../AGENTS.md#commands) [Constraints]
+- must 保持托管 `.gitignore` 对 `.flowforge/verify-logs/`、`.flowforge/verify-state.json` 与 `.flowforge/config.yaml` 的精确路径忽略，禁止整目录忽略 `.flowforge/` — [ADR 0002](../../../../adr/0002-deploy-artifact-localization-and-model-chain.md) [Constraints]
+- must 保持 `frontier` 默认输出满足 `MaxAgentOutputBytes = 16KB` 预算锁定约束 — [output_budget.go](../../../../../internal/command/output_budget.go) [Constraints]
+- must 主输出（含 `--json`）写往 `cmd.OutOrStdout()` / `stdout`，告警与错误写往 `cmd.ErrOrStderr()` / `stderr` — [root.go](../../../../../internal/command/root.go) [Conventions]
 
 ## 验证策略
 

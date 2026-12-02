@@ -8,7 +8,7 @@ flowforge:
 <a id="cli-deterministic-verification-requirements"></a>
 # CLI 确定性验收与编排下沉
 
-来源方向：[FlowForge 自治工程](../../roadmap/flowforge-self.md) — **CLI 确定性验收与编排下沉**
+来源方向：[FlowForge 自治工程](../../../../roadmap/flowforge-self.md) — **CLI 确定性验收与编排下沉**
 
 ## 问题与证据
 

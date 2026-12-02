@@ -92,10 +92,10 @@ See the design authority at [verify-and-breaker](../design.md#verify-and-breaker
 
 ## Constraints
 
-- must not 引入通过 CLI 传大段长文本的接口（`verify` 参数仅接收路径、编号与命令） — [AGENTS.md](../../../../AGENTS.md#核心设计原则)
-- must not 修改 Issue Schema 头规范或破坏现有 CLI 命令的参数签名与兼容语义 — [AGENTS.md](../../../../AGENTS.md#boundaries)
-- must not 在 `assets/` 中写入本仓库专用的双机拓扑、本机路径或 Repo ID — [AGENTS.md](../../../../AGENTS.md#boundaries)
-- must 修改 `assets/` 后同步 `internal/command/assets/`（`make sync-assets`）并保证 `go test ./internal/...` 全绿 — [AGENTS.md](../../../../AGENTS.md#commands)
+- must not 引入通过 CLI 传大段长文本的接口（`verify` 参数仅接收路径、编号与命令） — [AGENTS.md](../../../../../../AGENTS.md#核心设计原则)
+- must not 修改 Issue Schema 头规范或破坏现有 CLI 命令的参数签名与兼容语义 — [AGENTS.md](../../../../../../AGENTS.md#boundaries)
+- must not 在 `assets/` 中写入本仓库专用的双机拓扑、本机路径或 Repo ID — [AGENTS.md](../../../../../../AGENTS.md#boundaries)
+- must 修改 `assets/` 后同步 `internal/command/assets/`（`make sync-assets`）并保证 `go test ./internal/...` 全绿 — [AGENTS.md](../../../../../../AGENTS.md#commands)
 - `WriteEvidence` 必须先验证所有请求 Change 编号均存在于 `## Changes` 且（当 `--check` 且 `exit==0` 时）`--artifact` 文件存在，才写回票据；不得截断或改动 `## Constraints` 及之后任何章节。
 - Write set: `internal/verify/`, `internal/command/exit_error.go`, `internal/command/verify.go`, `internal/command/verify_test.go`, `internal/command/root.go`, `cmd/flowforge/main.go`
 
@@ -206,7 +206,7 @@ Not applicable — 本票不修改 `assets/`，不触发 `internal/command/asset
 
 ### Conventions
 
-- must 主输出（含 `--json`）写往 `cmd.OutOrStdout()` / `stdout`，告警与错误写往 `cmd.ErrOrStderr()` / `stderr` — [root.go](../../../../internal/command/root.go)
+- must 主输出（含 `--json`）写往 `cmd.OutOrStdout()` / `stdout`，告警与错误写往 `cmd.ErrOrStderr()` / `stderr` — [root.go](../../../../../../internal/command/root.go)
 - 所有测试使用 `t.TempDir()` 与 `withWorkingDir` 隔离，不得在仓库根留下 `.flowforge/verify-logs/` 或 `.flowforge/verify-state.json` 临时文件。
 
 ---

@@ -57,10 +57,10 @@ See the design authority at [journal-record](../design.md#journal-record) and re
 
 ## Constraints
 
-- must not 引入通过 CLI 传大段长文本的接口（`--reason` 强限 ≤ 500 字节） — [AGENTS.md](../../../../AGENTS.md#核心设计原则)
-- must not 修改 Issue Schema 头规范或破坏现有 CLI 命令的参数签名与兼容语义（`flowforge journal init` 全部既有行为与测试不变） — [AGENTS.md](../../../../AGENTS.md#boundaries)
-- must not 在 `assets/` 中写入本仓库专用的双机拓扑、本机路径或 Repo ID — [AGENTS.md](../../../../AGENTS.md#boundaries)
-- must 修改 `assets/` 后同步 `internal/command/assets/`（`make sync-assets`）并保证 `go test ./internal/...` 全绿 — [AGENTS.md](../../../../AGENTS.md#commands)
+- must not 引入通过 CLI 传大段长文本的接口（`--reason` 强限 ≤ 500 字节） — [AGENTS.md](../../../../../../AGENTS.md#核心设计原则)
+- must not 修改 Issue Schema 头规范或破坏现有 CLI 命令的参数签名与兼容语义（`flowforge journal init` 全部既有行为与测试不变） — [AGENTS.md](../../../../../../AGENTS.md#boundaries)
+- must not 在 `assets/` 中写入本仓库专用的双机拓扑、本机路径或 Repo ID — [AGENTS.md](../../../../../../AGENTS.md#boundaries)
+- must 修改 `assets/` 后同步 `internal/command/assets/`（`make sync-assets`）并保证 `go test ./internal/...` 全绿 — [AGENTS.md](../../../../../../AGENTS.md#commands)
 - `journal record` 追加事件绝不可修改或删除历史事件行，且绝不可写到闭合 `---` 之外。
 - Write set: `internal/tracker/catalog_journal.go`, `internal/tracker/catalog_journal_test.go`, `internal/command/journal.go`, `internal/command/journal_test.go`
 
@@ -156,7 +156,7 @@ Not applicable — 本票不修改 `assets/`，不触发 `internal/command/asset
 
 ### Conventions
 
-- must 主输出（含 `--json`）写往 `cmd.OutOrStdout()` / `stdout`，告警与错误写往 `cmd.ErrOrStderr()` / `stderr` — [root.go](../../../../internal/command/root.go)
+- must 主输出（含 `--json`）写往 `cmd.OutOrStdout()` / `stdout`，告警与错误写往 `cmd.ErrOrStderr()` / `stderr` — [root.go](../../../../../../internal/command/root.go)
 - `journalEventLine` 渲染 `artifacts` 元素时如含特殊字符应使用 `yamlScalar` 转义，避免破坏 YAML flow sequence。
 
 ---

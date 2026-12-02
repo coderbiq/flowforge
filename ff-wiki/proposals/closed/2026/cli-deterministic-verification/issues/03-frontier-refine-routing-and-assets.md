@@ -87,12 +87,12 @@ See the design authority at [frontier-refine-routing](../design.md#frontier-refi
 
 ## Constraints
 
-- must not 引入通过 CLI 传大段长文本的接口 — [AGENTS.md](../../../../AGENTS.md#核心设计原则)
-- must not 修改 Issue Schema 头规范或破坏现有 CLI 命令的参数签名与兼容语义 — [AGENTS.md](../../../../AGENTS.md#boundaries)
-- must not 在 `assets/` 中写入本仓库专用的双机拓扑、本机路径或 Repo ID — [AGENTS.md](../../../../AGENTS.md#boundaries)
-- must 修改 `assets/` 后同步 `internal/command/assets/`（`make sync-assets`）并保证 `go test ./internal/...` 全绿 — [AGENTS.md](../../../../AGENTS.md#commands)
-- must 保持托管 `.gitignore` 对 `.flowforge/verify-logs/`、`.flowforge/verify-state.json` 与 `.flowforge/config.yaml` 的精确路径忽略，禁止整目录忽略 `.flowforge/` — [ADR 0002](../../../adr/0002-deploy-artifact-localization-and-model-chain.md)
-- must 保持 `frontier` 默认输出满足 `MaxAgentOutputBytes = 16KB` 预算锁定约束 — [output_budget.go](../../../../internal/command/output_budget.go)
+- must not 引入通过 CLI 传大段长文本的接口 — [AGENTS.md](../../../../../../AGENTS.md#核心设计原则)
+- must not 修改 Issue Schema 头规范或破坏现有 CLI 命令的参数签名与兼容语义 — [AGENTS.md](../../../../../../AGENTS.md#boundaries)
+- must not 在 `assets/` 中写入本仓库专用的双机拓扑、本机路径或 Repo ID — [AGENTS.md](../../../../../../AGENTS.md#boundaries)
+- must 修改 `assets/` 后同步 `internal/command/assets/`（`make sync-assets`）并保证 `go test ./internal/...` 全绿 — [AGENTS.md](../../../../../../AGENTS.md#commands)
+- must 保持托管 `.gitignore` 对 `.flowforge/verify-logs/`、`.flowforge/verify-state.json` 与 `.flowforge/config.yaml` 的精确路径忽略，禁止整目录忽略 `.flowforge/` — [ADR 0002](../../../../../adr/0002-deploy-artifact-localization-and-model-chain.md)
+- must 保持 `frontier` 默认输出满足 `MaxAgentOutputBytes = 16KB` 预算锁定约束 — [output_budget.go](../../../../../../internal/command/output_budget.go)
 - 不得删除或弱化 `internal/command/cost_aware_assets_test.go` 与 `internal/command/assets_deploy_test.go` 所断言的任何受管 Skill 条款。
 - Write set: `internal/command/frontier.go`, `internal/command/frontier_test.go`, `internal/command/assets_deploy.go`, `internal/command/init_test.go`, `assets/skills/flowforge-align/SKILL.md`, `assets/skills/flowforge-solution-design/SKILL.md`, `assets/skills/flowforge-plan/SKILL.md`, `assets/skills/flowforge-review/SKILL.md`, `assets/skills/flowforge-implement/SKILL.md`, `assets/agents/issue-tracker.md`, `assets/AGENTS.md`（外加 `make sync-assets` 自动同步的 `internal/command/assets/`，其处于 `.gitignore` 不入库）
 
@@ -187,7 +187,7 @@ Extra observation outside the schedule (not an acceptance event): `go run ./cmd/
 
 ### Conventions
 
-- must 主输出（含 `--json`）写往 `cmd.OutOrStdout()` / `stdout`，告警与错误写往 `cmd.ErrOrStderr()` / `stderr` — [root.go](../../../../internal/command/root.go)
+- must 主输出（含 `--json`）写往 `cmd.OutOrStdout()` / `stdout`，告警与错误写往 `cmd.ErrOrStderr()` / `stderr` — [root.go](../../../../../../internal/command/root.go)
 - `assets/AGENTS.md` 更新仅描述通用多宿主 FlowForge 工作流，严禁出现 MacBook/NUC 主机拓扑或本机路径。
 
 ---
