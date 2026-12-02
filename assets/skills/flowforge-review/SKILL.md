@@ -126,6 +126,8 @@ Findings confirmable on the same fixed point are batched together: one round's F
 
 **Publish the Fix verification** in the same round record, before the Fix Changes reach the implementer. It states: the findings and their numbers with the allowed write set; the counterexample and expected result that exposes a partial fix; the checks that must actually run this round and the acceptance items they cover; the earlier evidence proposed for reuse with its version, environment, and coverage; and what expands the check (a larger diff than expected, a shared interface or configuration change, or a change in tool trust). It arranges runs and never deletes a Done and verify item. This entry is the round's effective verification entry for the implementer, resolved under the shared [effective verification entry](../_shared/ARTIFACT-CONTRACT.md#effective-verification-entry) order: it names the Fix numbers and the fixed point it governs, keeps every original acceptance item, observation method, and write set in force, and is superseded only by a newer entry for a later fixed point. Round count, elapsed time, or reviewer count never waives a finding or widens acceptance: changing acceptance behavior, its observation method, the write set, or the verification strategy stays on the existing design-return or substantive finding → repair path however much it would save.
 
+**Read the full run log, not just the summary.** Acceptance commands run through `flowforge verify` persist their complete output under `.flowforge/verify-logs/<feature>/<ticket-stem>-<YYYYMMDD-HHMMSS>.log`, and the ticket quotes only a single-line `output:` summary plus a `log:` pointer. When a quoted result is load-bearing for a finding, read that log file directly and compare it with the command the ticket names: the log carries warn/fail noise and the full test list the summary dropped. For evidence that names no log (a hand-run command), treat the quoted summary as the only record and say so in the finding.
+
 For each finding, classify it:
 
 - **Fixable**: a concrete implementation issue (missing test, wrong logic, code smell, missing migration). Translate it into a new unchecked Change appended to the ticket's Changes section, using the format `- [ ] N. Fix: <mechanical action naming the target file and symbol>`. Continue the ticket's existing Change numbering. Fix Changes are mechanical descriptions, not code—the implementer writes the code.
@@ -188,7 +190,14 @@ Review must not write code, merge the two axes, or silently waive a finding. Eve
 
 ### 8. Record the journal event
 
-For a mutating review, after recording the review dispositions and any Review-owned closeout, append this round's event to the proposal journal `<docs_dir>/proposals/<feature>/journal.md` by hand (v1 ships no `journal stamp` subcommand). When the file is absent, create it from the frontmatter skeleton:
+For a mutating review, after recording the review dispositions and any Review-owned closeout, append this round's event to the proposal journal `<docs_dir>/proposals/<feature>/journal.md` with `flowforge journal record` instead of hand-editing YAML:
+
+```bash
+flowforge journal record --proposal <feature> --stage review --action done --by flowforge-review
+flowforge journal record --proposal <feature> --action round-close --by flowforge-review --source review
+```
+
+The command validates the stage/action/source/reason combination against the same whitelist `flowforge check` uses, appends the event at the end of the `events` list, never rewrites or deletes a historical line, creates a missing `journal.md` from the schema v1 skeleton, infers the round from the existing events, and stamps a UTC `ts`. A skipped stage requires a short `--reason` (a one-line value; long prose belongs in the proposal files). The skeleton below is the reference shape for the file the command maintains:
 
 ```markdown
 ---
@@ -202,12 +211,12 @@ flowforge:
 ---
 ```
 
-One event is one flow mapping in the `events` list; append it at the end and never edit or delete an earlier line.
+One event is one flow mapping in the `events` list; `journal record` appends it at the end, and no step removes or edits an earlier line. Hand-edit only when the command is unavailable, keeping the same shape.
 
 - `round` — the journal's active round
 - `stage` — `review`; the `round-close` event below is stage-less. Closing a review round records the end of this review invocation, not proof that the ticket is closed; in full mode Implement still owns ticket closeout.
 - `action` — `done`, or `skipped` with a mandatory `reason`; append the stage-less `round-close` event when this review round finishes
-- `ts` — UTC timestamp of the append
+- `ts` — UTC timestamp of the append (`journal record` stamps it)
 - `by` — `flowforge-review`
 - `reason` — required when `action` is `skipped`
 - `source` — `review` on this stage's `round-close` event; `round-open` requires `user`, `review`, or `verification`

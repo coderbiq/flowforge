@@ -145,7 +145,13 @@ Run `flowforge check --dir <docs_dir>/proposals` and `flowforge frontier --dir <
 
 ### 5. Record the journal event
 
-After the tickets are published and validated, append this run's event to the proposal journal `<docs_dir>/proposals/<feature>/journal.md` by hand (v1 ships no `journal stamp` subcommand). When the file is absent, create it from the frontmatter skeleton:
+After the tickets are published and validated, append this run's event to the proposal journal `<docs_dir>/proposals/<feature>/journal.md` with `flowforge journal record` instead of hand-editing YAML:
+
+```bash
+flowforge journal record --proposal <feature> --stage plan --action done --by flowforge-plan --artifacts issues/01-topic.md,issues/02-topic.md
+```
+
+The command validates the stage/action/source/reason combination against the same whitelist `flowforge check` uses, appends the event at the end of the `events` list, never rewrites or deletes a historical line, creates a missing `journal.md` from the schema v1 skeleton, infers the round from the existing events, and stamps a UTC `ts`. `--action skipped` requires a short `--reason` (a one-line value; long prose belongs in the proposal files). The skeleton below is the reference shape for the file the command maintains:
 
 ```markdown
 ---
@@ -158,12 +164,12 @@ flowforge:
 ---
 ```
 
-One event is one flow mapping in the `events` list; append it at the end and never edit or delete an earlier line.
+One event is one flow mapping in the `events` list; `journal record` appends it at the end, and no step removes or edits an earlier line. Hand-edit only when the command is unavailable, keeping the same shape.
 
 - `round` — the journal's active round, the round the published increments belong to
 - `stage` — `plan`
 - `action` — `done`, or `skipped` with a mandatory `reason`
-- `ts` — UTC timestamp of the append
+- `ts` — UTC timestamp of the append (`journal record` stamps it)
 - `by` — `flowforge-plan`
 - `reason` — required when `action` is `skipped`
 - `source` — stage-less round events only; `round-open` requires `user`, `review`, or `verification`

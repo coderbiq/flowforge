@@ -30,7 +30,7 @@ func newFrontierCmd() *cobra.Command {
 		Use:   "frontier",
 		Short: "Compute unblocked, ready-to-execute tickets from proposals",
 		Long: `Scans proposal artifacts, evaluates ticket DAG dependencies and content diagnostics,
-then projects clean, warning, gap, claimed, and blocked executable work.`,
+then projects clean, warning, needs-refine, gap, claimed, and blocked executable work.`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			dir := frontierDir
 			if dir == "" {
@@ -49,7 +49,7 @@ then projects clean, warning, gap, claimed, and blocked executable work.`,
 			issues := catalog.Tickets
 			g := tracker.BuildGraph(issues)
 			frontier := g.ComputeFrontier()
-			ready, readyWarnings, gaps, contentBlocked := classifyReady(frontier.Ready, catalog.Diagnostics)
+			ready, readyWarnings, needsRefine, gaps, contentBlocked := classifyReady(frontier.Ready, catalog.Diagnostics)
 			// Default agent-facing output already carries gate exclusions inside
 			// the summarized blockers list (standards-marker-missing is blocker
 			// severity); the per-ticket stderr lines ride the same stream as the
@@ -60,7 +60,7 @@ then projects clean, warning, gap, claimed, and blocked executable work.`,
 			for _, issue := range contentBlocked {
 				frontier.Blocked = append(frontier.Blocked, tracker.BlockedInfo{Issue: issue, WaitingOn: []string{"content-blocker"}})
 			}
-			frontier.Ready = effectiveReady(ready, readyWarnings, gaps, frontierStrict, frontierIncludeGaps)
+			frontier.Ready = effectiveReady(ready, readyWarnings, needsRefine, gaps, frontierStrict, frontierIncludeGaps)
 
 			scopedDiagnostics := filterDiagnosticsByFeature(catalog.Diagnostics, frontierFeature)
 			if frontierFeature != "" {
@@ -68,6 +68,7 @@ then projects clean, warning, gap, claimed, and blocked executable work.`,
 				// cross-feature WaitingOn references survive verbatim.
 				ready = filterIssuesByFeature(ready, frontierFeature)
 				readyWarnings = filterIssuesByFeature(readyWarnings, frontierFeature)
+				needsRefine = filterIssuesByFeature(needsRefine, frontierFeature)
 				gaps = filterIssuesByFeature(gaps, frontierFeature)
 				frontier.Ready = filterIssuesByFeature(frontier.Ready, frontierFeature)
 				frontier.Claimed = filterIssuesByFeature(frontier.Claimed, frontierFeature)
@@ -82,16 +83,17 @@ then projects clean, warning, gap, claimed, and blocked executable work.`,
 			if frontierJSON {
 				var out map[string]interface{}
 				if frontierFull {
-					out = map[string]interface{}{"ready": ready, "ready_with_warnings": readyWarnings, "gaps": gaps, "claimed": frontier.Claimed, "blocked": frontier.Blocked, "diagnostics": catalog.Diagnostics}
+					out = map[string]interface{}{"ready": ready, "ready_with_warnings": readyWarnings, "needs_refine": needsRefine, "gaps": gaps, "claimed": frontier.Claimed, "blocked": frontier.Blocked, "diagnostics": catalog.Diagnostics}
 				} else {
 					out = map[string]interface{}{
-						"ready":                 ticketRefs(ready),
-						"ready_with_warnings":   ticketRefs(readyWarnings),
-						"gaps":                  ticketRefs(gaps),
-						"claimed":               ticketRefs(frontier.Claimed),
-						"blocked":               blockedSummaries(frontier.Blocked),
-						"diagnostics":           summarizeDiagnostics(scopedDiagnostics),
-						"detail":                "pass --full for complete bodies and diagnostics",
+						"ready":               ticketRefs(ready),
+						"ready_with_warnings": ticketRefs(readyWarnings),
+						"needs_refine":        ticketRefs(needsRefine),
+						"gaps":                ticketRefs(gaps),
+						"claimed":             ticketRefs(frontier.Claimed),
+						"blocked":             blockedSummaries(frontier.Blocked),
+						"diagnostics":         summarizeDiagnostics(scopedDiagnostics),
+						"detail":              "pass --full for complete bodies and diagnostics",
 					}
 				}
 				// Default output marshals compact: agents parse it and every
@@ -122,7 +124,7 @@ then projects clean, warning, gap, claimed, and blocked executable work.`,
 				return catalogPolicyError(catalog.Diagnostics, frontierStrict)
 			}
 
-			if len(frontier.Ready) == 0 && len(frontier.Claimed) == 0 && len(frontier.Blocked) == 0 {
+			if len(frontier.Ready) == 0 && len(needsRefine) == 0 && len(frontier.Claimed) == 0 && len(frontier.Blocked) == 0 {
 				fmt.Fprintln(cmd.OutOrStdout(), "All tasks in", dir, "are resolved/closed.")
 				return catalogPolicyError(catalog.Diagnostics, frontierStrict)
 			}
@@ -141,6 +143,12 @@ then projects clean, warning, gap, claimed, and blocked executable work.`,
 				fmt.Fprintln(cmd.OutOrStdout(), "\n=== READY WITH WARNINGS ===")
 				for _, issue := range readyWarnings {
 					fmt.Fprintf(cmd.OutOrStdout(), "⚠ #%s %s (%s)\n", issue.ID, issue.Title, issue.FilePath)
+				}
+			}
+			if len(needsRefine) > 0 {
+				fmt.Fprintln(cmd.OutOrStdout(), "\n=== NEEDS REFINE (Run flowforge-refine-ticket) ===")
+				for _, issue := range needsRefine {
+					fmt.Fprintf(cmd.OutOrStdout(), "→ #%s %s (%s)\n", issue.ID, issue.Title, issue.FilePath)
 				}
 			}
 			if len(gaps) > 0 {
@@ -190,9 +198,17 @@ then projects clean, warning, gap, claimed, and blocked executable work.`,
 // missing` is a blocker, while `standards-pending` is a warning that is
 // escalated to blocked so a pending ticket never reaches the dispatch queue
 // (the implementer preflight would only bounce it).
-func classifyReady(ready []*tracker.Issue, diagnostics []tracker.Diagnostic) (clean, warnings, gaps, blocked []*tracker.Issue) {
+//
+// A ticket whose only unwaived gap is `execution-contract-incomplete` splits
+// out of `gaps` into `needsRefine`: the one legal repair is a Refine pass, and
+// running an implementer on it would only hit the execution-contract preflight.
+// A ticket that also carries another unwaived gap (for example
+// `verification-unselected`) stays in `gaps` so an unresolved design or
+// verification decision is never masked by the refine queue.
+func classifyReady(ready []*tracker.Issue, diagnostics []tracker.Diagnostic) (clean, warnings, needsRefine, gaps, blocked []*tracker.Issue) {
 	for _, issue := range ready {
 		severity := tracker.DiagnosticSeverity("")
+		incompleteContract, otherGap := false, false
 		for _, d := range diagnostics {
 			if d.Artifact != issue.FilePath || d.Waiver != nil || d.Code == tracker.DiagnosticLegacyMetadata {
 				continue
@@ -203,18 +219,25 @@ func classifyReady(ready []*tracker.Issue, diagnostics []tracker.Diagnostic) (cl
 			}
 			if d.Severity == tracker.SeverityGap {
 				severity = tracker.SeverityGap
+				if d.Code == tracker.DiagnosticExecutionContractIncomplete {
+					incompleteContract = true
+				} else {
+					otherGap = true
+				}
 				continue
 			}
 			if d.Severity == tracker.SeverityWarning && severity == "" {
 				severity = tracker.SeverityWarning
 			}
 		}
-		switch severity {
-		case tracker.SeverityBlocker:
+		switch {
+		case severity == tracker.SeverityBlocker:
 			blocked = append(blocked, issue)
-		case tracker.SeverityGap:
+		case severity == tracker.SeverityGap && incompleteContract && !otherGap:
+			needsRefine = append(needsRefine, issue)
+		case severity == tracker.SeverityGap:
 			gaps = append(gaps, issue)
-		case tracker.SeverityWarning:
+		case severity == tracker.SeverityWarning:
 			warnings = append(warnings, issue)
 		default:
 			clean = append(clean, issue)
@@ -255,13 +278,18 @@ func catalogPolicyError(diagnostics []tracker.Diagnostic, strict bool) error {
 	return nil
 }
 
-func effectiveReady(clean, warnings, gaps []*tracker.Issue, strict, includeGaps bool) []*tracker.Issue {
+// effectiveReady builds the dispatch projection. `--include-gaps` keeps its
+// shipped meaning: it admits both gap-severity channels, so a refine-only
+// ticket and a ticket with another open gap both stay dispatchable under the
+// explicit override.
+func effectiveReady(clean, warnings, needsRefine, gaps []*tracker.Issue, strict, includeGaps bool) []*tracker.Issue {
 	ready := append([]*tracker.Issue(nil), clean...)
 	if strict {
 		return ready
 	}
 	ready = append(ready, warnings...)
 	if includeGaps {
+		ready = append(ready, needsRefine...)
 		ready = append(ready, gaps...)
 	}
 	return ready

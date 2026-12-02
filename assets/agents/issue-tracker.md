@@ -54,7 +54,7 @@ events:
 - `stage` ∈ {align, design, plan, review}; `action` ∈ {done, skipped}; a `skipped` event must carry `reason`.
 - `round-open`, `round-close`, and `force-init` are stage-less round events: `round-open` must carry `source` ∈ {user, review, verification} and `reason`; `force-init` (the `journal init --force` audit) must carry `source: user` and `reason`.
 - Folding: the last event for a `(round, stage)` pair wins; the active round is the highest round seen. A violating event yields a `journal-invalid-event` warning on the journal artifact.
-- Stage skills append their own event by hand; v1 ships no `journal stamp` subcommand.
+- Stage skills append their own event with `flowforge journal record --proposal <slug> --stage <align|design|plan|review> --action <done|skipped> --by <actor>` (add `--reason` for `skipped`, `--artifacts a.md,b.md` when the event covers files): the command appends inside the frontmatter `events` list, validates the stage/action/source/reason combination with the same whitelist `flowforge check` uses, creates a missing `journal.md` from the skeleton, infers the round, stamps `ts`, and never rewrites or deletes a historical line. Reuse it instead of hand-editing the YAML; hand-edit only when the command is unavailable, keeping the same shape.
 
 ### Initialising and arming
 
@@ -69,6 +69,7 @@ A non-terminal ticket with a Write set must carry one of three markers in Constr
 ## Deterministic checks
 
 - Run `flowforge check` after changing artifacts or dependencies.
-- Run `flowforge frontier` to obtain the next unblocked executable tickets.
+- Run `flowforge frontier` to obtain the next unblocked executable tickets. Tickets whose only unwaived gap is `execution-contract-incomplete` leave the generic gap list and ride the separate `NEEDS REFINE` queue (`=== NEEDS REFINE (Run flowforge-refine-ticket) ===` in text, `"needs_refine"` in `--json`): dispatch `flowforge-refine-ticket` for them, not an implementer. A ticket that also carries another unwaived gap (e.g. `verification-unselected`) stays in `GAPS` so the pending design or verification decision is resolved first.
 - Use `--strict` when warnings and gaps must fail policy; use `--include-gaps` only as an explicit risk acceptance. Diagnostics remain visible.
+- Run `flowforge verify <ticket-path> --changes <spec> --artifact <repo-rel-path> --check -- <cmd...>` to execute an acceptance command: it runs the command once, persists the complete output under `.flowforge/verify-logs/<feature>/`, and writes the single-line evidence quadruple under every Change named by `--changes`, checking a box only for an exit-`0` run whose artifact exists. Repeated identical failures trip the per-ticket breaker, which appends `## Blocked evidence` and refuses further runs until the source changes or `--reset-breaker` is passed.
 - These checks validate structure and graph facts. A clean `check`, a Ready frontier, or a terminal ticket state does not show that verification is sufficient or that evidence still applies; those stay Implement and Review judgements. Before dispatching a ticket that needs another ticket's stage proof, the dispatching owner confirms an actual positive acceptance record for the version being consumed, with its own independent review; never-passed work, a terminal state without a record, and stale or mismatched proof all mean no dispatch (shared contract, `Stage proof before dispatch`).

@@ -72,6 +72,14 @@ Do not modify files outside the ticket's `Write set:`.
 
 #### 3b. Mechanical self-check
 
+Prefer `flowforge verify` for each acceptance command whose round command is one argv list:
+
+```bash
+flowforge verify <ticket-path> --changes 1,2 --artifact <repo-relative-artifact> --check -- <cmd...>
+```
+
+One invocation runs the command once (no shell layer, repository root as cwd), persists the complete merged output under `.flowforge/verify-logs/<feature>/`, and writes the canonical single-line quadruple (`cmd` / `exit` / `output` with a `log:` pointer / `artifact`, always inline on one line) under every Change named by `--changes`. It checks a Change off only when the run exited `0`, `--check` was passed, and the artifact exists; otherwise the box stays or returns to `- [ ]`, so a failed run can never look green. Repeated non-zero exits of the same command on the same ticket trip the circuit breaker (`--max-failures`, default 3), which appends the `## Blocked evidence` section and refuses further identical runs until the source changes or `--reset-breaker` is passed (exit `2` = verification command failed, exit `3` = breaker tripped). Do not re-phrase one command to dodge the breaker. Record the quadruple by hand, in the same shape, only when the command cannot run through `flowforge verify`.
+
 Run the checks the effective verification entry publishes for this round. Record pass/fail and observed output for each. Under a complete schedule or a Fix verification, those are the Done and verify items the entry covers: run each once, in the group and order it states, and treat an already-executed check as satisfied rather than running it again under a second step. A Done and verify item the entry covers with an earlier result it proposes for reuse is not re-run: record it as proposed reuse for review, never as this round's own run. If any command fails, stop, and report the failure in the Implementation note—do not attempt to debug or fix.
 
 When a command fails, paste the failing command, its exit code, and the relevant error output verbatim into the Implementation note. Never paraphrase or summarize errors — the verbatim output is the feedback signal for the next agent.

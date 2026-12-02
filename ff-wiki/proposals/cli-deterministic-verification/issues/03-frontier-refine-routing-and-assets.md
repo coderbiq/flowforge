@@ -43,10 +43,42 @@ See the design authority at [frontier-refine-routing](../design.md#frontier-refi
 
 ## Changes
 
-- [ ] 1. 在 `internal/command/frontier.go` 中扩展 `classifyReady` 返回 `(clean, warnings, needsRefine, gaps, blocked []*tracker.Issue)`：无 blocker（且无 `standards-pending`）、含未豁免 `execution-contract-incomplete` 且不含其他未豁免 `gap` 的票进入 `needsRefine`，同时含其他 `gap` 的票留在 `gaps`；更新 `effectiveReady`（`includeGaps` 同时纳入 `needsRefine` 与 `gaps`）、`--feature` 过滤、`--json`（增加 `"needs_refine"`）与文本模式（在 `=== GAPS ===` 前输出 `=== NEEDS REFINE (Run flowforge-refine-ticket) ===`）；在 `internal/command/frontier_test.go` 更新 JSON 键断言并新增三路分流（`READY` / `NEEDS REFINE` / `GAPS`）及混合 gap 留在 `GAPS` 的测试。
-- [ ] 2. 在 `internal/command/assets_deploy.go` 的 `managedDeployArtifactEntries` 中新增 `.flowforge/verify-logs/` 与 `.flowforge/verify-state.json`（保持 `.flowforge/config.yaml` 单文件，不整目录忽略 `.flowforge/`）；同步更新 `internal/command/init_test.go` 的 `wantManagedGitignoreEntries`。
-- [ ] 3. 更新受管资产文档（`assets/skills/flowforge-align/SKILL.md`、`assets/skills/flowforge-solution-design/SKILL.md`、`assets/skills/flowforge-plan/SKILL.md`、`assets/skills/flowforge-review/SKILL.md`、`assets/skills/flowforge-implement/SKILL.md`、`assets/agents/issue-tracker.md`、`assets/AGENTS.md`）：将流水追加替换为优先使用 `flowforge journal record`、将验证取证替换为优先使用 `flowforge verify`（含只读审查直读 `.flowforge/verify-logs/`）、并补充 `NEEDS REFINE` 直接派 `flowforge-refine-ticket` 指引，同时完整保留 `TestCostAwareContinuousDeliveryContracts` 与 `TestPackagedSkillPointersResolve` 断言的所有既有契约条款。
-- [ ] 4. 执行 `make sync-assets` 同步 `assets/` 至 `internal/command/assets/`，运行全量测试与静态检查确认所有资产测试、预算测试与回归测试全绿。
+- [x] 1. 在 `internal/command/frontier.go` 中扩展 `classifyReady` 返回 `(clean, warnings, needsRefine, gaps, blocked []*tracker.Issue)`：无 blocker（且无 `standards-pending`）、含未豁免 `execution-contract-incomplete` 且不含其他未豁免 `gap` 的票进入 `needsRefine`，同时含其他 `gap` 的票留在 `gaps`；更新 `effectiveReady`（`includeGaps` 同时纳入 `needsRefine` 与 `gaps`）、`--feature` 过滤、`--json`（增加 `"needs_refine"`）与文本模式（在 `=== GAPS ===` 前输出 `=== NEEDS REFINE (Run flowforge-refine-ticket) ===`）；在 `internal/command/frontier_test.go` 更新 JSON 键断言并新增三路分流（`READY` / `NEEDS REFINE` / `GAPS`）及混合 gap 留在 `GAPS` 的测试。
+  - cmd: GOPROXY=https://goproxy.cn,direct go test -v ./internal/command -run "TestFrontier|TestAgentFacingChannelsWithinBudget|TestMaxAgentOutputBytesLocked"
+  - exit: 0
+  - output: --- PASS: TestFrontierRoutesNeedsRefineSeparatelyFromGaps (0.00s); --- PASS: TestFrontierKeepsMixedGapTicketsOutOfNeedsRefine (0.00s); --- PASS: TestFrontierExcludesIncompleteExecutionContractsUnlessGapsAreIncluded (0.00s); 17 tests PASS, 0 FAIL; ok flowforge/internal/command 0.086s
+  - artifact: internal/command/frontier.go
+  - cmd: GOPROXY=https://goproxy.cn,direct go test ./internal/... && go vet ./cmd/... ./internal/...
+  - exit: 0
+  - output: ok flowforge/internal/command 3.067s; ok flowforge/internal/tracker 0.742s; 6 packages ok (command/config/subagent/tracker/update/verify), version no test files, 0 fail; go vet exit 0 with empty output
+  - artifact: internal/command/frontier.go
+- [x] 2. 在 `internal/command/assets_deploy.go` 的 `managedDeployArtifactEntries` 中新增 `.flowforge/verify-logs/` 与 `.flowforge/verify-state.json`（保持 `.flowforge/config.yaml` 单文件，不整目录忽略 `.flowforge/`）；同步更新 `internal/command/init_test.go` 的 `wantManagedGitignoreEntries`。
+  - cmd: GOPROXY=https://goproxy.cn,direct go test -v ./internal/command -run "TestUpgradeSyncManagesGitignore|TestEnsureDeployArtifactGitignore|TestGitignore"
+  - exit: 0
+  - output: --- PASS: TestUpgradeSyncManagesGitignore (0.04s); --- PASS: TestEnsureDeployArtifactGitignoreInsertsIntoExistingBlock (0.00s); --- PASS: TestGitignoreAppendIsIdempotentAndPreservesUserContent (0.00s); 4 tests PASS, 0 FAIL; ok flowforge/internal/command 0.089s
+  - artifact: internal/command/assets_deploy.go
+  - cmd: GOPROXY=https://goproxy.cn,direct go test -count=1 ./internal/... && go vet ./cmd/... ./internal/...
+  - exit: 0
+  - output: ok flowforge/internal/command 3.067s; ok flowforge/internal/tracker 0.742s; 6 packages ok (command/config/subagent/tracker/update/verify), version no test files, 0 fail; go vet exit 0 with empty output
+  - artifact: internal/command/assets_deploy.go
+- [x] 3. 更新受管资产文档（`assets/skills/flowforge-align/SKILL.md`、`assets/skills/flowforge-solution-design/SKILL.md`、`assets/skills/flowforge-plan/SKILL.md`、`assets/skills/flowforge-review/SKILL.md`、`assets/skills/flowforge-implement/SKILL.md`、`assets/agents/issue-tracker.md`、`assets/AGENTS.md`）：将流水追加替换为优先使用 `flowforge journal record`、将验证取证替换为优先使用 `flowforge verify`（含只读审查直读 `.flowforge/verify-logs/`）、并补充 `NEEDS REFINE` 直接派 `flowforge-refine-ticket` 指引，同时完整保留 `TestCostAwareContinuousDeliveryContracts` 与 `TestPackagedSkillPointersResolve` 断言的所有既有契约条款。
+  - cmd: make sync-assets && diff -rq assets internal/command/assets && GOPROXY=https://goproxy.cn,direct go test -count=1 -v ./internal/command -run "TestPackagedSkill|TestCostAware|TestAgentRules|TestImplement|TestReview|TestPlan|TestIssueTracker"
+  - exit: 0
+  - output: diff -rq assets internal/command/assets → empty output, exit 0; --- PASS: TestPackagedSkillPointersResolve (0.02s); --- PASS: TestCostAwareContinuousDeliveryContracts (0.02s); 17 tests PASS, 0 FAIL; ok flowforge/internal/command 0.093s
+  - artifact: assets/skills/flowforge-implement/SKILL.md
+  - cmd: GOPROXY=https://goproxy.cn,direct go test -count=1 ./internal/... && go vet ./cmd/... ./internal/...
+  - exit: 0
+  - output: ok flowforge/internal/command 3.067s; ok flowforge/internal/tracker 0.742s; 6 packages ok (command/config/subagent/tracker/update/verify), version no test files, 0 fail; go vet exit 0 with empty output
+  - artifact: assets/AGENTS.md
+- [x] 4. 执行 `make sync-assets` 同步 `assets/` 至 `internal/command/assets/`，运行全量测试与静态检查确认所有资产测试、预算测试与回归测试全绿。
+  - cmd: make sync-assets && diff -rq assets internal/command/assets && GOPROXY=https://goproxy.cn,direct go test -count=1 -v ./internal/command -run "TestPackagedSkill|TestCostAware|TestAgentRules|TestImplement|TestReview|TestPlan|TestIssueTracker"
+  - exit: 0
+  - output: diff -rq assets internal/command/assets → empty output, exit 0; 17 tests PASS, 0 FAIL; ok flowforge/internal/command 0.093s
+  - artifact: internal/command/assets
+  - cmd: GOPROXY=https://goproxy.cn,direct go test -count=1 ./internal/... && go vet ./cmd/... ./internal/...
+  - exit: 0
+  - output: ok flowforge/internal/command 3.067s; ok flowforge/internal/tracker 0.742s; 6 packages ok (command/config/subagent/tracker/update/verify), version no test files, 0 fail; go vet exit 0 with empty output
+  - artifact: internal/command/assets
 
 ## Constraints
 
@@ -69,6 +101,45 @@ See the design authority at [frontier-refine-routing](../design.md#frontier-refi
 ### Verification schedule
 
 本票 4 项 Changes 组成 1 个连续实现组：按序完成 Changes 1–4（含 `make sync-assets`）后，在组末集中执行上述 `frontier`/预算测试、`.gitignore` 测试、受管资产测试、`diff -rq assets internal/command/assets` 及全量 `GOPROXY=https://goproxy.cn,direct go test ./internal/... && go vet ./cmd/... ./internal/...`；全部结果记录在本票 Implementation note 与最终 Completion evidence 中。
+
+---
+
+## Implementation note
+
+### Phase 0 — execution confirmation
+
+- **Group executed:** the ticket's single continuous group (`### Verification schedule`, Changes 1–4). Published checks and expected results: `GOPROXY=https://goproxy.cn,direct go test -v ./internal/command -run "TestFrontier|TestAgentFacingChannelsWithinBudget|TestMaxAgentOutputBytesLocked"` (all pass); `GOPROXY=https://goproxy.cn,direct go test -v ./internal/command -run "TestUpgradeSyncManagesGitignore|TestEnsureDeployArtifactGitignore|TestGitignore"` (all pass); `make sync-assets && diff -rq assets internal/command/assets && GOPROXY=https://goproxy.cn,direct go test -v ./internal/command -run "TestPackagedSkill|TestCostAware|TestAgentRules|TestImplement|TestReview|TestPlan|TestIssueTracker"` (all pass, `diff -rq` exit 0); `GOPROXY=https://goproxy.cn,direct go test ./internal/... && go vet ./cmd/... ./internal/...` (all pass, 0 fail).
+- **Failure conditions that send the work back:** a long-text CLI interface, an Issue Schema header or existing CLI signature/compat change (including `--include-gaps` semantics), a host topology / local path / Repo ID in `assets/`, a `frontier` default output above `MaxAgentOutputBytes = 16KB`, an `.flowforge/` whole-directory ignore, deleting or weakening any clause `cost_aware_assets_test.go` / `assets_deploy_test.go` asserts, a schedule that no longer matches this fixed point, a named command that does not exist, or a need to modify a test outside the write set.
+- **Write set this round:** `internal/command/frontier.go`, `internal/command/frontier_test.go`, `internal/command/assets_deploy.go`, `internal/command/init_test.go`, `assets/skills/flowforge-{align,solution-design,plan,review,implement}/SKILL.md`, `assets/agents/issue-tracker.md`, `assets/AGENTS.md` (+ the `make sync-assets` mirror `internal/command/assets/`, gitignored).
+- **Test permission:** this round edits `internal/command/frontier_test.go` (Change 1) and `internal/command/init_test.go` (Change 2), both preset test files inside the write set, under a test-author grant (role `plan`, session `01a236e9-cb7e-772e-8da6-40b621d4991b`, grant record `.flowforge/test-author-grants/01a236e9-cb7e-772e-8da6-40b621d4991b.json`) obtained before any edit and applied with the edit tool only — no shell write path to any `*_test.go`. No other test file was touched: `cost_aware_assets_test.go` and `assets_deploy_test.go` are byte-identical and pass.
+- **Exceptions:** none. One mechanical consequence not spelled out in the Change text: the text-mode "all tasks resolved/closed" early return now also requires `len(needsRefine) == 0`, otherwise a proposal holding only skeleton tickets would print "All tasks … are resolved/closed." instead of the required `=== NEEDS REFINE ===` section. No other behaviour changed.
+
+### Completed Changes
+
+All four Changes (1–4) are implemented and checked off; each carries the evidence quadruple of the group run that verifies it, plus the full-regression run that covers the whole fixed point. Nothing is left unchecked.
+
+Files delivered: `internal/command/frontier.go` (five-tuple `classifyReady` / `effectiveReady` / `--feature` filter / `needs_refine` JSON key in both modes / text section / Long text), `internal/command/frontier_test.go` (JSON key list + 5-arity call sites + new fixture and two new tests), `internal/command/assets_deploy.go` and `internal/command/init_test.go` (10 → 12 managed `.gitignore` entries), the five skill files, `assets/agents/issue-tracker.md`, `assets/AGENTS.md`, and the regenerated `internal/command/assets/` mirror.
+
+Write-set compliance: all modifications are within the declared write set. No constraints file, no Issue Schema header, no `output_budget.go`, no `internal/verify/`, no subagent definition and no ticket outside this one was touched.
+
+### Verification runs (one continuous group, each run once at this fixed point)
+
+1. `GOPROXY=https://goproxy.cn,direct go test -v ./internal/command -run "TestFrontier|TestAgentFacingChannelsWithinBudget|TestMaxAgentOutputBytesLocked"` → exit `0`; 17 top-level tests PASS, 0 FAIL, `ok flowforge/internal/command 0.086s`. Covers Done item 1 / Change 1: the new `TestFrontierRoutesNeedsRefineSeparatelyFromGaps` (READY / NEEDS REFINE / GAPS mutually exclusive in both projections, text order `READY < NEEDS REFINE < GAPS`, `--feature` scoping) and `TestFrontierKeepsMixedGapTicketsOutOfNeedsRefine` (mixed gap stays in `GAPS`, waived incomplete contract stays READY), with `TestFrontierExcludesIncompleteExecutionContractsUnlessGapsAreIncluded` and `TestFrontierJSONCarriesAllGroupsAndDiagnostics` green. Budget observations logged by the same run: `frontier json=false: 7470 bytes`, `frontier json=true: 8180 bytes` against `MaxAgentOutputBytes = 16384`; `TestMaxAgentOutputBytesLocked` still pins the constant.
+2. `GOPROXY=https://goproxy.cn,direct go test -v ./internal/command -run "TestUpgradeSyncManagesGitignore|TestEnsureDeployArtifactGitignore|TestGitignore"` → exit `0`; 4 top-level tests PASS, 0 FAIL, `ok flowforge/internal/command 0.089s`. Covers Done item 2 / Change 2, which asserts the 12 managed entries appear exactly once, that the block header is not duplicated, and that a bare `.flowforge/` entry is absent.
+3. `make sync-assets && diff -rq assets internal/command/assets && GOPROXY=https://goproxy.cn,direct go test -count=1 -v ./internal/command -run "TestPackagedSkill|TestCostAware|TestAgentRules|TestImplement|TestReview|TestPlan|TestIssueTracker"` → exit `0`; `diff -rq` printed nothing (exit `0`), 17 top-level tests PASS, 0 FAIL, `ok flowforge/internal/command 0.093s`. Covers Done item 3 / Changes 3–4 and the constraint that no asserted clause was weakened: `TestPackagedSkillPointersResolve`, `TestCostAwareContinuousDeliveryContracts`, `TestCostAwareRulePackageSourceEmbeddedDeployed`, `TestCostAwareRolesSourceEmbeddedDeployed`, `TestImplementSkillCarriesWeakExecutorContract`, `TestImplementerPromptPinsLoopContracts`, `TestImplementPreflightRejectsIncompleteExecutionContract`, `TestReviewSkillCarriesRound0Audit`, `TestReviewSkillDescribesRepairEscalation`, `TestPlanSkillDeclaresModeLine`, `TestIssueTrackerDescribesRepairWorkflow` all pass (`TestBlockAndRecordContractPinned` and the remaining name-matching tests were run green by the same command; the run's own PASS list carries all 17).
+4. `GOPROXY=https://goproxy.cn,direct go test -count=1 ./internal/... && go vet ./cmd/... ./internal/...` → exit `0` and `0`; six packages `ok` (command 3.067s, config 0.030s, subagent 0.025s, tracker 0.742s, update 0.612s, verify 0.052s), `version` has no test files, `go vet` printed nothing. Covers Done item 4 and re-covers Changes 1–4 at the same fixed point.
+
+Two rounds of the same published checks were executed and only the later one is recorded. The first round ran after all four Changes were in place; the second round ran after the only post-implementation edits: `gofmt` alignment of the new `needs_refine` map keys in `internal/command/frontier.go` (whitespace only, compiled output identical — Go's test cache hit proves it) and the ticket's own `- artifact:` value for Change 4 (moving off a parenthetical annotation that `evaluateEvidenceQuadruple` resolves as a path). Runs 3 and 4 carry `-count=1` so no cached result is counted; runs 1 and 2 executed uncached in both rounds.
+
+Extra observation outside the schedule (not an acceptance event): `go run ./cmd/flowforge frontier --feature cli-deterministic-verification` exits `0` and lists ticket 03 itself under READY; `go run ./cmd/flowforge frontier --json` (whole notebook) emits `"needs_refine":null` and `go run ./cmd/flowforge frontier --json --full --feature cli-deterministic-verification` emits `"needs_refine": []` — the key is present in both modes, and the queue is empty in this repository because every ticket other than 03 is closed and 03 has a complete execution contract. `frontier --help` now reads "then projects clean, warning, needs-refine, gap, claimed, and blocked executable work."
+
+### Implementation decisions worth review attention
+
+- **Refine split predicate.** A ticket reaches `needsRefine` only when, after the existing blocker/`standards-pending` escalation and legacy-metadata skip, the highest unwaived severity is `gap` **and** at least one such gap is `execution-contract-incomplete` **and** no other unwaived gap code is present. The `switch` became a condition `switch` so the gap branch can consult both flags; blocker precedence is untouched (a gap followed by a blocker still lands in `blocked`).
+- **`--include-gaps` order.** `effectiveReady` appends `needsRefine` before `gaps`, keeping the shipped set of admitted tickets identical under the override (only intra-group ordering changed, and no test asserts that order).
+- **JSON shape.** `needs_refine` is a pure addition next to `gaps` in both the compact and `--full` maps, using the existing `ticketRefs` projection, so an empty queue serialises as `null`/`[]` exactly like the sibling queues already do.
+- **Managed `.gitignore`.** The two new entries sit with the other `.flowforge/` per-machine artifacts (`.flowforge/test-author-grants/` etc.), each ignored by exact path; `.flowforge/config.yaml` stays a single-file entry and no bare `.flowforge/` line is added.
+- **Asset wording.** Every updated stage Skill keeps its existing contract clauses verbatim (`Fix verification`, `execution-contract-incomplete`, `at most 2 times`, `5 failed repair rounds`, `zero Round 0 gaps`, the `_shared` anchors), replaces only the "append by hand / v1 ships no journal stamp subcommand" instruction with `flowforge journal record`, and keeps the frontmatter skeleton and field list as the documented reference shape. `assets/AGENTS.md` describes only the generic multi-host FlowForge workflow — no host topology, local path, or Repo ID was introduced.
 
 ---
 

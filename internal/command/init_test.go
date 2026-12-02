@@ -13,13 +13,16 @@ import (
 // entries pinned by the deploy-artifact-localization design
 // (d-artifact-localization): the per-host agent directories, the pi
 // extension directory, the skills directory, the per-machine .flowforge/
-// state and grant artifacts, and the .flowforge/config.yaml single-file
-// entry (the rest of .flowforge/ — e.g. subagents/ custom sources — stays
-// committable, so a bare `.flowforge/` entry is wrong).
+// state and grant artifacts, the verify run logs and breaker state, and the
+// .flowforge/config.yaml single-file entry (the rest of .flowforge/ — e.g.
+// subagents/ custom sources — stays committable, so a bare `.flowforge/`
+// entry is wrong).
 var wantManagedGitignoreEntries = []string{
 	".flowforge/agent-model-state.json",
 	".flowforge/model-set.active",
 	".flowforge/test-author-grants/",
+	".flowforge/verify-logs/",
+	".flowforge/verify-state.json",
 	".claude/agents/",
 	".opencode/agent/",
 	".codex/agents/",

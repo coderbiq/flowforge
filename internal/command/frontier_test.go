@@ -32,9 +32,9 @@ func TestClassifyReadyByUnwaivedDiagnosticFact(t *testing.T) {
 		{Code: "warning-second", Severity: tracker.SeverityWarning, Artifact: gapThenWarning.FilePath},
 	}
 
-	gotClean, gotWarnings, gotGaps, gotBlocked := classifyReady([]*tracker.Issue{clean, warned, gapped, waived, legacy, blocked, gapThenBlocked, gapThenWarning}, diagnostics)
-	if len(gotClean) != 3 || len(gotWarnings) != 1 || gotWarnings[0] != warned || len(gotGaps) != 2 || gotGaps[0] != gapped || gotGaps[1] != gapThenWarning || len(gotBlocked) != 2 || gotBlocked[0] != blocked || gotBlocked[1] != gapThenBlocked {
-		t.Fatalf("unexpected classification: clean=%v warnings=%v gaps=%v", gotClean, gotWarnings, gotGaps)
+	gotClean, gotWarnings, gotNeedsRefine, gotGaps, gotBlocked := classifyReady([]*tracker.Issue{clean, warned, gapped, waived, legacy, blocked, gapThenBlocked, gapThenWarning}, diagnostics)
+	if len(gotClean) != 3 || len(gotWarnings) != 1 || gotWarnings[0] != warned || len(gotNeedsRefine) != 0 || len(gotGaps) != 2 || gotGaps[0] != gapped || gotGaps[1] != gapThenWarning || len(gotBlocked) != 2 || gotBlocked[0] != blocked || gotBlocked[1] != gapThenBlocked {
+		t.Fatalf("unexpected classification: clean=%v warnings=%v needsRefine=%v gaps=%v", gotClean, gotWarnings, gotNeedsRefine, gotGaps)
 	}
 }
 
@@ -177,7 +177,7 @@ func TestStrictTakesPrecedenceOverGapOverride(t *testing.T) {
 	clean := []*tracker.Issue{{ID: "01"}}
 	warnings := []*tracker.Issue{{ID: "02"}}
 	gaps := []*tracker.Issue{{ID: "03"}}
-	ready := effectiveReady(clean, warnings, gaps, true, true)
+	ready := effectiveReady(clean, warnings, nil, gaps, true, true)
 	if len(ready) != 1 || ready[0].ID != "01" {
 		t.Fatalf("strict leaked non-clean work: %#v", ready)
 	}
@@ -236,7 +236,7 @@ func TestFrontierJSONCarriesAllGroupsAndDiagnostics(t *testing.T) {
 		t.Fatal(err)
 	}
 	out := stdout.String()
-	for _, key := range []string{`"ready"`, `"ready_with_warnings"`, `"gaps"`, `"claimed"`, `"blocked"`, `"diagnostics"`, `"counts"`, `"detail"`} {
+	for _, key := range []string{`"ready"`, `"ready_with_warnings"`, `"needs_refine"`, `"gaps"`, `"claimed"`, `"blocked"`, `"diagnostics"`, `"counts"`, `"detail"`} {
 		if !strings.Contains(out, key) {
 			t.Fatalf("JSON missing %s: %s", key, out)
 		}
@@ -258,6 +258,175 @@ func TestFrontierJSONCarriesAllGroupsAndDiagnostics(t *testing.T) {
 		t.Fatalf("--full JSON must carry ticket bodies: %s", stdoutFull.String())
 	}
 	frontierFull = false
+}
+
+// refineRoutingFixture publishes one proposal with four tickets: a complete
+// execution contract (READY), a skeleton whose only unwaived gap is
+// `execution-contract-incomplete` (NEEDS REFINE), a ticket carrying only
+// `verification-unselected` (GAPS), and a ticket mixing that gap with an
+// incomplete execution contract (GAPS, so the pending verification decision is
+// never masked by the refine queue).
+func refineRoutingFixture(t *testing.T) string {
+	t.Helper()
+	root := t.TempDir()
+	feature := filepath.Join(root, "feature")
+	issues := filepath.Join(feature, "issues")
+	if err := os.MkdirAll(issues, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	design := `---
+flowforge:
+  schema: 1
+  role: design
+  areas:
+    seam: {revision: 1, anchor: seam}
+  open_items:
+    - {id: verification-unselected, diagnostic: verification-unselected, severity: gap, affects: [03, 04], anchor: seam}
+---
+<a id="seam"></a>
+`
+	complete := "## Execution detail\n\n### Verified contracts\n\n- catalog.go supplies diagnostics.\n\n### Execution scenarios\n\n- Success: ticket is ready.\n- Failure: missing sections are gaps.\n\n### Expected tests\n\n- go test ./internal/tracker/...\n\n### Generated artifacts\n\n- Not applicable — no generated output.\n\n### Conventions\n\n- Reuse existing gap projection.\n"
+	skeleton := "## Execution detail\n\n### Verified contracts\n\n- TODO\n"
+	write := func(name, detail string) {
+		t.Helper()
+		body := "---\nflowforge:\n  schema: 1\n  role: ticket\n---\n# " + strings.TrimSuffix(name, ".md") + "\n**Status:** open\n**Blocked by:** None\n\n" + detail
+		if err := os.WriteFile(filepath.Join(issues, name), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("01-ready.md", complete)
+	write("02-skeleton.md", skeleton)
+	write("03-gap.md", complete)
+	write("04-mixed.md", skeleton)
+	if err := os.WriteFile(filepath.Join(feature, "design.md"), []byte(design), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return root
+}
+
+// TestFrontierKeepsMixedGapTicketsOutOfNeedsRefine pins the counterexample:
+// only a ticket whose sole unwaived gap is `execution-contract-incomplete`
+// reaches the refine queue; any second unwaived gap keeps it in `gaps`, and a
+// waived incomplete contract leaves the ticket clean.
+func TestFrontierKeepsMixedGapTicketsOutOfNeedsRefine(t *testing.T) {
+	incompleteOnly := &tracker.Issue{ID: "01", FilePath: "01.md"}
+	mixed := &tracker.Issue{ID: "02", FilePath: "02.md"}
+	waivedIncomplete := &tracker.Issue{ID: "03", FilePath: "03.md"}
+	diagnostics := []tracker.Diagnostic{
+		{Code: tracker.DiagnosticExecutionContractIncomplete, Severity: tracker.SeverityGap, Artifact: incompleteOnly.FilePath},
+		{Code: tracker.DiagnosticExecutionContractIncomplete, Severity: tracker.SeverityGap, Artifact: mixed.FilePath},
+		{Code: "verification-unselected", Severity: tracker.SeverityGap, Artifact: mixed.FilePath},
+		{Code: tracker.DiagnosticExecutionContractIncomplete, Severity: tracker.SeverityGap, Artifact: waivedIncomplete.FilePath, Waiver: &tracker.AppliedWaiver{Reason: "accepted for this round"}},
+	}
+	clean, warnings, needsRefine, gaps, blocked := classifyReady([]*tracker.Issue{incompleteOnly, mixed, waivedIncomplete}, diagnostics)
+	if len(clean) != 1 || clean[0] != waivedIncomplete {
+		t.Fatalf("waived incomplete contract must stay ready: clean=%#v", clean)
+	}
+	if len(needsRefine) != 1 || needsRefine[0] != incompleteOnly {
+		t.Fatalf("refine-only ticket bucket wrong: needsRefine=%#v", needsRefine)
+	}
+	if len(gaps) != 1 || gaps[0] != mixed {
+		t.Fatalf("mixed-gap ticket must stay in gaps: gaps=%#v", gaps)
+	}
+	if len(warnings) != 0 || len(blocked) != 0 {
+		t.Fatalf("unexpected buckets: warnings=%#v blocked=%#v", warnings, blocked)
+	}
+}
+
+// TestFrontierRoutesNeedsRefineSeparatelyFromGaps is the three-way routing
+// scenario: one proposal publishes READY, NEEDS REFINE, and GAPS queues that
+// stay mutually exclusive in both the JSON and the text projection, in the
+// required text order, and under --feature scoping.
+func TestFrontierRoutesNeedsRefineSeparatelyFromGaps(t *testing.T) {
+	root := refineRoutingFixture(t)
+	type ref struct {
+		ID string `json:"id"`
+	}
+	ids := func(refs []ref) []string {
+		got := make([]string, 0, len(refs))
+		for _, r := range refs {
+			got = append(got, r.ID)
+		}
+		return got
+	}
+	runJSON := func(feature string) (ready, needsRefine, gaps []string) {
+		t.Helper()
+		cmd := newFrontierCmd()
+		frontierDir, frontierJSON, frontierQuiet, frontierStrict, frontierIncludeGaps, frontierFeature, frontierFull = root, true, false, false, false, feature, false
+		var stdout, stderr bytes.Buffer
+		cmd.SetOut(&stdout)
+		cmd.SetErr(&stderr)
+		if err := cmd.RunE(cmd, nil); err != nil {
+			t.Fatalf("frontier --json (feature %q) failed: %v stdout=%q stderr=%q", feature, err, stdout.String(), stderr.String())
+		}
+		var out struct {
+			Ready       []ref `json:"ready"`
+			NeedsRefine []ref `json:"needs_refine"`
+			Gaps        []ref `json:"gaps"`
+		}
+		if err := json.Unmarshal(stdout.Bytes(), &out); err != nil {
+			t.Fatalf("unmarshal: %v stdout=%q", err, stdout.String())
+		}
+		return ids(out.Ready), ids(out.NeedsRefine), ids(out.Gaps)
+	}
+
+	ready, needsRefine, gaps := runJSON("")
+	if got := strings.Join(ready, ","); got != "01" {
+		t.Fatalf("ready = %q, want 01", got)
+	}
+	if got := strings.Join(needsRefine, ","); got != "02" {
+		t.Fatalf("needs_refine = %q, want 02", got)
+	}
+	if got := strings.Join(gaps, ","); got != "03,04" {
+		t.Fatalf("gaps = %q, want 03,04", got)
+	}
+	seen := map[string]int{}
+	for _, id := range append(append(append([]string{}, ready...), needsRefine...), gaps...) {
+		seen[id]++
+	}
+	for id, count := range seen {
+		if count != 1 {
+			t.Fatalf("ticket %q appeared %d times across READY/NEEDS REFINE/GAPS", id, count)
+		}
+	}
+
+	// --feature scopes the refine queue with the other groups (graph stays
+	// global, projection is filtered).
+	ready, needsRefine, gaps = runJSON("feature")
+	if strings.Join(ready, ",") != "01" || strings.Join(needsRefine, ",") != "02" || strings.Join(gaps, ",") != "03,04" {
+		t.Fatalf("feature-scoped routing drifted: ready=%q needs_refine=%q gaps=%q", ready, needsRefine, gaps)
+	}
+	ready, needsRefine, gaps = runJSON("other-feature")
+	if len(ready) != 0 || len(needsRefine) != 0 || len(gaps) != 0 {
+		t.Fatalf("out-of-feature projection leaked: ready=%q needs_refine=%q gaps=%q", ready, needsRefine, gaps)
+	}
+
+	frontierFeature = ""
+	txt := newFrontierCmd()
+	frontierDir, frontierJSON, frontierQuiet, frontierStrict, frontierIncludeGaps, frontierFeature, frontierFull = root, false, false, false, false, "", false
+	var stdout, stderr bytes.Buffer
+	txt.SetOut(&stdout)
+	txt.SetErr(&stderr)
+	if err := txt.RunE(txt, nil); err != nil {
+		t.Fatalf("frontier text failed: %v stderr=%q", err, stderr.String())
+	}
+	body := stdout.String()
+	readyAt := strings.Index(body, "=== READY")
+	refineAt := strings.Index(body, "=== NEEDS REFINE (Run flowforge-refine-ticket) ===")
+	gapsAt := strings.Index(body, "=== GAPS ===")
+	if readyAt < 0 || refineAt < 0 || gapsAt < 0 || !(readyAt < refineAt && refineAt < gapsAt) {
+		t.Fatalf("text sections must appear as READY < NEEDS REFINE < GAPS:\n%s", body)
+	}
+	readySection, refineSection, gapsSection := body[readyAt:refineAt], body[refineAt:gapsAt], body[gapsAt:]
+	if !strings.Contains(readySection, "01-ready.md") {
+		t.Fatalf("READY section missing the complete ticket:\n%s", readySection)
+	}
+	if !strings.Contains(refineSection, "02-skeleton.md") || strings.Contains(refineSection, "03-gap.md") || strings.Contains(refineSection, "04-mixed.md") {
+		t.Fatalf("NEEDS REFINE section must carry only the refine-only ticket:\n%s", refineSection)
+	}
+	if !strings.Contains(gapsSection, "03-gap.md") || !strings.Contains(gapsSection, "04-mixed.md") || strings.Contains(gapsSection, "02-skeleton.md") {
+		t.Fatalf("GAPS section must carry the gap and mixed-gap tickets:\n%s", gapsSection)
+	}
 }
 
 func featureProjectionFixture(t *testing.T) string {
@@ -383,9 +552,9 @@ func TestBlockedEvidenceFrontierClassification(t *testing.T) {
 	diagnostics := []tracker.Diagnostic{
 		{Code: tracker.DiagnosticBlockedEvidencePresent, Severity: tracker.SeverityWarning, Artifact: blockedEvidence.FilePath},
 	}
-	gotClean, gotWarnings, gotGaps, gotBlocked := classifyReady([]*tracker.Issue{clean, blockedEvidence}, diagnostics)
-	if len(gotClean) != 1 || gotClean[0] != clean || len(gotWarnings) != 1 || gotWarnings[0] != blockedEvidence || len(gotGaps) != 0 || len(gotBlocked) != 0 {
-		t.Fatalf("blocked-evidence warning must land in warnings bucket, not clean ready: clean=%v warnings=%v gaps=%v blocked=%v", gotClean, gotWarnings, gotGaps, gotBlocked)
+	gotClean, gotWarnings, gotNeedsRefine, gotGaps, gotBlocked := classifyReady([]*tracker.Issue{clean, blockedEvidence}, diagnostics)
+	if len(gotClean) != 1 || gotClean[0] != clean || len(gotWarnings) != 1 || gotWarnings[0] != blockedEvidence || len(gotNeedsRefine) != 0 || len(gotGaps) != 0 || len(gotBlocked) != 0 {
+		t.Fatalf("blocked-evidence warning must land in warnings bucket, not clean ready: clean=%v warnings=%v needsRefine=%v gaps=%v blocked=%v", gotClean, gotWarnings, gotNeedsRefine, gotGaps, gotBlocked)
 	}
 
 	root := blockedEvidenceFrontierFixture(t)
@@ -826,15 +995,15 @@ func TestFrontierExcludesJournalGateBlockers(t *testing.T) {
 		{Code: tracker.DiagnosticJournalStageIncomplete, Severity: tracker.SeverityBlocker, Artifact: incomplete.FilePath},
 	}
 
-	gotClean, gotWarnings, gotGaps, gotBlocked := classifyReady([]*tracker.Issue{missing, incomplete, clean}, diagnostics)
+	gotClean, gotWarnings, gotNeedsRefine, gotGaps, gotBlocked := classifyReady([]*tracker.Issue{missing, incomplete, clean}, diagnostics)
 	if len(gotClean) != 1 || gotClean[0] != clean {
 		t.Fatalf("clean = %#v, want only %s", gotClean, clean.FilePath)
 	}
 	if len(gotBlocked) != 2 || gotBlocked[0] != missing || gotBlocked[1] != incomplete {
 		t.Fatalf("journal gate blockers must leave ready: blocked=%#v", gotBlocked)
 	}
-	if len(gotWarnings) != 0 || len(gotGaps) != 0 {
-		t.Fatalf("unexpected buckets: warnings=%#v gaps=%#v", gotWarnings, gotGaps)
+	if len(gotWarnings) != 0 || len(gotNeedsRefine) != 0 || len(gotGaps) != 0 {
+		t.Fatalf("unexpected buckets: warnings=%#v needsRefine=%#v gaps=%#v", gotWarnings, gotNeedsRefine, gotGaps)
 	}
 }
 
