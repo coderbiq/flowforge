@@ -856,8 +856,16 @@ func TestJournalRecordJSONOutputAndCatalogStaysClean(t *testing.T) {
 	if err := json.Unmarshal([]byte(stdout), &payload); err != nil {
 		t.Fatalf("--json must print a JSON object on stdout, got %q: %v", stdout, err)
 	}
-	if payload.Proposal != "demo" || payload.Journal != journalPath(docsDir, "demo") || !payload.Created {
-		t.Fatalf("--json payload = %+v", payload)
+	gotJournal, err := filepath.EvalSymlinks(payload.Journal)
+	if err != nil {
+		gotJournal = filepath.Clean(payload.Journal)
+	}
+	wantJournal, err := filepath.EvalSymlinks(journalPath(docsDir, "demo"))
+	if err != nil {
+		wantJournal = filepath.Clean(journalPath(docsDir, "demo"))
+	}
+	if payload.Proposal != "demo" || gotJournal != wantJournal || !payload.Created {
+		t.Fatalf("--json payload = %+v (want journal %q)", payload, wantJournal)
 	}
 	if payload.Event.Stage != "align" || payload.Event.Action != "done" || payload.Event.Round != 1 {
 		t.Fatalf("--json event = %+v", payload.Event)

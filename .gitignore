@@ -7,6 +7,7 @@ node_modules/
 coverage/
 
 # FlowForge runtime state
+.flowforge/
 .pi/subagents/
 # ff-wiki directories are tracked per-project; do not blanket-ignore
 
