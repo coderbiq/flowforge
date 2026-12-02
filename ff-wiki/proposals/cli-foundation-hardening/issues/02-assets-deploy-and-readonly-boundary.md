@@ -66,8 +66,8 @@ See the design authority at [assets-and-subagents](../design.md#assets-and-subag
   - exit: 0
   - output: `rm -rf internal/command/assets` / `cp -R assets internal/command/assets` / `DIFF_EXIT=0`（无差异，无输出） / `ok flowforge/internal/command 2.964s | ok flowforge/internal/config 0.030s | ok flowforge/internal/subagent 0.020s | ok flowforge/internal/tracker 0.698s | ok flowforge/internal/update 0.602s`
   - artifact: `internal/command/assets/`
+- [ ] 6. Fix: 加固 `internal/command/init_test.go` 的 `TestEnsureDeployArtifactGitignoreInsertsIntoExistingBlock`：在种子托管块之后追加一条尾部用户规则（如 `# user tail rule\ndist/\n`），并把第 192–197 行的弱断言（`strings.Index(content, entry) < blockStart`）改为：对 `wantManagedGitignoreEntries` 每个条目断言 `blockStart < idx < tailStart`（tailStart 为尾部用户规则索引），使「跳过重复标记头但把新条目追加到文件末尾」这一设计 2.2 明确否决的替代方案必然失败；保留 marker 计数严格 1、各条目计数 1、前缀逐字保留与重复调用幂等断言。不得改动生产代码。
 
-## Constraints
 
 - must not 在 `assets/` 中写入本仓库专用的双机拓扑、本机路径或 Repo ID — [AGENTS.md](../../../../AGENTS.md#boundaries)
 - must 修改 `assets/` 后同步 `internal/command/assets/`（`make sync-assets`）并保证 `go test ./internal/...` 全绿 — [AGENTS.md](../../../../AGENTS.md#commands)
@@ -204,7 +204,7 @@ node --experimental-strip-types /tmp/ff-02-driver.ts
 
 ### write-set 合规声明
 
-All modifications within write set。逐项核对：commit `492b5ae` 含 12 个文件 —— 票面 `Write set:` 列出的 11 个源码/资产文件（`internal/command/assets_deploy.go`、`internal/command/init_test.go`、`internal/command/assets_deploy_test.go`、`internal/subagent/compile_pi.go`、`internal/subagent/compile_codex.go`、`internal/subagent/compile_test.go`、`assets/subagents/flowforge-frontend-reviewer.md`、`assets/agents/standards.md`、`assets/agents/issue-tracker.md`、`assets/pi/flowforge.ts`、`ff-wiki/CONTEXT.md`）加本票面 `02-assets-deploy-and-readonly-boundary.md`（证据与 Implementation note），无写集外文件；`internal/command/assets/` 已被 `.gitignore` 覆盖（`git status` 未出现）；未修改 `internal/subagent/compile_pi_test.go`（不在 Write set / 不在 grant paths，且实测无需改动）；未修改 `internal/command/output_budget_test.go`、`closed/`、`parser-prototype`，未调用 `flowforge-review`，未改 `**Status:**`，未写 Completion evidence，未 push。
+All modifications within write set。逐项核对：commit `466c618` 含 12 个文件 —— 票面 `Write set:` 列出的 11 个源码/资产文件（`internal/command/assets_deploy.go`、`internal/command/init_test.go`、`internal/command/assets_deploy_test.go`、`internal/subagent/compile_pi.go`、`internal/subagent/compile_codex.go`、`internal/subagent/compile_test.go`、`assets/subagents/flowforge-frontend-reviewer.md`、`assets/agents/standards.md`、`assets/agents/issue-tracker.md`、`assets/pi/flowforge.ts`、`ff-wiki/CONTEXT.md`）加本票面 `02-assets-deploy-and-readonly-boundary.md`（证据与 Implementation note），无写集外文件；`internal/command/assets/` 已被 `.gitignore` 覆盖（`git status` 未出现）；未修改 `internal/subagent/compile_pi_test.go`（不在 Write set / 不在 grant paths，且实测无需改动）；未修改 `internal/command/output_budget_test.go`、`closed/`、`parser-prototype`，未调用 `flowforge-review`，未改 `**Status:**`，未写 Completion evidence，未 push。
 
 ### 观察（不在本票范围，未采取动作）
 
@@ -215,3 +215,32 @@ All modifications within write set。逐项核对：commit `492b5ae` 含 12 个�
 ### 临时产物清理
 
 `/tmp/ff-02`、`/tmp/ff-02-driver.ts`、`/tmp/ff-02-readcfg.ts`、`/tmp/ff-02-proj/`、`/tmp/ff-02-inc/` 为本轮验证产物，已在验证完成后删除（见回执）。
+
+## Review rounds
+
+### Round 1
+
+- Fixed point: `466c618`（单次实现提交；变更集 `12f3b17..466c618`，12 个文件 +431/−28）
+- Fix verification: 待 Fix 6 执行后补录（`go test -v ./internal/command -run "TestEnsureDeployArtifactGitignore|TestGitignore|TestApplyAgentsBlock|TestUpgradeSyncManagesGitignore"` + `golangci-lint run ./internal/command/...` 与基线 31 持平）
+- Standards:
+  - [Minor] 票面 Implementation note「write-set 合规声明」引用 `492b5ae`，主会话 `git log 12f3b17..466c618` 确认范围内仅 `466c618` 一个提交且 `492b5ae` 不可达（陈旧值）→ 主会话已更正为 `466c618`（票面文本修正，非 Fix Change）。
+  - [Note] `assets_deploy.go:108,124,132` 三次 `strings.Split(content, "\n")` 可复用——smell baseline 判断项，不引入 errcheck/govet 风险 → authority-owned disposition：记录，不在本票处理。
+  - 写集合规：主会话 `git diff --name-only 12f3b17..466c618` ⊆ 票面 Write set（12 文件 = Write set 11 项 + 票面自身）；未触碰 `closed/`、`parser-prototype`、票 01 已交付文件、`.flowforge/`。
+  - assets/ 边界：reviewer 与主会话各自独立 grep `10.11.12.20|/vol3/|/Users/qiangbi|410de0de|362ff5b9|MacBook|NUC|fnOS` 于 `assets/` 与 `internal/command/assets/`，两处均零命中；`make sync-assets` 后 `diff -rq` 空输出、无嵌套 `assets/assets`。
+  - ADR 0002：`.flowforge/config.yaml` 保持单文件条目，新增 `.flowforge/model-set.active` 与 `.flowforge/test-author-grants/`，未引入 `.flowforge/` 整目录忽略。
+  - 测试质量：`TestApplyAgentsBlockPreservesUserContentOutsideBlock` 四边界各做完整字符串相等 + `stale block` 残留检查 + 每形态二次调用幂等；`TestIsReadOnlyPermissionMatchesBothLabels` 2 正例 + 7 反例；`TestFrontendReviewerCompilesReadOnly` PI `tools` 数组逐项相等、Codex 精确含 `sandbox_mode = "read-only"`；`compile_test.go:404` 唯一期望改动（`isReadOnlyPermission(def.Permission)`）未放宽非只读角色的 `unexpected tools allowlist` 断言。
+  - 冻结测试：主会话 `git diff -U0` 确认 `TestDefaultCompilationFrozenBeforeModelReasoning`（基线 497–530 行）零 diff；`compile_test.go` 两个 hunk 分别在 `:404`（期望更新）与 `:528+`（纯新增测试）。
+  - lint：`golangci-lint run ./internal/subagent/... ./internal/command/...` 基线 31 = HEAD 31，零新增。
+- Spec:
+  - 2.1 `assets_deploy.go:215-228` before/after 提取、`"\n\n"` 拼接、after 为空补 `"\n"`，与设计逐字一致；文件不存在分支（`:197-199`）与无标记追加分支（`:231-238`）语义未变（主会话 diff 确认 `applyAgentsBlock` 仅一个 hunk `@@ -185,3 +211,20`）。
+  - 2.2 新条目准确；`assets_deploy.go:130-137` 在 `lines[:blockLine+1]` 后、`lines[blockLine+1:]` 前插入 missing，与设计「插入现有块紧随 header 之后」字面一致。**[Minor] Spec-1**：`init_test.go:192-197` 断言 `idx < blockStart` 仅排除「条目在 marker 之前」，种子在 marker 后无用户内容，故设计 2.2 明确否决的「追加到文件末尾」替代方案仍会通过——生产代码正确但测试未钉住行为 → Fix Change 6。
+  - 2.3 `isReadOnlyPermission` 同时命中 `read-only`/`review-read-only`，PI 白名单 `[read, grep, find, ls]`、Codex `sandbox_mode = "read-only"`，`workspace-write` 角色不受影响；`compile_pi.go`/`compile_codex.go` 两处均改调用共享函数。
+  - 2.4 `flowforge.ts:74,94` 默认值与空值回退均 `"ff-wiki"`，显式 `docs_dir` 以配置为准；Implementation note 记录 node 实测 4 组输出（缺失文件 / 无键 / 显式键 / 空值 → `ff-wiki`/`ff-wiki`/`custom-wiki`/`ff-wiki`）。
+  - 受管文档：`standards.md:45`、`issue-tracker.md:67` 推荐 `standards: none found` 并注明旧写法兼容；`assets/skills/flowforge-plan`、`flowforge-implement` 未改。
+  - 角色契约：`flowforge-frontend-reviewer.md` 保留 `permission: review-read-only`，`returns_to: [flowforge-implementer, flowforge-architect]`，正文「主会话为工作流 Owner、只读叶子返回带引用发现、不规划 Fix」；仅 2 处 `flowforge-reviewer` 提及均为范围说明/词汇共享，非回传声明；`CONTEXT.md` Permission label 词条与编译语义一致。
+- Fix changes: 6（Round 1，测试加固）
+- Design returns: none
+- Repair: none
+- Counts: review invocations 1 / Fix batches dispatched 1 / recurrences of the same problem 0
+- 范围外观察（reviewer，记录不处理）：本仓根 `.gitignore:10` 整目录忽略 `.flowforge/` 与 `:58`/`:66` 两个托管 marker 头为本票之前的历史状态；`flowforge.ts` 的 `unquote` 对 `docs_dir: ""  # c` 返回字面引号为基线既有行为。
+- 结论: PASS with Minor — 无 Blocker、无 Major；Fix 6 为测试加固，执行并复验后即可收口。
