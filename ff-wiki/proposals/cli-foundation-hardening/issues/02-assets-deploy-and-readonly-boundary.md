@@ -66,7 +66,11 @@ See the design authority at [assets-and-subagents](../design.md#assets-and-subag
   - exit: 0
   - output: `rm -rf internal/command/assets` / `cp -R assets internal/command/assets` / `DIFF_EXIT=0`（无差异，无输出） / `ok flowforge/internal/command 2.964s | ok flowforge/internal/config 0.030s | ok flowforge/internal/subagent 0.020s | ok flowforge/internal/tracker 0.698s | ok flowforge/internal/update 0.602s`
   - artifact: `internal/command/assets/`
-- [ ] 6. Fix: 加固 `internal/command/init_test.go` 的 `TestEnsureDeployArtifactGitignoreInsertsIntoExistingBlock`：在种子托管块之后追加一条尾部用户规则（如 `# user tail rule\ndist/\n`），并把第 192–197 行的弱断言（`strings.Index(content, entry) < blockStart`）改为：对 `wantManagedGitignoreEntries` 每个条目断言 `blockStart < idx < tailStart`（tailStart 为尾部用户规则索引），使「跳过重复标记头但把新条目追加到文件末尾」这一设计 2.2 明确否决的替代方案必然失败；保留 marker 计数严格 1、各条目计数 1、前缀逐字保留与重复调用幂等断言。不得改动生产代码。
+- [x] 6. Fix: 加固 `internal/command/init_test.go` 的 `TestEnsureDeployArtifactGitignoreInsertsIntoExistingBlock`：在种子托管块之后追加一条尾部用户规则（如 `# user tail rule\ndist/\n`），并把第 192–197 行的弱断言（`strings.Index(content, entry) < blockStart`）改为：对 `wantManagedGitignoreEntries` 每个条目断言 `blockStart < idx < tailStart`（tailStart 为尾部用户规则索引），使「跳过重复标记头但把新条目追加到文件末尾」这一设计 2.2 明确否决的替代方案必然失败；保留 marker 计数严格 1、各条目计数 1、前缀逐字保留与重复调用幂等断言。不得改动生产代码。
+  - cmd: `GOPROXY=https://goproxy.cn,direct go test -v ./internal/command -run "TestEnsureDeployArtifactGitignore|TestGitignore|TestApplyAgentsBlock|TestUpgradeSyncManagesGitignore"` / `golangci-lint run ./internal/command/... 2>/dev/null | grep -c "init_test.go"` / `GOPROXY=https://goproxy.cn,direct go test ./internal/...`
+  - exit: 0
+  - output: `--- PASS: TestApplyAgentsBlockPreservesUserContentOutsideBlock (0.00s)`（子用例 `before_and_after`/`after_only`/`before_only`/`neither` 全 PASS） / `--- PASS: TestGitignoreAppendIsIdempotentAndPreservesUserContent (0.00s)` / `--- PASS: TestEnsureDeployArtifactGitignoreInsertsIntoExistingBlock (0.00s)` / `--- PASS: TestUpgradeSyncManagesGitignore (0.08s)` / `--- PASS: TestGitignoreTrackedArtifactGuidance (0.03s)` / `ok  \tflowforge/internal/command\t0.119s` / lint `init_test.go` 命中 0 / `go test ./internal/...` 5 ok（`internal/command` 2.958s、`internal/config`、`internal/subagent`、`internal/tracker` 0.647s、`internal/update`）0 FAIL
+  - artifact: internal/command/init_test.go
 
 
 - must not 在 `assets/` 中写入本仓库专用的双机拓扑、本机路径或 Repo ID — [AGENTS.md](../../../../AGENTS.md#boundaries)
@@ -216,12 +220,47 @@ All modifications within write set。逐项核对：commit `466c618` 含 12 个�
 
 `/tmp/ff-02`、`/tmp/ff-02-driver.ts`、`/tmp/ff-02-readcfg.ts`、`/tmp/ff-02-proj/`、`/tmp/ff-02-inc/` 为本轮验证产物，已在验证完成后删除（见回执）。
 
+### Fix 6 执行记录（执行确认：只改 `internal/command/init_test.go` 的 `TestEnsureDeployArtifactGitignoreInsertsIntoExistingBlock` 一个测试函数，不改生产代码，不动 Changes 1–5）
+
+**改动点**（diff 仅此文件：+16/−6）
+1. 测试函数文档注释：`preserves user rules written before the block verbatim` → `preserves user rules written before and after the block verbatim`。
+2. 种子末尾追加尾部用户规则：`.flowforge/config.yaml\n" + "\n# user tail rule\ndist/\n"`（marker 块之后首次出现用户内容）。
+3. 弱断言替换为两个边界判定：`blockStart := strings.Index(content, marker)`、`tailStart := strings.Index(content, "# user tail rule")`；先 `t.Fatalf` 校验 `blockStart >= 0` 与 `tailStart > blockStart`（尾部用户规则必须逐字保留在块之后），再对 `wantManagedGitignoreEntries` 每个条目断言 `blockStart < idx < tailStart`，失败时打印 `idx/blockStart/tailStart` 与全文；原注释「no user rule may sit between the header and a managed entry」改为「managed entries must sit between the header and the trailing user rule」。
+4. 未改动：marker 计数严格 1、`gitignoreLineCounts` 各条目计数 1、`HasPrefix(content, "# user ignore rules\nnode_modules/\n")` 前缀逐字、第二次 `ensureDeployArtifactGitignore` 的 `bytes.Equal` 幂等；未改 `gitignoreLineCounts`、`wantManagedGitignoreEntries`、生产代码、其他测试。
+
+**seed 字面量（完整）**
+```go
+seed := "# user ignore rules\nnode_modules/\n\n" +
+	"# flowforge: managed deploy artifacts (per-machine)\n" +
+	".flowforge/agent-model-state.json\n" +
+	".claude/agents/\n" +
+	".opencode/agent/\n" +
+	".codex/agents/\n" +
+	".pi/agents/\n" +
+	".pi/extensions/\n" +
+	".agents/\n" +
+	".flowforge/config.yaml\n" +
+	"\n# user tail rule\ndist/\n"
+```
+
+**期望 content 形态**（由 `assets_deploy.go:126-137`「插在 marker 行之后、原有条目之前」语义推导，测试实测通过）：`# user ignore rules` → `node_modules/` → 空行 → marker 头 → **missing 2 条**（`.flowforge/model-set.active`、`.flowforge/test-author-grants/`）→ **旧 8 条**（`.flowforge/agent-model-state.json`…`.flowforge/config.yaml`）→ 空行 → `# user tail rule` → `dist/` → 结尾 `\n`（marker 计数 1、10 条目各 1 行）。同种子复算索引：`blockStart=35`、`tailStart=289`。
+
+**被否决方案必失败的只读推演**（未改 `assets_deploy.go`，只用同一 seed 复算索引）：若把 `missing` 追加到文件末尾（设计 2.2 明确否决的「跳过重复标记头、新条目追加到 EOF」），则 `blockStart=35`、`tailStart=230`，两条新条目索引为 `idx(.flowforge/model-set.active)=253`、`idx(.flowforge/test-author-grants/)=281`，均 `> tailStart`，故新断言 `blockStart < idx < tailStart` 必失败并打印全文；旧断言 `idx < blockStart` 对此仍成立（不报错）——即该方案加固前通过、加固后必然被抓。
+
+**3 条验证结果（各执行一次）**
+- 验证 1：`GOPROXY=https://goproxy.cn,direct go test -v ./internal/command -run "TestEnsureDeployArtifactGitignore|TestGitignore|TestApplyAgentsBlock|TestUpgradeSyncManagesGitignore"` → exit 0；PASS：`TestApplyAgentsBlockPreservesUserContentOutsideBlock`（4 子用例）、`TestGitignoreAppendIsIdempotentAndPreservesUserContent`、`TestEnsureDeployArtifactGitignoreInsertsIntoExistingBlock`、`TestUpgradeSyncManagesGitignore`、`TestGitignoreTrackedArtifactGuidance`；`ok flowforge/internal/command 0.119s`。
+- 验证 2：`golangci-lint run ./internal/command/... 2>/dev/null | grep -c "init_test.go"` → 输出 `0`（`init_test.go` 零命中；`grep` 无匹配故管道末命令 exit 1，计数为本条断言依据）。
+- 验证 3：`GOPROXY=https://goproxy.cn,direct go test ./internal/...` → exit 0，5 ok / 0 FAIL（`internal/command` 2.958s、`internal/config`、`internal/subagent`、`internal/tracker` 0.647s、`internal/update`；`internal/version` 无测试文件）。
+- 附加：`gofmt -l internal/command/init_test.go` 无输出。
+
+**write-set 合规**：本次 diff 仅 `internal/command/init_test.go`（`git diff --stat` = 1 file changed，16 insertions(+)，6 deletions(-)）+ 本票面文本（证据与本节）；未改 `internal/command/assets_deploy.go` 或其他生产代码、未改 Changes 1–5 产物、未触碰 `.flowforge/`、未改 `**Status:**`、未调用 review、未 push。测试写保护：`flowforge_test_authority` 在 grant `status=valid`（role `refine`，paths `["internal/command/init_test.go"]`）后才修改该文件。
+
 ## Review rounds
 
 ### Round 1
 
 - Fixed point: `466c618`（单次实现提交；变更集 `12f3b17..466c618`，12 个文件 +431/−28）
-- Fix verification: 待 Fix 6 执行后补录（`go test -v ./internal/command -run "TestEnsureDeployArtifactGitignore|TestGitignore|TestApplyAgentsBlock|TestUpgradeSyncManagesGitignore"` + `golangci-lint run ./internal/command/...` 与基线 31 持平）
+- Fix verification: 已执行（Fix 6 后）—— `GOPROXY=https://goproxy.cn,direct go test -v ./internal/command -run "TestEnsureDeployArtifactGitignore|TestGitignore|TestApplyAgentsBlock|TestUpgradeSyncManagesGitignore"` → exit 0（5 个 PASS：`TestApplyAgentsBlockPreservesUserContentOutsideBlock`（4 子用例）、`TestGitignoreAppendIsIdempotentAndPreservesUserContent`、`TestEnsureDeployArtifactGitignoreInsertsIntoExistingBlock`、`TestUpgradeSyncManagesGitignore`、`TestGitignoreTrackedArtifactGuidance`；`ok flowforge/internal/command 0.119s`）；`golangci-lint run ./internal/command/... | grep -c "init_test.go"` → `0`（`init_test.go` 零命中，全量命中与基线 31 持平、零新增）；`GOPROXY=https://goproxy.cn,direct go test ./internal/...` → exit 0，5 ok / 0 FAIL。详见 Implementation note「Fix 6 执行记录」。
 - Standards:
   - [Minor] 票面 Implementation note「write-set 合规声明」引用 `492b5ae`，主会话 `git log 12f3b17..466c618` 确认范围内仅 `466c618` 一个提交且 `492b5ae` 不可达（陈旧值）→ 主会话已更正为 `466c618`（票面文本修正，非 Fix Change）。
   - [Note] `assets_deploy.go:108,124,132` 三次 `strings.Split(content, "\n")` 可复用——smell baseline 判断项，不引入 errcheck/govet 风险 → authority-owned disposition：记录，不在本票处理。

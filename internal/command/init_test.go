@@ -147,7 +147,7 @@ func TestGitignoreAppendIsIdempotentAndPreservesUserContent(t *testing.T) {
 // incremental path: a .gitignore already carrying the managed block header
 // (written by an older flowforge, so two managed entries are missing) gains
 // the missing entries inside that block, keeps the header exactly once, and
-// preserves user rules written before the block verbatim.
+// preserves user rules written before and after the block verbatim.
 func TestEnsureDeployArtifactGitignoreInsertsIntoExistingBlock(t *testing.T) {
 	projectRoot := t.TempDir()
 	gitignorePath := filepath.Join(projectRoot, ".gitignore")
@@ -160,7 +160,8 @@ func TestEnsureDeployArtifactGitignoreInsertsIntoExistingBlock(t *testing.T) {
 		".pi/agents/\n" +
 		".pi/extensions/\n" +
 		".agents/\n" +
-		".flowforge/config.yaml\n"
+		".flowforge/config.yaml\n" +
+		"\n# user tail rule\ndist/\n"
 	if err := os.WriteFile(gitignorePath, []byte(seed), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -187,12 +188,21 @@ func TestEnsureDeployArtifactGitignoreInsertsIntoExistingBlock(t *testing.T) {
 	if !strings.HasPrefix(content, "# user ignore rules\nnode_modules/\n") {
 		t.Fatalf("user content was not preserved verbatim:\n%s", content)
 	}
-	// The managed entries must stay inside the flowforge block, not after it:
-	// no user rule may sit between the header and a managed entry.
+	// The seed keeps a user rule after the managed block, so every managed
+	// entry must sit between the header and that trailing user rule: this
+	// fails the rejected "append the missing entries at the end of the file"
+	// variant, which would place them after the trailing user rule.
 	blockStart := strings.Index(content, marker)
+	tailStart := strings.Index(content, "# user tail rule")
+	if blockStart < 0 {
+		t.Fatalf("managed block header missing from .gitignore:\n%s", content)
+	}
+	if tailStart <= blockStart {
+		t.Fatalf("trailing user rule was not preserved after the managed block (tailStart=%d, blockStart=%d):\n%s", tailStart, blockStart, content)
+	}
 	for _, entry := range wantManagedGitignoreEntries {
-		if idx := strings.Index(content, entry); idx < blockStart {
-			t.Errorf("managed entry %q was inserted outside the flowforge block:\n%s", entry, content)
+		if idx := strings.Index(content, entry); idx < blockStart || idx > tailStart {
+			t.Errorf("managed entry %q was inserted outside the flowforge block (idx=%d, blockStart=%d, tailStart=%d):\n%s", entry, idx, blockStart, tailStart, content)
 		}
 	}
 
