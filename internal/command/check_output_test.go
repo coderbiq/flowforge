@@ -140,8 +140,8 @@ func captureRootStreams(t *testing.T, args ...string) (string, string, error) {
 	}
 	stderrRead, stderrWrite, err := os.Pipe()
 	if err != nil {
-		stdoutRead.Close()
-		stdoutWrite.Close()
+		_ = stdoutRead.Close()
+		_ = stdoutWrite.Close()
 		t.Fatal(err)
 	}
 	stdoutCh := make(chan string, 1)
@@ -174,8 +174,8 @@ func captureRootStreams(t *testing.T, args ...string) (string, string, error) {
 	}
 
 	stdoutText, stderrText := <-stdoutCh, <-stderrCh
-	stdoutRead.Close()
-	stderrRead.Close()
+	_ = stdoutRead.Close()
+	_ = stderrRead.Close()
 	return stdoutText, stderrText, runErr
 }
 

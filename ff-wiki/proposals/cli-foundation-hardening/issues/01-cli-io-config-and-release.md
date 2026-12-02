@@ -67,7 +67,11 @@ See the design authority at [cli-gates-and-io](../design.md#cli-gates-and-io) an
   - exit: 0
   - output: `rm_lineno [6] cp_lineno [7]` / `ORDER_OK` / `go test ./internal/...`：`EXIT=0`、`FAIL_LINES=0`、`OK_PKGS=5`
   - artifact: `.goreleaser.yml`
-- [ ] 6. Fix: 在 `internal/command/check_output_test.go` 的 `captureRootStreams` 中处理 4 处未检查的 `Close()` 返回值（`stdoutRead.Close()` / `stdoutWrite.Close()` 两处管道清理分支），改为显式接收返回值（如 `_ = stdoutRead.Close()` 或并入 `t.Fatalf`），消除 `golangci-lint errcheck` 新增命中；不得改变测试断言与流捕获逻辑。
+- [x] 6. Fix: 在 `internal/command/check_output_test.go` 的 `captureRootStreams` 中处理 4 处未检查的 `Close()` 返回值（`stdoutRead.Close()` / `stdoutWrite.Close()` 两处管道清理分支），改为显式接收返回值（如 `_ = stdoutRead.Close()` 或并入 `t.Fatalf`），消除 `golangci-lint errcheck` 新增命中；不得改变测试断言与流捕获逻辑。
+  - cmd: `GOPROXY=https://goproxy.cn,direct go test ./internal/command` + `golangci-lint run ./internal/command/... 2>&1 | grep "check_output_test.go" | grep -c errcheck` + `GOPROXY=https://goproxy.cn,direct go test ./internal/...`
+  - exit: 0
+  - output: `ok  \tflowforge/internal/command\t2.960s` / `ERRCHECK_HITS_IN_FILE=0`（修复前 4 处：143/144/177/178；管道 exit 1 系 `grep -c` 零命中语义） / `EXIT_3=0`、`OK_PKGS=5`、`FAIL_LINES=0`
+  - artifact: `internal/command/check_output_test.go`
 
 ## Constraints
 
@@ -213,12 +217,30 @@ All modifications within write set（含上述经主会话授权追加的 `inter
 - `gofmt -l` 报 `internal/command/frontier.go` 与 `internal/command/frontier_test.go`，但两者在基线 `5a661ed` 就已不合格式（`git show HEAD:<file> | gofmt -l /dev/stdin` 同样报），`gofmt -d` 的唯一 hunk 分别落在未触碰的 `frontier.go:85-97`（map 字面量对齐）与 `frontier_test.go:59-65`（defer 换行）。本票新增/改写的代码行在 `gofmt -d` 中零命中，因此不重新格式化，避免把范围外的既有债务混入本票 diff。
 - 第 2 次真实二进制复测（勾选后）产生的 `/tmp/ff-verify-01b`、`/tmp/ff-out2.json`、`/tmp/ff-err2.txt`、`/tmp/ff-q-out2.txt`、`/tmp/ff-q-err2.txt` 已随该命令 `rm -f` 清理。
 
+### Fix 6 执行记录（Round 1 Standards 轴 Minor）
+
+- **执行模式**：lightweight（Fix 轮次）；有效验证条目 = Round 1 `Fix verification`；固定点 `c9bbb4c` + 本工作树改动。
+- **测试授权**：`flowforge_test_authority` grant.status = `valid`（role: refine，instanceId `ba6809f1-31a4-4681-9100-372efc63a2a2`，paths = `internal/command/check_output_test.go`）。
+- **改动行**（`internal/command/check_output_test.go`，仅 4 行，`4 insertions(+), 4 deletions(-)`）：
+  - 143 `stdoutRead.Close()` → `_ = stdoutRead.Close()`；144 `stdoutWrite.Close()` → `_ = stdoutWrite.Close()`（第二根 `os.Pipe()` 失败后的清理分支，其后的 `t.Fatal(err)` 原语义不变）
+  - 177 `stdoutRead.Close()` → `_ = stdoutRead.Close()`；178 `stderrRead.Close()` → `_ = stderrRead.Close()`（读取端清理）
+- **未改动的部分**：测试断言、`os.Pipe()` 捕获逻辑、两个 goroutine 结构、`closeErr`/`stderrCloseErr` 的 `t.Fatalf` 语义、`gofmt` 格式，全部保持原样；未顺手改动该文件既有债务（如 `data, _ := io.ReadAll`）。
+- **验证命令（各执行一次）**：
+
+| # | 命令 | 退出码 | 结果 |
+|---|---|---|---|
+| 1 | `GOPROXY=https://goproxy.cn,direct go test ./internal/command` | 0 | `ok  \tflowforge/internal/command\t2.960s`；`FAIL_LINES=0` |
+| 2 | `golangci-lint run ./internal/command/... 2>&1 \| grep "check_output_test.go" \| grep -c errcheck` | 1（`grep -c` 零命中语义） | 计数 `0`；修复前同命令为 `4`（143/144/177/178 逐条 `errcheck`） |
+| 3 | `GOPROXY=https://goproxy.cn,direct go test ./internal/...` | 0 | 5 个包 `ok`、`FAIL_LINES=0`（`internal/version` 无测试文件） |
+
+- **write-set 合规**：All modifications within write set。本轮仅修改 `internal/command/check_output_test.go`（写集内）与本票 `01-cli-io-config-and-release.md`（票面证据）；未触碰 `internal/command/output_budget_test.go`、`assets/`、`internal/command/assets/`、`closed/`、`.flowforge/`；Changes 1–5 及其证据未改动。
+
 ## Review rounds
 
 ### Round 1
 
 - Fixed point: `98ca383`（实现 `e17e887` + 主会话证据格式修复 `98ca383`；变更集 `5a661ed..98ca383`）
-- Fix verification: 待 Fix 6 执行后补录（`go test ./internal/command` + `golangci-lint run ./internal/command/...`，要求新增 errcheck 命中归零）
+- Fix verification: `GOPROXY=https://goproxy.cn,direct go test ./internal/command` → exit 0（`ok  \tflowforge/internal/command\t2.960s`，0 FAIL）；`golangci-lint run ./internal/command/... 2>&1 | grep "check_output_test.go" | grep -c errcheck` → `0`（修复前 4 处：143/144/177/178，新增 errcheck 命中归零；管道自身 exit 1 系 `grep -c` 零命中语义）；`GOPROXY=https://goproxy.cn,direct go test ./internal/...` → exit 0（`OK_PKGS=5`、`FAIL_LINES=0`）
 - Standards:
   - [Minor] `internal/command/check_output_test.go:143-144,177-178` 新增 4 处 `errcheck`（`Close()` 返回值未检查）——主会话对基线 `5a661ed`（29 命中）与 HEAD（33 命中）做 lint 差分确认全部为本次新增，均来自新辅助函数 `captureRootStreams`。可修复 → Fix Change 6。
   - [Minor·范围外] `internal/command/version.go:16` 残留 `fmt.Printf` 直写 `os.Stdout`：基线既有、不在本变更集、行为正确（主输出本就在 stdout），但绕过 Cobra 流抽象使测试无法 `SetOut` 捕获。处置：authority-owned disposition，记入后续「本仓工程卫生与文档对齐」路线节点，不在本票处理。
