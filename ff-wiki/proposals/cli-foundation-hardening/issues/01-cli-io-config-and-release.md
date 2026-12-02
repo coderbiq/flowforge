@@ -45,40 +45,27 @@ See the design authority at [cli-gates-and-io](../design.md#cli-gates-and-io) an
 - [x] 1. 在 `internal/tracker/catalog_standards.go` 中将 `standardsNoneRe` 更新为同时匹配 `standards: none found` 与 `standards: none found per guide`（大小写不敏感、单词边界），并更新两条诊断消息文本推荐 `standards: none found`；在 `internal/tracker/catalog_standards_test.go` 补充 `standards: none found`（票据与设计两侧）的正反用例。
   - cmd: `GOPROXY=https://goproxy.cn,direct go test -v ./internal/tracker -run TestStandards`
   - exit: 0
-  - output:
-    - `--- PASS: TestStandardsMarkerGateMatrix/none-found-short (0.00s)`
-    - `--- PASS: TestStandardsDesignClausesDiagnostic/none-found-declared-short (0.00s)`
-    - `ok  \tflowforge/internal/tracker\t0.015s`
+  - output: `--- PASS: TestStandardsMarkerGateMatrix/none-found-short (0.00s)` / `--- PASS: TestStandardsDesignClausesDiagnostic/none-found-declared-short (0.00s)` / `ok  \tflowforge/internal/tracker\t0.015s`
   - artifact: `internal/tracker/catalog_standards.go`
 - [x] 2. 在 `internal/command/root.go` 的 `NewRootCmd()` 中显式绑定 `cmd.SetOut(os.Stdout)` 与 `cmd.SetErr(os.Stderr)`；将 `internal/command/frontier.go` 文本输出分支的 `fmt.Println`/`fmt.Printf` 统一改为写入 `cmd.OutOrStdout()`；补充真实子进程/命令测试验证 `check --json` 与 `frontier --quiet` 主输出在 `stdout`、诊断在 `stderr`。
   - cmd: `GOPROXY=https://goproxy.cn,direct go test -v ./internal/command`
   - exit: 0
-  - output:
-    - `--- PASS: TestRootCheckJSONSeparatesStdoutAndStderr (0.00s)`
-    - `--- PASS: TestRootFrontierQuietSeparatesStdoutAndStderr (0.00s)`
-    - `ok  \tflowforge/internal/command\t2.849s`
+  - output: `--- PASS: TestRootCheckJSONSeparatesStdoutAndStderr (0.00s)` / `--- PASS: TestRootFrontierQuietSeparatesStdoutAndStderr (0.00s)` / `ok  \tflowforge/internal/command\t2.849s`
   - artifact: `internal/command/root.go`
 - [x] 3. 在 `internal/config/config.go` 的 `AgentsConfig` 新增 `DisableRawScriptModelGuard bool`（标签 `yaml:"disable_raw_script_model_guard,omitempty" mapstructure:"disable_raw_script_model_guard"`）；在 `internal/config/service.go` 的 `ConfigService.List()` 补充 `journal.migrated` 键值；在 `internal/config/config_test.go` 新增往返保存保留 `disable_raw_script_model_guard` 与 `List()` 含 `journal.migrated` 的测试。
   - cmd: `GOPROXY=https://goproxy.cn,direct go test -v ./internal/config`
   - exit: 0
-  - output:
-    - `--- PASS: TestAgentsDisableRawScriptModelGuardRoundTrip (0.00s)`
-    - `--- PASS: TestConfigServiceListIncludesJournalMigrated (0.00s)`
-    - `ok  \tflowforge/internal/config\t0.031s`
+  - output: `--- PASS: TestAgentsDisableRawScriptModelGuardRoundTrip (0.00s)` / `--- PASS: TestConfigServiceListIncludesJournalMigrated (0.00s)` / `ok  \tflowforge/internal/config\t0.031s`
   - artifact: `internal/config/config.go`
 - [x] 4. 在 `internal/command/upgrade.go` 的 `syncProjectAssets` 中，当 `deployManagedAssets` 返回非 nil 错误时向 `cmd.ErrOrStderr()` 输出明确 `Warning:` 信息后再返回，并补充对应单元测试验证 `stderr` 非空告警。
   - cmd: `GOPROXY=https://goproxy.cn,direct go test -v ./internal/command`
   - exit: 0
-  - output:
-    - `--- PASS: TestSyncProjectAssetsWarnsWhenDeployFails (0.01s)`
-    - `ok  \tflowforge/internal/command\t2.849s`
+  - output: `--- PASS: TestSyncProjectAssetsWarnsWhenDeployFails (0.01s)` / `ok  \tflowforge/internal/command\t2.849s`
   - artifact: `internal/command/upgrade.go`
 - [x] 5. 在 `.goreleaser.yml` 的 `before.hooks` 中，于 `cp -R assets internal/command/assets` 之前添加 `rm -rf internal/command/assets`。
   - cmd: `python3 -c "lines=open('.goreleaser.yml').read().splitlines(); ..."`（定位两行的行号并比较先后）+ `GOPROXY=https://goproxy.cn,direct go test ./internal/...`
   - exit: 0
-  - output:
-    - `rm_lineno [6] cp_lineno [7]` / `ORDER_OK`
-    - `go test ./internal/...`：`EXIT=0`、`FAIL_LINES=0`、`OK_PKGS=5`
+  - output: `rm_lineno [6] cp_lineno [7]` / `ORDER_OK` / `go test ./internal/...`：`EXIT=0`、`FAIL_LINES=0`、`OK_PKGS=5`
   - artifact: `.goreleaser.yml`
 
 ## Constraints
