@@ -567,3 +567,81 @@ func TestDirectYAMLRejectsNullModelFields(t *testing.T) {
 		}
 	}
 }
+
+// TestAgentsDisableRawScriptModelGuardRoundTrip pins Change 3 item 1: the PI
+// extension reads agents.disable_raw_script_model_guard, so Load -> Save must
+// not drop it (a dropped key silently re-arms the guard).
+func TestAgentsDisableRawScriptModelGuardRoundTrip(t *testing.T) {
+	tmpDir := t.TempDir()
+	configDir := filepath.Join(tmpDir, ConfigDirName)
+	if err := os.MkdirAll(configDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	raw := "version: 5.0.0\nagents:\n  disable_raw_script_model_guard: true\n"
+	configPath := filepath.Join(configDir, ConfigFileName)
+	if err := os.WriteFile(configPath, []byte(raw), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	loaded, err := Load(tmpDir)
+	if err != nil {
+		t.Fatalf("failed to load config: %v", err)
+	}
+	if !loaded.Agents.DisableRawScriptModelGuard {
+		t.Fatal("Load must read agents.disable_raw_script_model_guard: true")
+	}
+
+	if err := loaded.Save(tmpDir); err != nil {
+		t.Fatalf("failed to save config: %v", err)
+	}
+	saved, err := os.ReadFile(configPath)
+	if err != nil {
+		t.Fatalf("failed to reread config: %v", err)
+	}
+	if !strings.Contains(string(saved), "disable_raw_script_model_guard: true") {
+		t.Fatalf("Save must persist disable_raw_script_model_guard, got:\n%s", saved)
+	}
+
+	reloaded, err := Load(tmpDir)
+	if err != nil {
+		t.Fatalf("failed to reload config: %v", err)
+	}
+	if !reloaded.Agents.DisableRawScriptModelGuard {
+		t.Fatal("round trip must preserve agents.disable_raw_script_model_guard: true")
+	}
+}
+
+// TestConfigServiceListIncludesJournalMigrated pins Change 3 item 2: List()
+// must expose the same key set as Get()/Set() for journal.migrated.
+func TestConfigServiceListIncludesJournalMigrated(t *testing.T) {
+	tmpDir := t.TempDir()
+	configDir := filepath.Join(tmpDir, ConfigDirName)
+	if err := os.MkdirAll(configDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(configDir, ConfigFileName), []byte("version: 5.0.0\njournal:\n  migrated: true\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	svc, err := New(tmpDir)
+	if err != nil {
+		t.Fatalf("failed to create service: %v", err)
+	}
+	defer svc.Close()
+
+	values, err := svc.List()
+	if err != nil {
+		t.Fatalf("failed to list config: %v", err)
+	}
+	listed, ok := values["journal.migrated"]
+	if !ok {
+		t.Fatal("expected journal.migrated in config list")
+	}
+	got, err := svc.Get("journal.migrated")
+	if err != nil {
+		t.Fatalf("failed to get journal.migrated: %v", err)
+	}
+	if listed != got || listed != "true" {
+		t.Fatalf("List journal.migrated = %q, Get = %q, want both \"true\"", listed, got)
+	}
+}

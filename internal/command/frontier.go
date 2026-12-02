@@ -123,49 +123,49 @@ then projects clean, warning, gap, claimed, and blocked executable work.`,
 			}
 
 			if len(frontier.Ready) == 0 && len(frontier.Claimed) == 0 && len(frontier.Blocked) == 0 {
-				fmt.Println("All tasks in", dir, "are resolved/closed.")
+				fmt.Fprintln(cmd.OutOrStdout(), "All tasks in", dir, "are resolved/closed.")
 				return catalogPolicyError(catalog.Diagnostics, frontierStrict)
 			}
 
 			if len(ready) > 0 {
-				fmt.Println("=== READY (Unblocked & Executable) ===")
+				fmt.Fprintln(cmd.OutOrStdout(), "=== READY (Unblocked & Executable) ===")
 				for _, issue := range ready {
 					featurePrefix := ""
 					if issue.Feature != "" {
 						featurePrefix = "[" + issue.Feature + "] "
 					}
-					fmt.Printf("✓ %s#%s %s (%s)\n", featurePrefix, issue.ID, issue.Title, issue.FilePath)
+					fmt.Fprintf(cmd.OutOrStdout(), "✓ %s#%s %s (%s)\n", featurePrefix, issue.ID, issue.Title, issue.FilePath)
 				}
 			}
 			if len(readyWarnings) > 0 {
-				fmt.Println("\n=== READY WITH WARNINGS ===")
+				fmt.Fprintln(cmd.OutOrStdout(), "\n=== READY WITH WARNINGS ===")
 				for _, issue := range readyWarnings {
-					fmt.Printf("⚠ #%s %s (%s)\n", issue.ID, issue.Title, issue.FilePath)
+					fmt.Fprintf(cmd.OutOrStdout(), "⚠ #%s %s (%s)\n", issue.ID, issue.Title, issue.FilePath)
 				}
 			}
 			if len(gaps) > 0 {
-				fmt.Println("\n=== GAPS ===")
+				fmt.Fprintln(cmd.OutOrStdout(), "\n=== GAPS ===")
 				for _, issue := range gaps {
-					fmt.Printf("◇ #%s %s (%s)\n", issue.ID, issue.Title, issue.FilePath)
+					fmt.Fprintf(cmd.OutOrStdout(), "◇ #%s %s (%s)\n", issue.ID, issue.Title, issue.FilePath)
 				}
 			}
 			printDiagnosticsForMode(cmd, scopedDiagnostics, frontierFull)
 
 			if len(frontier.Claimed) > 0 {
-				fmt.Println("\n=== CLAIMED (In Progress) ===")
+				fmt.Fprintln(cmd.OutOrStdout(), "\n=== CLAIMED (In Progress) ===")
 				for _, issue := range frontier.Claimed {
 					assignee := ""
 					if issue.Assignee != "" {
 						assignee = " by " + issue.Assignee
 					}
-					fmt.Printf("⏳ #%s %s%s (%s)\n", issue.ID, issue.Title, assignee, issue.FilePath)
+					fmt.Fprintf(cmd.OutOrStdout(), "⏳ #%s %s%s (%s)\n", issue.ID, issue.Title, assignee, issue.FilePath)
 				}
 			}
 
 			if len(frontier.Blocked) > 0 {
-				fmt.Println("\n=== BLOCKED ===")
+				fmt.Fprintln(cmd.OutOrStdout(), "\n=== BLOCKED ===")
 				for _, b := range frontier.Blocked {
-					fmt.Printf("⛔ #%s %s (Waiting on: %v)\n", b.Issue.ID, b.Issue.Title, b.WaitingOn)
+					fmt.Fprintf(cmd.OutOrStdout(), "⛔ #%s %s (Waiting on: %v)\n", b.Issue.ID, b.Issue.Title, b.WaitingOn)
 				}
 			}
 

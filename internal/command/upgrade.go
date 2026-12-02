@@ -114,6 +114,10 @@ func syncProjectAssets(cmd *cobra.Command, successMessage string) {
 		fmt.Fprintf(cmd.ErrOrStderr(), "Warning: failed to manage .gitignore deploy artifact entries: %v\n", err)
 	}
 	if err := deployManagedAssets(projectRoot, cfg.DocsRoot(projectRoot)); err != nil {
+		// Non-fatal like every sibling branch in this function, but never
+		// silent: a swallowed deploy error left the project on stale managed
+		// assets with no signal at all.
+		fmt.Fprintf(cmd.ErrOrStderr(), "Warning: failed to synchronize project assets: %v\n", err)
 		return
 	}
 	comparison, err := verifyManagedAssets(projectRoot)

@@ -2,6 +2,8 @@ package command
 
 import (
 	"bytes"
+	"encoding/json"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -121,5 +123,79 @@ func TestCheckFeatureScoping(t *testing.T) {
 	textStdout, _, _ := runCheckCaptured(t, checkOutputFixture(t), false, false, "featureA")
 	if !strings.Contains(textStdout, "(diagnostics scoped to featureA; validity computed globally)") {
 		t.Fatalf("text mode must announce the scope, stdout=%q", textStdout)
+	}
+}
+
+// captureRootStreams executes the production entry path — NewRootCmd() with the
+// real os.Stdout / os.Stderr — and returns what a host process would observe on
+// each stream. The standard streams are swapped BEFORE the root command is
+// built, so the explicit cmd.SetOut/cmd.SetErr bindings in NewRootCmd() resolve
+// to the pipes. Nothing is injected with cmd.SetOut, so a command that leaks
+// primary output onto stderr cannot hide behind a buffer override.
+func captureRootStreams(t *testing.T, args ...string) (string, string, error) {
+	t.Helper()
+	stdoutRead, stdoutWrite, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	stderrRead, stderrWrite, err := os.Pipe()
+	if err != nil {
+		stdoutRead.Close()
+		stdoutWrite.Close()
+		t.Fatal(err)
+	}
+	stdoutCh := make(chan string, 1)
+	stderrCh := make(chan string, 1)
+	go func() {
+		data, _ := io.ReadAll(stdoutRead)
+		stdoutCh <- string(data)
+	}()
+	go func() {
+		data, _ := io.ReadAll(stderrRead)
+		stderrCh <- string(data)
+	}()
+
+	savedStdout, savedStderr := os.Stdout, os.Stderr
+	os.Stdout, os.Stderr = stdoutWrite, stderrWrite
+
+	root := NewRootCmd()
+	// Silence Cobra's own `Error: <err>` echo so the streams only carry what the
+	// command itself wrote; the return value still reports the failure.
+	root.SilenceErrors = true
+	root.SilenceUsage = true
+	root.SetArgs(args)
+	runErr := root.Execute()
+
+	closeErr := stdoutWrite.Close()
+	stderrCloseErr := stderrWrite.Close()
+	os.Stdout, os.Stderr = savedStdout, savedStderr
+	if closeErr != nil || stderrCloseErr != nil {
+		t.Fatalf("close captured pipes: %v / %v", closeErr, stderrCloseErr)
+	}
+
+	stdoutText, stderrText := <-stdoutCh, <-stderrCh
+	stdoutRead.Close()
+	stderrRead.Close()
+	return stdoutText, stderrText, runErr
+}
+
+// TestRootCheckJSONSeparatesStdoutAndStderr pins Change 2 through the real entry
+// path: `check --json` primary output lands on stdout and stderr stays empty.
+// Before NewRootCmd() bound SetOut/SetErr, cmd.Println routed through
+// Cobra's OutOrStderr() default and the JSON payload landed on stderr.
+func TestRootCheckJSONSeparatesStdoutAndStderr(t *testing.T) {
+	stdout, stderr, err := captureRootStreams(t, "check", "--dir", checkOutputFixture(t), "--json")
+	if err == nil {
+		t.Fatal("blocker fixture must exit non-zero in JSON mode")
+	}
+	var payload map[string]any
+	if jsonErr := json.Unmarshal([]byte(stdout), &payload); jsonErr != nil {
+		t.Fatalf("stdout must carry the JSON payload, got %q: %v", stdout, jsonErr)
+	}
+	if _, ok := payload["diagnostics"]; !ok || len(payload) == 0 {
+		t.Fatalf("stdout JSON must carry the report keys, got %q", stdout)
+	}
+	if stderr != "" {
+		t.Fatalf("stderr must stay empty for `check --json`, got %q", stderr)
 	}
 }

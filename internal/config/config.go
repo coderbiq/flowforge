@@ -58,6 +58,11 @@ type AgentsConfig struct {
 	ModelSets          map[string]ModelSetConfig        `yaml:"model_sets,omitempty" mapstructure:"model_sets"`
 	TestFileGlobs      []string                         `yaml:"test_file_globs,omitempty" mapstructure:"test_file_globs"`
 	DisableTestGuard   bool                             `yaml:"disable_test_guard,omitempty" mapstructure:"disable_test_guard"`
+	// DisableRawScriptModelGuard is read by the PI extension
+	// (assets/pi/flowforge.ts) to allow raw-script delegation without an
+	// explicit model. It must round-trip through Load/Save: dropping it on
+	// save silently re-armed a guard the user had turned off.
+	DisableRawScriptModelGuard bool `yaml:"disable_raw_script_model_guard,omitempty" mapstructure:"disable_raw_script_model_guard"`
 }
 
 type ProjectConfig struct {

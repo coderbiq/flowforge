@@ -65,7 +65,8 @@ func TestStandardsMarkerGateMatrix(t *testing.T) {
 	}{
 		{"must-clause", "open", "- must keep behavior\n" + writeSet, false, nil, ""},
 		{"must-not-clause", "open", "- must not shell out\n" + writeSet, false, nil, ""},
-		{"none-found", "open", "- standards: none found per guide\n" + writeSet, false, nil, ""},
+		{"none-found-short", "open", "- standards: none found\n" + writeSet, false, nil, ""},
+		{"none-found-legacy", "open", "- standards: none found per guide\n" + writeSet, false, nil, ""},
 		{"pending", "open", "- standards: pending\n" + writeSet, false, []tracker.DiagnosticCode{tracker.DiagnosticStandardsPending}, tracker.SeverityWarning},
 		{"all-missing", "open", "- keep the change small\n" + writeSet, false, []tracker.DiagnosticCode{tracker.DiagnosticStandardsMarkerMissing}, tracker.SeverityBlocker},
 		{"claimed-missing", "claimed", "- keep the change small\n" + writeSet, false, []tracker.DiagnosticCode{tracker.DiagnosticStandardsMarkerMissing}, tracker.SeverityBlocker},
@@ -111,8 +112,8 @@ func TestStandardsMarkerGateMatrix(t *testing.T) {
 
 // TestStandardsDesignClausesDiagnostic covers the design-side check: a design
 // authority consumed by a non-terminal Write-set ticket must carry either a
-// `## Standards clauses` section or an explicit `standards: none found per
-// guide` declaration.
+// `## Standards clauses` section or an explicit `standards: none found`
+// declaration (legacy `standards: none found per guide` is still accepted).
 func TestStandardsDesignClausesDiagnostic(t *testing.T) {
 	designBody := func(section string) string {
 		return "---\nflowforge:\n  schema: 1\n  role: design\n  id: feature-design\n  revision: 1\n---\n<a id=\"feature-design\"></a>\n# Design\n\n" + section
@@ -136,7 +137,8 @@ func TestStandardsDesignClausesDiagnostic(t *testing.T) {
 	}{
 		{"missing-clauses", designBody("# Design body\n"), "open", writeSet, true, true},
 		{"clauses-present", designBody("## Standards clauses\n\n- must keep behavior\n"), "open", writeSet, true, false},
-		{"none-found-declared", designBody("standards: none found per guide\n"), "open", writeSet, true, false},
+		{"none-found-declared-short", designBody("standards: none found\n"), "open", writeSet, true, false},
+		{"none-found-declared-legacy", designBody("standards: none found per guide\n"), "open", writeSet, true, false},
 		{"terminal-consumer", designBody("# Design body\n"), "closed", writeSet, true, false},
 		{"pure-doc-consumer", designBody("# Design body\n"), "open", "- standards rules live in the skill contract", true, false},
 		{"not-consumed", designBody("# Design body\n"), "open", writeSet, false, false},

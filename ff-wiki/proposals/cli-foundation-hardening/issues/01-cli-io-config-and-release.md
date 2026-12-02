@@ -42,11 +42,44 @@ See the design authority at [cli-gates-and-io](../design.md#cli-gates-and-io) an
 
 ## Changes
 
-- [ ] 1. 在 `internal/tracker/catalog_standards.go` 中将 `standardsNoneRe` 更新为同时匹配 `standards: none found` 与 `standards: none found per guide`（大小写不敏感、单词边界），并更新两条诊断消息文本推荐 `standards: none found`；在 `internal/tracker/catalog_standards_test.go` 补充 `standards: none found`（票据与设计两侧）的正反用例。
-- [ ] 2. 在 `internal/command/root.go` 的 `NewRootCmd()` 中显式绑定 `cmd.SetOut(os.Stdout)` 与 `cmd.SetErr(os.Stderr)`；将 `internal/command/frontier.go` 文本输出分支的 `fmt.Println`/`fmt.Printf` 统一改为写入 `cmd.OutOrStdout()`；补充真实子进程/命令测试验证 `check --json` 与 `frontier --quiet` 主输出在 `stdout`、诊断在 `stderr`。
-- [ ] 3. 在 `internal/config/config.go` 的 `AgentsConfig` 新增 `DisableRawScriptModelGuard bool`（标签 `yaml:"disable_raw_script_model_guard,omitempty" mapstructure:"disable_raw_script_model_guard"`）；在 `internal/config/service.go` 的 `ConfigService.List()` 补充 `journal.migrated` 键值；在 `internal/config/config_test.go` 新增往返保存保留 `disable_raw_script_model_guard` 与 `List()` 含 `journal.migrated` 的测试。
-- [ ] 4. 在 `internal/command/upgrade.go` 的 `syncProjectAssets` 中，当 `deployManagedAssets` 返回非 nil 错误时向 `cmd.ErrOrStderr()` 输出明确 `Warning:` 信息后再返回，并补充对应单元测试验证 `stderr` 非空告警。
-- [ ] 5. 在 `.goreleaser.yml` 的 `before.hooks` 中，于 `cp -R assets internal/command/assets` 之前添加 `rm -rf internal/command/assets`。
+- [x] 1. 在 `internal/tracker/catalog_standards.go` 中将 `standardsNoneRe` 更新为同时匹配 `standards: none found` 与 `standards: none found per guide`（大小写不敏感、单词边界），并更新两条诊断消息文本推荐 `standards: none found`；在 `internal/tracker/catalog_standards_test.go` 补充 `standards: none found`（票据与设计两侧）的正反用例。
+  - cmd: `GOPROXY=https://goproxy.cn,direct go test -v ./internal/tracker -run TestStandards`
+  - exit: 0
+  - output:
+    - `--- PASS: TestStandardsMarkerGateMatrix/none-found-short (0.00s)`
+    - `--- PASS: TestStandardsDesignClausesDiagnostic/none-found-declared-short (0.00s)`
+    - `ok  \tflowforge/internal/tracker\t0.015s`
+  - artifact: `internal/tracker/catalog_standards.go`
+- [x] 2. 在 `internal/command/root.go` 的 `NewRootCmd()` 中显式绑定 `cmd.SetOut(os.Stdout)` 与 `cmd.SetErr(os.Stderr)`；将 `internal/command/frontier.go` 文本输出分支的 `fmt.Println`/`fmt.Printf` 统一改为写入 `cmd.OutOrStdout()`；补充真实子进程/命令测试验证 `check --json` 与 `frontier --quiet` 主输出在 `stdout`、诊断在 `stderr`。
+  - cmd: `GOPROXY=https://goproxy.cn,direct go test -v ./internal/command`
+  - exit: 0
+  - output:
+    - `--- PASS: TestRootCheckJSONSeparatesStdoutAndStderr (0.00s)`
+    - `--- PASS: TestRootFrontierQuietSeparatesStdoutAndStderr (0.00s)`
+    - `ok  \tflowforge/internal/command\t2.849s`
+  - artifact: `internal/command/root.go`
+- [x] 3. 在 `internal/config/config.go` 的 `AgentsConfig` 新增 `DisableRawScriptModelGuard bool`（标签 `yaml:"disable_raw_script_model_guard,omitempty" mapstructure:"disable_raw_script_model_guard"`）；在 `internal/config/service.go` 的 `ConfigService.List()` 补充 `journal.migrated` 键值；在 `internal/config/config_test.go` 新增往返保存保留 `disable_raw_script_model_guard` 与 `List()` 含 `journal.migrated` 的测试。
+  - cmd: `GOPROXY=https://goproxy.cn,direct go test -v ./internal/config`
+  - exit: 0
+  - output:
+    - `--- PASS: TestAgentsDisableRawScriptModelGuardRoundTrip (0.00s)`
+    - `--- PASS: TestConfigServiceListIncludesJournalMigrated (0.00s)`
+    - `ok  \tflowforge/internal/config\t0.031s`
+  - artifact: `internal/config/config.go`
+- [x] 4. 在 `internal/command/upgrade.go` 的 `syncProjectAssets` 中，当 `deployManagedAssets` 返回非 nil 错误时向 `cmd.ErrOrStderr()` 输出明确 `Warning:` 信息后再返回，并补充对应单元测试验证 `stderr` 非空告警。
+  - cmd: `GOPROXY=https://goproxy.cn,direct go test -v ./internal/command`
+  - exit: 0
+  - output:
+    - `--- PASS: TestSyncProjectAssetsWarnsWhenDeployFails (0.01s)`
+    - `ok  \tflowforge/internal/command\t2.849s`
+  - artifact: `internal/command/upgrade.go`
+- [x] 5. 在 `.goreleaser.yml` 的 `before.hooks` 中，于 `cp -R assets internal/command/assets` 之前添加 `rm -rf internal/command/assets`。
+  - cmd: `python3 -c "lines=open('.goreleaser.yml').read().splitlines(); ..."`（定位两行的行号并比较先后）+ `GOPROXY=https://goproxy.cn,direct go test ./internal/...`
+  - exit: 0
+  - output:
+    - `rm_lineno [6] cp_lineno [7]` / `ORDER_OK`
+    - `go test ./internal/...`：`EXIT=0`、`FAIL_LINES=0`、`OK_PKGS=5`
+  - artifact: `.goreleaser.yml`
 
 ## Constraints
 
@@ -55,7 +88,7 @@ See the design authority at [cli-gates-and-io](../design.md#cli-gates-and-io) an
 - must not 修改 Issue Schema 头规范或变更现有 CLI 参数签名 — [AGENTS.md](../../../../AGENTS.md#boundaries)
 - 保持 `internal/command/output_budget_test.go`（直接调 `newFrontierCmd()`/`newCheckCmd()` 且不调 `NewRootCmd()`）全部通过，不破坏 16KB 输出预算断言。
 - 本票测试文件修改仅限于覆盖本票新增/修复行为（如需通过 PI `flowforge_test_authority` 授权，由主会话按本票写集授权）。
-- Write set: `internal/tracker/catalog_standards.go`, `internal/tracker/catalog_standards_test.go`, `internal/command/root.go`, `internal/command/frontier.go`, `internal/command/frontier_test.go`, `internal/command/check_output_test.go`, `internal/command/upgrade.go`, `internal/command/upgrade_test.go`, `internal/config/config.go`, `internal/config/service.go`, `internal/config/config_test.go`, `.goreleaser.yml`
+- Write set: `internal/tracker/catalog_standards.go`, `internal/tracker/catalog_standards_test.go`, `internal/command/root.go`, `internal/command/frontier.go`, `internal/command/frontier_test.go`, `internal/command/check_output_test.go`, `internal/command/upgrade.go`, `internal/command/upgrade_test.go`, `internal/config/config.go`, `internal/config/service.go`, `internal/config/config_test.go`, `.goreleaser.yml`, `internal/command/init_docs_test.go`
 
 ## Done and verify
 
@@ -106,3 +139,88 @@ Not applicable — 本票不修改 `assets/`，不触发 `internal/command/asset
 
 - `internal/command` 测试中修改工作目录需遵循现有 `withWorkingDir` 辅助模式并在 `t.TempDir()` 内隔离，不污染仓库目录。
 - `upgrade.go` 中非致命同步失败统一输出到 `cmd.ErrOrStderr()` 并以 `Warning:` 开头。
+
+## Implementation note
+
+### Phase 0 — Execution confirmation
+
+- **本轮执行的验证组**：`### Verification schedule` 公布的唯一连续组「Changes 1–5 组末集中验证」。公布命令与预期结果：`go test -v ./internal/tracker -run TestStandards` 全通过（含双写法用例与 blocker 反例）；`go test -v ./internal/config` 全通过（含 `disable_raw_script_model_guard` 往返与 `journal.migrated`）；`go test -v ./internal/command` 全通过（含 stdout/stderr 分离、升级告警、16KB 预算）；真实二进制 `check --json` / `frontier --quiet` 的 stdout/stderr 分离实测；`go test ./internal/...` 0 失败且 `.goreleaser.yml` 钩子顺序正确。
+- **回退（失败）条件**：组内任一公布命令非 0 退出；票面 `Verified contracts` 的行号/符号与当前源码不符（以源码为准且不改写语义）；需要改动 `Constraints` 之外的文件；需要触碰 `internal/command/output_budget_test.go`；需要对责任/接口/接缝做设计判断。
+- **写集**：`internal/tracker/catalog_standards.go`, `internal/tracker/catalog_standards_test.go`, `internal/command/root.go`, `internal/command/frontier.go`, `internal/command/frontier_test.go`, `internal/command/check_output_test.go`, `internal/command/upgrade.go`, `internal/command/upgrade_test.go`, `internal/config/config.go`, `internal/config/service.go`, `internal/config/config_test.go`, `.goreleaser.yml`。
+- **预设测试不可改**：`internal/command/output_budget_test.go`（仅保证通过，不改）。
+- **例外**：无未覆盖 Change；无提议复用；本轮重新核对的仓库事实为 `Verified contracts` 给出的行号与符号（`standardsNoneRe` 在第 15 行、`syncProjectAssets` 定义于 `upgrade.go:95`、`deployManagedAssets` 静默返回在 116–118 行、`.goreleaser.yml:3-6` hooks）。
+- **测试授权**：`flowforge_test_authority` grant.status = `valid`（role: refine，instanceId `dbcaa958-4214-409b-af7d-12bf982cefa5`，恰覆盖写集内 5 个测试文件）。
+
+### 完成情况
+
+Changes 1–5 全部完成并勾选，无未完成项、无 design return。
+
+### 验证组执行记录（本票唯一连续组：Changes 1–5 组末集中验证）
+
+| # | 命令 | 退出码 | 结果摘要 |
+|---|---|---|---|
+| 1 | `GOPROXY=https://goproxy.cn,direct go test -v ./internal/tracker -run TestStandards` | 0 | 全部 PASS；含新增 `none-found-short` / `none-found-legacy`（票据侧）与 `none-found-declared-short` / `none-found-declared-legacy`（设计侧），以及 `all-missing`/`claimed-missing`/`near-miss-none` 三个 blocker 反例；`ok flowforge/internal/tracker 0.015s` |
+| 2 | `GOPROXY=https://goproxy.cn,direct go test -v ./internal/config` | 0 | 全部 PASS；含 `TestAgentsDisableRawScriptModelGuardRoundTrip`、`TestConfigServiceListIncludesJournalMigrated`；`ok flowforge/internal/config 0.031s` |
+| 3 | `GOPROXY=https://goproxy.cn,direct go test -v ./internal/command` | 0（第 1 次失败，见下） | 172 个 `--- PASS`、0 个 FAIL；含 `TestRootCheckJSONSeparatesStdoutAndStderr`、`TestRootFrontierQuietSeparatesStdoutAndStderr`、`TestSyncProjectAssetsWarnsWhenDeployFails`、`TestAgentFacingChannelsWithinBudget`（frontier json=false 7470 B / json=true 8160 B / check 97 B / 215 B，均在 16KB 预算内）；`ok flowforge/internal/command 2.849s` |
+| 4a | `go build -o /tmp/ff-verify-01 ./cmd/flowforge` + `/tmp/ff-verify-01 check --dir ff-wiki/proposals/cli-foundation-hardening --json 1>/tmp/ff-out.json 2>/tmp/ff-err.txt` | 0 | 第 1 次（Changes 已实现、勾选前）：`stdout` 211 B 合法 JSON，`valid=true`、`issues_count=2`；`stderr` **0 B**。第 2 次（勾选后当前固定点，`/tmp/ff-verify-01b`）：`stdout` 974 B、`JSON_VALID`、`valid=True`、`issues_count=2`；`stderr` **0 B** |
+| 4b | `/tmp/ff-verify-01 frontier --quiet 1>/tmp/ff-q-out.txt 2>/tmp/ff-q-err.txt` | 0 | 第 1 次：`stdout` 304 B / 2 行，**非 `/` 开头行数 = 0**（两行为 `.../issues/01-cli-io-config-and-release.md`、`.../issues/02-assets-deploy-and-readonly-boundary.md`）；`stderr` 75691 B / 254 行全部以 `warning:` 开头（首行 `warning: evidence-artifact-missing ...`）。第 2 次（勾选后）：`stdout` 304 B / 2 行、**非 `/` 行数 = 0**，`stderr` 259 行全部 `warning:` 开头 |
+| 5 | `GOPROXY=https://goproxy.cn,direct go test ./internal/...` | 0 | `OK_PKGS=5`、`FAIL_LINES=0` |
+| 6 | `.goreleaser.yml` 钩子顺序核对（python3 定位行号） | 0 | `rm_lineno [6] cp_lineno [7]` → `ORDER_OK`；与 `Makefile` 的 `sync-assets`（先 `rm -rf` 再 `cp -R`）完全一致 |
+
+`go test -v ./internal/command` 第 1 次执行的逐字失败（已由授权的写集补充修复后转绿）：
+
+```
+--- FAIL: TestConfigListIsStableAndIncludesDocsDir (0.00s)
+    init_docs_test.go:93: config list output:
+        Project Config:
+          docs_dir = wiki
+          journal.migrated = false
+          standards.guide = agents/standards.md
+          version_check = true
+
+        want:
+        Project Config:
+          docs_dir = wiki
+          standards.guide = agents/standards.md
+          version_check = true
+```
+
+### 真实二进制实测产物清理
+
+`rm -f /tmp/ff-verify-01 /tmp/ff-out.json /tmp/ff-err.txt /tmp/ff-q-out.txt /tmp/ff-q-err.txt` 已执行，本次产生的全部临时验证文件已删除。`/tmp` 下残留的 `ff-01-baseline.log`、`ff-01-full.log`、`ff-check.json` 是 11 月历史的既有文件，非本票产物，未删除。
+
+### 修改文件清单
+
+- `internal/tracker/catalog_standards.go`（`standardsNoneRe` 放宽为 `(?mi)standards:\s*none found(?:\s+per guide)?\b`；两条诊断文案推荐短写法；注释同步）
+- `internal/tracker/catalog_standards_test.go`（票据侧 / 设计侧各新增短写法正例 + 保留旧写法用例）
+- `internal/command/root.go`（`NewRootCmd()` 显式 `SetOut(os.Stdout)` / `SetErr(os.Stderr)`）
+- `internal/command/frontier.go`（文本分支 9 处 `fmt.Println`/`fmt.Printf` → `fmt.Fprintln/Fprintf(cmd.OutOrStdout(), ...)`）
+- `internal/command/frontier_test.go`（新增 `TestRootFrontierQuietSeparatesStdoutAndStderr`）
+- `internal/command/check_output_test.go`（新增 `captureRootStreams` helper + `TestRootCheckJSONSeparatesStdoutAndStderr`）
+- `internal/command/upgrade.go`（`syncProjectAssets` 资产部署失败输出 `Warning: failed to synchronize project assets: %v`）
+- `internal/command/upgrade_test.go`（新增；`TestSyncProjectAssetsWarnsWhenDeployFails`）
+- `internal/command/init_docs_test.go`（**仅第 92 行期望字符串**，见下节）
+- `internal/config/config.go`（`AgentsConfig.DisableRawScriptModelGuard`）
+- `internal/config/service.go`（`List()` 补 `journal.migrated`）
+- `internal/config/config_test.go`（往返保真 + `List`/`Get` 对称两个测试）
+- `.goreleaser.yml`（`before.hooks` 加 `rm -rf internal/command/assets`）
+
+### Write-set 补充（主会话授权）
+
+- **文件**：`internal/command/init_docs_test.go`
+- **改动范围**：仅第 92 行期望字符串，`want` 中于 `docs_dir = wiki` 与 `standards.guide = ...` 之间插入 `  journal.migrated = false\n`；该文件其他内容与断言逻辑均未改动。
+- **根因**：`config list` 的键集合被该测试逐字写死为 3 个键，而设计 3.1 决策 2 要求 `ConfigService.List()` 输出 `journal.migrated`，两者必然冲突；票面原 Write set 漏列该文件（列出的是 `frontier_test.go` / `check_output_test.go` / `upgrade_test.go`，但 `config list` 键集合断言实际住在 `init_docs_test.go`）。
+- **授权来源**：主会话 2026-12-02 supervisor 裁决（写集漏列，非设计判断）；同时已将该路径追加进 test-author grant 的 `paths`（`flowforge_test_authority` 复核 `grant.status = valid`，paths 含 `internal/command/init_docs_test.go`）。票面 Constraints 的 `Write set:` 行已同步追加该文件。
+
+### write-set 合规声明
+
+All modifications within write set（含上述经主会话授权追加的 `internal/command/init_docs_test.go`，且仅限第 92 行期望字符串）。未修改 `internal/command/output_budget_test.go`（仅验证其通过）、未触碰 `assets/`、`internal/command/assets/`、`closed/` 下任何文件。
+
+### 观察（不在本票范围，未采取动作）
+
+`frontier --quiet` 的 `stderr` 为 75691 B / 254 条 `warning:`，主要来自历史提案的 `evidence-artifact-missing` 等诊断。这是既有诊断量级，与本票的输出流分离修复无关（修复只保证主输出在 `stdout`、诊断在 `stderr`），如需收敛属另票范围。
+
+### 表单校验与既有债务（不含动作）
+
+- `gofmt -l` 报 `internal/command/frontier.go` 与 `internal/command/frontier_test.go`，但两者在基线 `5a661ed` 就已不合格式（`git show HEAD:<file> | gofmt -l /dev/stdin` 同样报），`gofmt -d` 的唯一 hunk 分别落在未触碰的 `frontier.go:85-97`（map 字面量对齐）与 `frontier_test.go:59-65`（defer 换行）。本票新增/改写的代码行在 `gofmt -d` 中零命中，因此不重新格式化，避免把范围外的既有债务混入本票 diff。
+- 第 2 次真实二进制复测（勾选后）产生的 `/tmp/ff-verify-01b`、`/tmp/ff-out2.json`、`/tmp/ff-err2.txt`、`/tmp/ff-q-out2.txt`、`/tmp/ff-q-err2.txt` 已随该命令 `rm -f` 清理。

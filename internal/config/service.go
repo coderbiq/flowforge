@@ -110,6 +110,7 @@ func (s *ConfigService) List() (map[string]string, error) {
 		guide = DefaultStandardsGuide
 	}
 	result["standards.guide"] = guide
+	result["journal.migrated"] = fmt.Sprintf("%t", s.fileStore.Config().Journal.Migrated)
 	return result, nil
 }
 

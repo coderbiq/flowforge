@@ -6,13 +6,14 @@ import (
 
 // Standards transcription gate (design A). The marker vocabulary is the
 // three-state contract published by the standards-injection skills and is
-// matched verbatim: a `must` / `must not` clause, `standards: none found per
-// guide`, or `standards: pending`. The CLI only verifies presence and the
-// three states — it never parses clause content.
+// matched verbatim: a `must` / `must not` clause, `standards: none found`
+// (legacy spelling `standards: none found per guide` stays accepted), or
+// `standards: pending`. The CLI only verifies presence and the three states —
+// it never parses clause content.
 var (
 	mustClauseRe              = regexp.MustCompile(`(?mi)^\s*-\s+must(?:\s+not)?\b`)
 	standardsPendingRe        = regexp.MustCompile(`(?mi)standards:\s*pending`)
-	standardsNoneRe           = regexp.MustCompile(`(?mi)standards:\s*none found per guide`)
+	standardsNoneRe           = regexp.MustCompile(`(?mi)standards:\s*none found(?:\s+per guide)?\b`)
 	standardsClausesSectionRe = regexp.MustCompile(`(?mi)^##\s+Standards clauses\s*$`)
 )
 
@@ -38,16 +39,17 @@ func discoverStandardsDiagnostics(path, body string, terminal bool) []Diagnostic
 		Code:     DiagnosticStandardsMarkerMissing,
 		Severity: SeverityBlocker,
 		Artifact: path,
-		Message:  "Write-set ticket Constraints carry no standards marker; return to Plan and rerun standards extraction (must clause, \"standards: none found per guide\", or \"standards: pending\")",
+		Message:  "Write-set ticket Constraints carry no standards marker; return to Plan and rerun standards extraction (must clause, \"standards: none found\", or \"standards: pending\")",
 		Source:   SourceLocation{Path: path},
 	}}
 }
 
 // discoverDesignClausesDiagnostics reports design authorities that a
 // non-terminal Write-set ticket consumes but that carry neither a
-// `## Standards clauses` section nor an explicit `standards: none found per
-// guide` declaration. The finding is recorded on the design artifact so the
-// skipped design→plan transcription surfaces before the ticket-side blocker
+// `## Standards clauses` section nor an explicit `standards: none found`
+// declaration (legacy `standards: none found per guide` is still accepted).
+// The finding is recorded on the design artifact so the skipped design→plan
+// transcription surfaces before the ticket-side blocker
 // has to catch it. Proposals listed in standardsExempt are legacy adoption
 // paths: a design inside one of them, or a design whose consuming tickets all
 // sit inside them, is skipped.
@@ -67,7 +69,7 @@ func discoverDesignClausesDiagnostics(catalog *Catalog, standardsExempt map[stri
 			continue
 		}
 		diagnostics = append(diagnostics, warning(DiagnosticStandardsClausesMissing, design.Path,
-			"Consumed design authority carries no ## Standards clauses section and no explicit \"standards: none found per guide\" declaration"))
+			"Consumed design authority carries no ## Standards clauses section and no explicit \"standards: none found\" declaration"))
 	}
 	return diagnostics
 }

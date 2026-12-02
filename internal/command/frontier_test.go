@@ -884,3 +884,41 @@ func TestFrontierJournalGatePassesCompleteActiveRound(t *testing.T) {
 		t.Fatalf("complete active round must keep the ticket ready: stdout=%q stderr=%q", stdoutText, stderrText)
 	}
 }
+
+// TestRootFrontierQuietSeparatesStdoutAndStderr pins Change 2 for the text
+// frontier path through the real entry path: `frontier --quiet` writes only
+// ready ticket paths to stdout while diagnostics stay on stderr. Before the
+// fix the ready paths went through Cobra's OutOrStderr() default and landed on
+// stderr together with the diagnostics.
+func TestRootFrontierQuietSeparatesStdoutAndStderr(t *testing.T) {
+	root := standardsGateFrontierFixture(t, "- standards: pending\n- Write set: internal/tracker/\n")
+	stdoutText, stderrText, err := captureRootStreams(t, "frontier", "--dir", root, "--quiet")
+	if err != nil {
+		t.Fatalf("pending ticket must not raise a blocker policy error: err=%v stdout=%q stderr=%q", err, stdoutText, stderrText)
+	}
+	if !strings.Contains(stdoutText, "01-marked.md") {
+		t.Fatalf("ready ticket path must land on stdout, stdout=%q stderr=%q", stdoutText, stderrText)
+	}
+	lines := strings.Split(strings.TrimSpace(stdoutText), "\n")
+	if strings.TrimSpace(stdoutText) == "" || len(lines) == 0 {
+		t.Fatalf("stdout must carry at least one ready path, stdout=%q", stdoutText)
+	}
+	for _, line := range lines {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			t.Fatalf("stdout must not carry blank ready lines, stdout=%q", stdoutText)
+		}
+		if !strings.HasPrefix(line, string(filepath.Separator)) {
+			t.Fatalf("every stdout line must be an absolute ticket path, got %q in %q", line, stdoutText)
+		}
+		if _, statErr := os.Stat(line); statErr != nil {
+			t.Fatalf("stdout ready path %q must exist: %v", line, statErr)
+		}
+	}
+	if !strings.Contains(stderrText, "warning:") || !strings.Contains(stderrText, "standards-pending") {
+		t.Fatalf("diagnostics must stay on stderr, stderr=%q stdout=%q", stderrText, stdoutText)
+	}
+	if strings.Contains(stderrText, "01-marked.md") {
+		t.Fatalf("ready ticket paths must not be echoed on stderr, stderr=%q", stderrText)
+	}
+}
