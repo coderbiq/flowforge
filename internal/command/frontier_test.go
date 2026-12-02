@@ -414,7 +414,7 @@ func TestFrontierRoutesNeedsRefineSeparatelyFromGaps(t *testing.T) {
 	readyAt := strings.Index(body, "=== READY")
 	refineAt := strings.Index(body, "=== NEEDS REFINE (Run flowforge-refine-ticket) ===")
 	gapsAt := strings.Index(body, "=== GAPS ===")
-	if readyAt < 0 || refineAt < 0 || gapsAt < 0 || !(readyAt < refineAt && refineAt < gapsAt) {
+	if readyAt < 0 || refineAt < 0 || gapsAt < 0 || readyAt >= refineAt || refineAt >= gapsAt {
 		t.Fatalf("text sections must appear as READY < NEEDS REFINE < GAPS:\n%s", body)
 	}
 	readySection, refineSection, gapsSection := body[readyAt:refineAt], body[refineAt:gapsAt], body[gapsAt:]

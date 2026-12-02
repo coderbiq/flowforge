@@ -177,7 +177,7 @@ func runVerify(cmd *cobra.Command, opts verifyRunOptions) error {
 		result.Tripped = true
 		result.Reason = check.Reason
 		result.ExitCode = exitCodeBreakerTripped
-		fmt.Fprintf(cmd.ErrOrStderr(),
+		_, _ = fmt.Fprintf(cmd.ErrOrStderr(),
 			"verify: circuit breaker tripped: `%s` failed %d times in a row on %s; fix the code or pass --reset-breaker to retry\n",
 			commandLine, check.Count, ticketRel)
 		emitVerifyOutput(cmd, result, opts.JSON)
@@ -254,7 +254,7 @@ func runVerify(cmd *cobra.Command, opts verifyRunOptions) error {
 
 	switch {
 	case trippedCount > 0:
-		fmt.Fprintf(cmd.ErrOrStderr(),
+		_, _ = fmt.Fprintf(cmd.ErrOrStderr(),
 			"verify: circuit breaker tripped: `%s` failed %d times in a row; next run is refused until the tree changes or --reset-breaker is passed\n",
 			commandLine, trippedCount)
 		return newExitError(exitCodeBreakerTripped, "verify: `%s` failed %d times in a row (threshold %d, log: %s)",
@@ -294,7 +294,7 @@ func emitVerifyOutput(cmd *cobra.Command, out *verifyOutput, asJSON bool) {
 	if asJSON {
 		data, err := json.Marshal(out)
 		if err != nil {
-			fmt.Fprintf(cmd.ErrOrStderr(), "verify: encoding result: %v\n", err)
+			_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "verify: encoding result: %v\n", err)
 			return
 		}
 		cmd.Println(string(data))

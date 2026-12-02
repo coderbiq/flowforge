@@ -7,7 +7,6 @@ node_modules/
 coverage/
 
 # FlowForge runtime state
-.flowforge/
 .pi/subagents/
 # ff-wiki directories are tracked per-project; do not blanket-ignore
 
@@ -56,6 +55,8 @@ Thumbs.db
 .opencode
 competitor-reports
 # flowforge: managed deploy artifacts (per-machine)
+.flowforge/verify-logs/
+.flowforge/verify-state.json
 .flowforge/model-set.active
 .flowforge/test-author-grants/
 .claude/agents/

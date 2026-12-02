@@ -146,9 +146,9 @@ then projects clean, warning, needs-refine, gap, claimed, and blocked executable
 				}
 			}
 			if len(needsRefine) > 0 {
-				fmt.Fprintln(cmd.OutOrStdout(), "\n=== NEEDS REFINE (Run flowforge-refine-ticket) ===")
+				_, _ = fmt.Fprintln(cmd.OutOrStdout(), "\n=== NEEDS REFINE (Run flowforge-refine-ticket) ===")
 				for _, issue := range needsRefine {
-					fmt.Fprintf(cmd.OutOrStdout(), "→ #%s %s (%s)\n", issue.ID, issue.Title, issue.FilePath)
+					_, _ = fmt.Fprintf(cmd.OutOrStdout(), "→ #%s %s (%s)\n", issue.ID, issue.Title, issue.FilePath)
 				}
 			}
 			if len(gaps) > 0 {

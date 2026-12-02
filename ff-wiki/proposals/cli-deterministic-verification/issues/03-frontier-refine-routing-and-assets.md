@@ -14,7 +14,7 @@ flowforge:
 # 03: `frontier` 骨架票 `NEEDS REFINE` 分流、托管 `.gitignore` 与受管 Skill 同步
 
 **Blocked by:** 01, 02
-**Status:** open
+**Status:** closed
 **Mode:** lightweight
 
 ## Delivery
@@ -79,6 +79,11 @@ See the design authority at [frontier-refine-routing](../design.md#frontier-refi
   - exit: 0
   - output: ok flowforge/internal/command 3.067s; ok flowforge/internal/tracker 0.742s; 6 packages ok (command/config/subagent/tracker/update/verify), version no test files, 0 fail; go vet exit 0 with empty output
   - artifact: internal/command/assets
+- [x] 5. Fix: 在 `internal/command/frontier_test.go` 的 `TestFrontierRoutesNeedsRefineSeparatelyFromGaps` 中，将文本段落顺序断言的否定合取条件改写为等价的直接比较，消除新增的 QF1001；保留 READY < NEEDS REFINE < GAPS 的断言语义。
+  - cmd: GOPROXY=https://goproxy.cn,direct go test ./internal/command -run TestFrontierRoutesNeedsRefineSeparatelyFromGaps
+  - exit: 0
+  - output: ok flowforge/internal/command 0.006s; --- PASS: TestFrontierRoutesNeedsRefineSeparatelyFromGaps (0.00s); PASS
+  - artifact: internal/command/frontier_test.go
 
 ## Constraints
 
@@ -141,6 +146,14 @@ Extra observation outside the schedule (not an acceptance event): `go run ./cmd/
 - **Managed `.gitignore`.** The two new entries sit with the other `.flowforge/` per-machine artifacts (`.flowforge/test-author-grants/` etc.), each ignored by exact path; `.flowforge/config.yaml` stays a single-file entry and no bare `.flowforge/` line is added.
 - **Asset wording.** Every updated stage Skill keeps its existing contract clauses verbatim (`Fix verification`, `execution-contract-incomplete`, `at most 2 times`, `5 failed repair rounds`, `zero Round 0 gaps`, the `_shared` anchors), replaces only the "append by hand / v1 ships no journal stamp subcommand" instruction with `flowforge journal record`, and keeps the frontmatter skeleton and field list as the documented reference shape. `assets/AGENTS.md` describes only the generic multi-host FlowForge workflow — no host topology, local path, or Repo ID was introduced.
 
+## Completion evidence
+
+- Delivered behavior: `frontier` separates unblocked tickets with only an unwaived `execution-contract-incomplete` gap into `NEEDS REFINE` / `needs_refine`; mixed gaps stay in `GAPS`; `--include-gaps`, `--feature`, and the 16KB output budget retain their contracts. Managed `.gitignore` has exact `.flowforge/verify-logs/` and `.flowforge/verify-state.json` entries; five managed Skills, issue-tracker instructions, and AGENTS guidance use `flowforge journal record`, `flowforge verify`, and direct log inspection.
+- Implementation reference: `410e68d` (baseline `6f0001b`) plus Fix 5 on `internal/command/frontier_test.go:417`, closed in the next commit. Asset producer `assets/` and embedded consumer `internal/command/assets/` agree after `make sync-assets && diff -rq` (exit 0).
+- Verification: the four scheduled groups in `## Implementation note` passed (frontier/budget, gitignore management, packaged Skill and asset contracts, full `go test ./internal/...` plus `go vet ./cmd/... ./internal/...`). Fix 5 targeted `go test ./internal/command -run TestFrontierRoutesNeedsRefineSeparatelyFromGaps` passed; 343 boolean combinations matched the old assertion; new QF1001 disappeared and 27 unrelated baseline lint diagnostics remain. `flowforge check --dir ff-wiki/proposals/cli-deterministic-verification --strict --full` passed.
+- Dual-axis review: Round 1 Spec 0 findings; Standards 1 Low (new QF1001), disposition Fix 5. Round 2 re-review closed the Standards finding and found no new Spec or Standards issue. No design returns or repair tickets.
+- Scope: all tracked edits within the ticket Write set; `assets/` contains no local host topology, paths, or Repo IDs. MacBook desktop GUI verification and release/merge decision remain for the receiving host (this ticket changes CLI and managed text only).
+
 ---
 
 ## Execution detail
@@ -176,3 +189,38 @@ Extra observation outside the schedule (not an acceptance event): `go run ./cmd/
 
 - must 主输出（含 `--json`）写往 `cmd.OutOrStdout()` / `stdout`，告警与错误写往 `cmd.ErrOrStderr()` / `stderr` — [root.go](../../../../internal/command/root.go)
 - `assets/AGENTS.md` 更新仅描述通用多宿主 FlowForge 工作流，严禁出现 MacBook/NUC 主机拓扑或本机路径。
+
+---
+## Review rounds
+### Round 1
+- Fixed point: 410e68d（基线 6f0001b）
+- Fix verification: 管辖 Fix 5；允许写集仅 `internal/command/frontier_test.go`。反例：任意两段顺序颠倒或段落缺失时测试仍必须失败。修复后实际运行 `go test ./internal/command -run TestFrontierRoutesNeedsRefineSeparatelyFromGaps`，并比较 golangci-lint 结果，确认新增的 frontier_test.go QF1001 消失；基线既有诊断不计为本项失败。原 Done and verify 四项保持有效；拟复用主会话针对 410e68d 已记录的全量测试、go vet、预算、资产同步和严格检查证据。若修复扩大到生产代码、共享接口、配置或其他文件，重新运行受影响的原验收检查。
+- Standards: [Low] internal/command/frontier_test.go:417 — 新增 QF1001，直接比较即可等价消除。
+- Spec: none（分流、JSON、--include-gaps、预算、托管 .gitignore 与受管 Skill 契约均通过）
+- Fix changes: 5（待派发）
+- Design returns: none
+- Repair: none
+- Counts: review invocations 1 / Fix batches actually dispatched 0 / recurrences 0
+
+#### Fix batch 1 (Fix 5) — execution confirmation
+
+- **Group executed:** Round 1 `Fix verification` for Change 5 only. Published checks: `GOPROXY=https://goproxy.cn,direct go test ./internal/command -run TestFrontierRoutesNeedsRefineSeparatelyFromGaps` (must pass) and `golangci-lint run ./internal/command/...` compared against the pre-fix baseline (the `internal/command/frontier_test.go:417` QF1001 must disappear; pre-existing baseline diagnostics are not this Fix's failure). The original four Done and verify items stay valid and are proposed for reuse from the main session's `410e68d` evidence; they are re-run only if this Fix leaves `internal/command/frontier_test.go` and the ticket markdown.
+- **Failure conditions that send the work back:** a non-equivalent rewrite (any two sections swapped, or a missing section, must still fail the test), a change to production code, a shared interface, configuration, or any file outside `internal/command/frontier_test.go` + this ticket, a Fix verification command that does not exist, or a grant that is not valid for `role: plan`, `paths: ["internal/command/frontier_test.go"]`.
+- **Write set this round:** `internal/command/frontier_test.go` and this ticket only.
+- **Test permission:** test-author grant `.flowforge/test-author-grants/01a236f8-c852-7702-9020-66168ef40e09.json`, role `plan`, path `internal/command/frontier_test.go`, verified `status: valid` before the edit and applied with the edit tool only — no shell write path to any `*_test.go`.
+
+#### Fix batch 1 (Fix 5) — result
+
+- **Fix body:** `internal/command/frontier_test.go:417` 的 `! (readyAt < refineAt && refineAt < gapsAt)` 改写为等价直接比较 `readyAt >= refineAt || refineAt >= gapsAt`；前置三段 `x < 0` 守卫不变（短路时直接报出段落缺失），`t.Fatalf` 消息不变，`readySection/refineSection/gapsSection` 切片逻辑不变。无生产代码、无辅助函数、无新断言。
+- **Run 1 (targeted test):** `GOPROXY=https://goproxy.cn,direct go test ./internal/command -run TestFrontierRoutesNeedsRefineSeparatelyFromGaps` → exit `0`，`ok flowforge/internal/command 0.006s`；同一命令加 `-count=1 -v` 复跑一次取逐字证据：`--- PASS: TestFrontierRoutesNeedsRefineSeparatelyFromGaps (0.00s)` / `PASS` / `ok flowforge/internal/command 0.006s`（无缓存）。
+- **Run 2 (lint comparison, same fixed point):** `golangci-lint run ./internal/command/...` → exit `1`（基线亦为 `1`）。修复前：28 项（errcheck 19 / ineffassign 1 / staticcheck 4 / unused 4），其中 `internal/command/frontier_test.go:417:50: QF1001: could apply De Morgan's law (staticcheck)`；修复后：27 项（errcheck 19 / ineffassign 1 / staticcheck 3 / unused 4），`frontier_test.go` 命中数 0。基线遗留诊断未消除也未新增，不计为本项失败。
+- **Counterexample evidence (反例仍失败):** 以独立一次性程序对 `a/b/c ∈ {-3,-1,0,1,2,5,9}` 全组合枚举，旧条件与新条件 343/343 判定一致（mismatch 0），其中顺序正确 `0<5<9` 判定 false（测试通过），`5<0<9`、`0<9<5`、`9<5<0`（两段顺序颠倒/反序）与 `-1` 缺失任一/全部段落全部判定 true（测试失败）。故“任意两段顺序颠倒或段落缺失时测试仍必须失败”不被本 Fix 削弱。
+- **Reuse proposal:** 原 Done and verify 四项本次未重跑，拟复用主会话针对 `410e68d` 记录的全量测试、`go vet`、预算、资产同步与严格检查证据；本 Fix 只改 `internal/command/frontier_test.go` 的一个布尔表达式与票面 markdown，未触及生产代码、共享接口或配置，不影响上述四项的结论。是否接受复用的判断权在审查会话。
+- **Files changed this batch:** `internal/command/frontier_test.go`、本票 markdown。Write-set compliance: All modifications within write set.
+- **Observed but untouched (out of Fix 5 scope):** `internal/command/frontier_test.go` 在 `410e68d` 即已不符合 `gofmt`（`gofmt -l` 在修复前后都列出该文件；差异首例为 `TestStrictCheckValidatesRequirementAndDesignWithoutTickets` 第 62 行的单行 `defer func() { … }()`）。本批次仅做等价条件改写，未顺手格式化以守住写集与最小变更。
+- **Status:** ticket 保持 `open`，未 commit、未 push；收口与 Completion evidence 归审查/主会话。
+### Round 2
+- Fixed point: 410e68d + working tree Fix 5 (`internal/command/frontier_test.go:417`).
+- Standards: none; Round 1 QF1001 closed by direct comparison `readyAt >= refineAt || refineAt >= gapsAt`, with three missing-section guards intact. Lint returned to the 27 pre-existing diagnostics.
+- Spec: none; READY < NEEDS REFINE < GAPS and missing-section failure semantics preserved (343/343 boolean combinations equivalent). Targeted frontier routing test passed.
+- Fix changes: none; design returns: none; repair: none. Two review invocations and one Fix batch, no recurrence; verdict: pass, ready to close.

@@ -266,7 +266,7 @@ func runJournalRecord(cmd *cobra.Command, opts journalRecordOptions) error {
 	if diagnostics := tracker.ValidateJournalEvent(journalPath, event); len(diagnostics) > 0 {
 		details := make([]string, 0, len(diagnostics))
 		for _, diagnostic := range diagnostics {
-			fmt.Fprintf(cmd.ErrOrStderr(), "%s: %s — %s\n", diagnostic.Severity, diagnostic.Code, diagnostic.Message)
+			_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "%s: %s — %s\n", diagnostic.Severity, diagnostic.Code, diagnostic.Message)
 			details = append(details, diagnostic.Message)
 		}
 		return fmt.Errorf("journal record: refusing to write an invalid event to %s: %s", journalPath, strings.Join(details, "; "))
@@ -286,7 +286,7 @@ func runJournalRecord(cmd *cobra.Command, opts journalRecordOptions) error {
 		if err != nil {
 			return err
 		}
-		fmt.Fprintln(cmd.OutOrStdout(), string(data))
+		_, _ = fmt.Fprintln(cmd.OutOrStdout(), string(data))
 		return nil
 	}
 
@@ -294,7 +294,7 @@ func runJournalRecord(cmd *cobra.Command, opts journalRecordOptions) error {
 	if event.Stage != "" {
 		label = event.Stage + " " + event.Action
 	}
-	fmt.Fprintf(cmd.OutOrStdout(), "journal record: appended %s event (round %d) to %s\n", label, event.Round, journalPath)
+	_, _ = fmt.Fprintf(cmd.OutOrStdout(), "journal record: appended %s event (round %d) to %s\n", label, event.Round, journalPath)
 	return nil
 }
 
