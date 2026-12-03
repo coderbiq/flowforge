@@ -1026,3 +1026,88 @@ func git(t *testing.T, dir string, args ...string) {
 		t.Fatalf("git %s: %v\n%s", strings.Join(args, " "), err, out)
 	}
 }
+
+func TestParseWriteSetCRLFAndGlobSemantics(t *testing.T) {
+	crlfTicket := "# 01: CRLF\r\n\r\n## Constraints\r\n\r\n- must hold\r\n- Write set: `internal/foo/*.go`\r\n\r\n## Done and verify\r\n"
+	got := ParseWriteSet(crlfTicket)
+	if len(got) != 1 || got[0] != "internal/foo/*.go" {
+		t.Fatalf("ParseWriteSet(CRLF) = %v, want [internal/foo/*.go]", got)
+	}
+	if !matchWriteSetPattern("internal/foo/a.go", got) {
+		t.Fatal("single-level glob must match direct child")
+	}
+	if matchWriteSetPattern("internal/foo/sub/leak.go", got) {
+		t.Fatal("single-level glob must not match across subdirectories")
+	}
+}
+
+func TestInspectWorkspaceSymlinkNestedProjectAndCorruptRef(t *testing.T) {
+	requireGit(t)
+
+	t.Run("nested-project-and-symlinked-ticket-path", func(t *testing.T) {
+		repoRoot := t.TempDir()
+		projectRoot := filepath.Join(repoRoot, "apps", "svc")
+		ticketPath := filepath.Join(projectRoot, "ff-wiki", "proposals", "demo", "issues", "01-demo.md")
+		writeFile(t, filepath.Join(projectRoot, ".flowforge", "config.yaml"), "version: 1\ndocs_dir: ff-wiki\n")
+		writeFile(t, ticketPath, "# 01: Demo\r\n\r\n## Constraints\r\n\r\n- Write set: `internal/foo/`\r\n")
+		writeFile(t, filepath.Join(projectRoot, "internal", "foo", "foo.go"), "package foo\n")
+
+		git(t, repoRoot, "init", "-q")
+		git(t, repoRoot, "add", "-A")
+		git(t, repoRoot, "-c", "user.email=verify@example.com", "-c", "user.name=verify", "commit", "-q", "-m", "init")
+
+		// Modify an in-writeset file, the ticket itself, and a .flowforge log.
+		writeFile(t, filepath.Join(projectRoot, "internal", "foo", "foo.go"), "package foo\n// updated\n")
+		writeFile(t, ticketPath, "# 01: Demo\r\n\r\n## Constraints\r\n\r\n- Write set: `internal/foo/`\r\n- edited\r\n")
+		writeFile(t, filepath.Join(projectRoot, ".flowforge", "verify-logs", "demo", "run.log"), "ok\n")
+
+		// Access ticketPath through a symlinked directory alias when supported.
+		lookupTicket := ticketPath
+		if runtime.GOOS != "windows" {
+			aliasDir := filepath.Join(t.TempDir(), "alias")
+			if err := os.Symlink(projectRoot, aliasDir); err == nil {
+				lookupTicket = filepath.Join(aliasDir, "ff-wiki", "proposals", "demo", "issues", "01-demo.md")
+			}
+		}
+
+		ws, err := InspectWorkspace(projectRoot, lookupTicket)
+		if err != nil {
+			t.Fatalf("InspectWorkspace nested/symlink failed: %v", err)
+		}
+		if len(ws.OutOfWriteSet) != 0 {
+			t.Fatalf("expected 0 out-of-write-set files, got %v", ws.OutOfWriteSet)
+		}
+
+		// An outside file under the nested project must still be caught.
+		writeFile(t, filepath.Join(projectRoot, "internal", "other", "leak.go"), "package other\n")
+		ws, err = InspectWorkspace(projectRoot, lookupTicket)
+		if err != nil {
+			t.Fatalf("InspectWorkspace with outside file failed: %v", err)
+		}
+		if len(ws.OutOfWriteSet) != 1 || ws.OutOfWriteSet[0] != "apps/svc/internal/other/leak.go" {
+			t.Fatalf("OutOfWriteSet = %v, want [apps/svc/internal/other/leak.go]", ws.OutOfWriteSet)
+		}
+	})
+
+	t.Run("corrupt-loose-branch-ref-fails-closed", func(t *testing.T) {
+		root := t.TempDir()
+		ticketPath := filepath.Join(root, "ff-wiki", "proposals", "demo", "issues", "01-demo.md")
+		writeFile(t, ticketPath, "# 01: Demo\n\n## Constraints\n\n- Write set: `internal/foo/`\n")
+		git(t, root, "init", "-q")
+		git(t, root, "add", "-A")
+		git(t, root, "-c", "user.email=verify@example.com", "-c", "user.name=verify", "commit", "-q", "-m", "init")
+
+		refOut, err := gitOutput(root, "symbolic-ref", "--quiet", "HEAD")
+		if err != nil {
+			t.Fatalf("symbolic-ref HEAD: %v", err)
+		}
+		refFile := filepath.Join(root, ".git", filepath.FromSlash(strings.TrimSpace(refOut)))
+		if err := os.WriteFile(refFile, []byte("not-a-valid-sha\n"), 0o644); err != nil {
+			t.Fatalf("corrupting ref %s: %v", refFile, err)
+		}
+
+		if _, err := InspectWorkspace(root, ticketPath); err == nil {
+			t.Fatal("InspectWorkspace must fail closed when the current branch ref is corrupt")
+		}
+	})
+}

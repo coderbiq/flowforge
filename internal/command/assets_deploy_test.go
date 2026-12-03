@@ -971,6 +971,30 @@ func TestRealWorldProbesAndE2EGatesContracts(t *testing.T) {
 			}
 		}
 	})
+
+	// Round 0 must escalate declared restricted-environment NOT_RUN real checks
+	// to Step 4 static dual-axis review instead of bouncing them as gaps.
+	t.Run("round 0 restricted-environment NOT_RUN exception", func(t *testing.T) {
+		body := readSkillBody(t, "flowforge-review/SKILL.md")
+		_, round0, found := strings.Cut(body, "### 3b. Round 0:")
+		if !found {
+			t.Fatal("assets/skills/flowforge-review/SKILL.md missing Round 0 section")
+		}
+		round0, _, found = strings.Cut(round0, "### 4. Dispatch both axes in parallel")
+		if !found {
+			t.Fatal("assets/skills/flowforge-review/SKILL.md missing Step 4 boundary after Round 0")
+		}
+		for _, clause := range []struct{ phrase, rule string }{
+			{"Restricted-environment exception", "allow honest NOT_RUN real checks to clear Round 0"},
+			{"NOT_RUN", "reference the restricted-environment real-check status"},
+			{"not a Round 0 gap", "prevent Round 0 from bouncing declared NOT_RUN real checks"},
+			{"pending-verify", "route static convergence to pending-verify rather than closed"},
+		} {
+			if !strings.Contains(round0, clause.phrase) {
+				t.Errorf("assets/skills/flowforge-review/SKILL.md Round 0 missing clause %q (%s)", clause.phrase, clause.rule)
+			}
+		}
+	})
 }
 
 // TestConvergenceAndPlainCommsContracts locks the per-round non-blocking

@@ -20,8 +20,8 @@ const workspaceExemptPrefix = ".flowforge/"
 
 var (
 	// constraintsHeadingRe matches the `## Constraints` heading that bounds the
-	// only place a ticket may declare its Write set.
-	constraintsHeadingRe = regexp.MustCompile(`(?mi)^##[ \t]+Constraints[ \t]*$`)
+	// only place a ticket may declare its Write set (CRLF-safe).
+	constraintsHeadingRe = regexp.MustCompile(`(?mi)^##[ \t]+Constraints[ \t]*\r?$`)
 	// writeSetLineRe matches one `- Write set: <value>` bullet and captures the
 	// value verbatim; a real ticket sometimes repeats the line (one per
 	// synchronized directory), so every occurrence inside the section counts.
@@ -250,6 +250,11 @@ func InspectWorkspace(projectRoot, ticketPath string) (WorkspaceStatus, error) {
 	}
 	status.HeadSHA = head
 
+	gitTopLevel, err := gitTopLevelDir(projectRoot)
+	if err != nil {
+		return WorkspaceStatus{}, err
+	}
+
 	raw, err := gitOutput(projectRoot, "status", "--porcelain", "-z", "-uall")
 	if err != nil {
 		return WorkspaceStatus{}, fmt.Errorf("verify: inspecting workspace: git status --porcelain -z -uall: %w", err)
@@ -265,12 +270,14 @@ func InspectWorkspace(projectRoot, ticketPath string) (WorkspaceStatus, error) {
 		return status, nil
 	}
 
-	exempt := writeSetExemptions(projectRoot, ticketPath)
+	projectPrefix := relativeDirPrefix(gitTopLevel, projectRoot)
+	exempt := writeSetExemptions(gitTopLevel, projectPrefix, ticketPath)
+	effectiveWriteSet := scopedWriteSet(status.WriteSet, projectPrefix)
 	for _, file := range status.DirtyFiles {
 		if isExemptFromWriteSet(file, exempt) {
 			continue
 		}
-		if matchWriteSetPattern(file, status.WriteSet) {
+		if matchWriteSetPattern(file, effectiveWriteSet) {
 			continue
 		}
 		status.OutOfWriteSet = append(status.OutOfWriteSet, file)
@@ -342,12 +349,17 @@ func outsideAnyRepository(probeErr error) bool {
 }
 
 // headCommit returns the short HEAD hash, or "" for a repository that has no
-// commit yet. Any other failure is returned instead of being folded into "": a
-// silent empty HEAD would lose the fixed point the run must record.
+// commit yet. Any other failure — including an empty stdout answer or a corrupt
+// loose branch ref — is returned instead of being folded into "": a silent
+// empty HEAD would lose the fixed point the run must record.
 func headCommit(projectRoot string) (string, error) {
 	out, err := gitOutput(projectRoot, "rev-parse", "--short", "HEAD")
 	if err == nil {
-		return strings.TrimSpace(out), nil
+		sha := strings.TrimSpace(out)
+		if sha == "" {
+			return "", fmt.Errorf("verify: inspecting workspace: git rev-parse --short HEAD returned empty output")
+		}
+		return sha, nil
 	}
 	if hasUnbornHead(projectRoot) {
 		return "", nil
@@ -356,15 +368,91 @@ func headCommit(projectRoot string) (string, error) {
 }
 
 // hasUnbornHead reports whether HEAD symbolically points at a branch with no
-// commit yet: `rev-parse --verify HEAD` then fails while `symbolic-ref HEAD`
-// still resolves. That is the only HEAD failure a fresh `git init` legitimately
-// produces; anything else stays an error.
+// commit yet: `rev-parse --verify HEAD` fails while `symbolic-ref HEAD` resolves
+// to a ref name that does NOT already exist as a corrupt loose ref file on
+// disk. Anything else (including a corrupted loose ref) stays an error.
 func hasUnbornHead(projectRoot string) bool {
 	if _, err := gitOutput(projectRoot, "rev-parse", "--verify", "--quiet", "HEAD"); err == nil {
 		return false
 	}
-	out, err := gitOutput(projectRoot, "symbolic-ref", "--quiet", "HEAD")
-	return err == nil && strings.TrimSpace(out) != ""
+	refOut, err := gitOutput(projectRoot, "symbolic-ref", "--quiet", "HEAD")
+	if err != nil {
+		return false
+	}
+	ref := strings.TrimSpace(refOut)
+	if ref == "" {
+		return false
+	}
+	// If the target loose ref file already exists on disk while HEAD failed to
+	// resolve, the ref is corrupt rather than genuinely unborn.
+	refPathOut, err := gitOutput(projectRoot, "rev-parse", "--git-path", ref)
+	if err != nil {
+		return false
+	}
+	refPath := strings.TrimSpace(refPathOut)
+	if refPath != "" {
+		if !filepath.IsAbs(refPath) {
+			refPath = filepath.Join(projectRoot, refPath)
+		}
+		if _, statErr := os.Stat(refPath); statErr == nil {
+			return false
+		}
+	}
+	return true
+}
+
+func gitTopLevelDir(projectRoot string) (string, error) {
+	out, err := gitOutput(projectRoot, "rev-parse", "--show-toplevel")
+	if err != nil {
+		return "", fmt.Errorf("verify: inspecting workspace: git rev-parse --show-toplevel: %w", err)
+	}
+	top := strings.TrimSpace(out)
+	if top == "" {
+		return "", fmt.Errorf("verify: inspecting workspace: git rev-parse --show-toplevel returned empty output")
+	}
+	return evalSymlinksFallback(top), nil
+}
+
+func evalSymlinksFallback(p string) string {
+	abs, err := filepath.Abs(p)
+	if err != nil {
+		abs = filepath.Clean(p)
+	}
+	if resolved, err := filepath.EvalSymlinks(abs); err == nil {
+		return resolved
+	}
+	return abs
+}
+
+// relativeDirPrefix returns the `/`-terminated relative prefix from gitTopLevel
+// to projectRoot ("" when both are the same directory).
+func relativeDirPrefix(gitTopLevel, projectRoot string) string {
+	rel, err := filepath.Rel(evalSymlinksFallback(gitTopLevel), evalSymlinksFallback(projectRoot))
+	if err != nil {
+		return ""
+	}
+	rel = filepath.ToSlash(filepath.Clean(rel))
+	if rel == "." || rel == "" || strings.HasPrefix(rel, "../") {
+		return ""
+	}
+	return strings.TrimSuffix(rel, "/") + "/"
+}
+
+// scopedWriteSet expands project-relative Write set entries with projectPrefix
+// when the FlowForge project lives in a subdirectory of a parent Git repo,
+// keeping original patterns too in case a ticket already used repo-root paths.
+func scopedWriteSet(writeSet []string, projectPrefix string) []string {
+	if projectPrefix == "" {
+		return writeSet
+	}
+	scoped := make([]string, 0, len(writeSet)*2)
+	for _, entry := range writeSet {
+		scoped = append(scoped, entry)
+		if !strings.HasPrefix(entry, projectPrefix) {
+			scoped = append(scoped, projectPrefix+entry)
+		}
+	}
+	return scoped
 }
 
 // parsePorcelainZ turns `git status --porcelain -z` output into the list of
@@ -401,14 +489,18 @@ func parsePorcelainZ(raw string) []string {
 	return files
 }
 
-// writeSetExemptions lists the repository-relative paths the Write set check
+// writeSetExemptions lists the Git-root-relative paths the Write set check
 // never reports: the verify engine's own state, the ticket file and the whole
 // proposal directory the ticket belongs to (implementers and reviewers rewrite
-// the journal and sibling ticket records there).
-func writeSetExemptions(projectRoot, ticketPath string) []string {
-	exemptions := []string{workspaceExemptPrefix}
+// the journal and sibling ticket records there). Symlinks are resolved on both
+// endpoints so macOS aliases (`/tmp` vs `/private/tmp`) never drop exemptions.
+func writeSetExemptions(gitTopLevel, projectPrefix, ticketPath string) []string {
+	exemptions := []string{projectPrefix + workspaceExemptPrefix}
+	if projectPrefix != "" {
+		exemptions = append(exemptions, workspaceExemptPrefix)
+	}
 
-	rel, err := filepath.Rel(projectRoot, ticketPath)
+	rel, err := filepath.Rel(evalSymlinksFallback(gitTopLevel), evalSymlinksFallback(ticketPath))
 	if err != nil {
 		return exemptions
 	}
@@ -443,12 +535,13 @@ func isExemptFromWriteSet(file string, exemptions []string) bool {
 }
 
 // matchWriteSetPattern reports whether file is covered by any declared Write set
-// path: an exact path, a directory (`dir/` or `dir`) containing it, or a glob
-// such as `internal/other/*.go`.
+// path: an exact path, a directory (`dir/` or `dir`) containing it, or a Git
+// `/`-separated glob such as `internal/other/*.go`.
 func matchWriteSetPattern(file string, writeSet []string) bool {
 	// file is Git's raw `-z` path: it is already `/` separated and its other
 	// bytes are filename characters, so a raw `\` on Unix must never be
-	// rewritten into a directory separator here.
+	// rewritten into a directory separator here, and `path.Match` enforces `/`
+	// boundaries consistently on both Unix and Windows.
 	file = strings.TrimPrefix(file, "./")
 	for _, pattern := range writeSet {
 		if file == pattern {
@@ -459,7 +552,7 @@ func matchWriteSetPattern(file string, writeSet []string) bool {
 			return true
 		}
 		if strings.ContainsAny(pattern, "*?[") {
-			if matched, err := filepath.Match(pattern, file); err == nil && matched {
+			if matched, err := path.Match(pattern, file); err == nil && matched {
 				return true
 			}
 		}

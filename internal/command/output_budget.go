@@ -2,6 +2,7 @@ package command
 
 import (
 	"fmt"
+	"path/filepath"
 	"sort"
 	"strings"
 
@@ -208,7 +209,7 @@ func filterDiagnosticsByFeature(diagnostics []tracker.Diagnostic, feature string
 	marker := "/" + feature + "/"
 	filtered := make([]tracker.Diagnostic, 0, len(diagnostics))
 	for _, diagnostic := range diagnostics {
-		if strings.Contains("/"+diagnostic.Artifact, marker) {
+		if strings.Contains("/"+filepath.ToSlash(diagnostic.Artifact)+"/", marker) {
 			filtered = append(filtered, diagnostic)
 		}
 	}

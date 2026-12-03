@@ -252,15 +252,36 @@ func runVerify(cmd *cobra.Command, opts verifyRunOptions) error {
 		}); writeErr != nil {
 			return newExitError(exitCodeUsage, "%v", writeErr)
 		}
+		trippedPostRun := 0
 		if run.ExitCode == 0 {
 			breaker.RecordSuccess(key)
 		} else {
 			// The command's own result stays real: only the Write set verdict is
 			// unknowable, not whether the command passed.
+			pending := breaker.PendingCount(key)
+			if pending >= threshold {
+				trippedPostRun = pending
+				if blockedErr := verify.AppendBlockedEvidence(ticketPath, verify.BlockedEvidence{
+					Command:     commandLine,
+					ExitCode:    run.ExitCode,
+					Failures:    pending,
+					MaxFailures: threshold,
+					Summary:     verify.FormatSummary(run.Output, "", verify.MaxSummaryLen),
+					LogPath:     run.LogPath,
+					RecordedAt:  time.Now().UTC().Format(time.RFC3339),
+				}); blockedErr != nil {
+					return newExitError(exitCodeUsage, "%v", blockedErr)
+				}
+			}
 			breaker.RecordFailure(key, verify.TreeFingerprint(projectRoot), run.LogPath, run.ExitCode, threshold)
 		}
 		if saveErr := breaker.Save(); saveErr != nil {
 			return newExitError(exitCodeUsage, "%v", saveErr)
+		}
+		if trippedPostRun > 0 {
+			_, _ = fmt.Fprintf(cmd.ErrOrStderr(),
+				"verify: circuit breaker tripped: `%s` failed %d times in a row; next run is refused until the tree changes or --reset-breaker is passed\n",
+				commandLine, trippedPostRun)
 		}
 		_, _ = fmt.Fprintf(cmd.ErrOrStderr(),
 			"verify: working tree not verifiable after `%s` exited %d: %v\nverify: Change(s) %s stay unchecked; the command log is kept at %s\n",

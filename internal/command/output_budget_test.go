@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"flowforge/internal/tracker"
 )
 
 // budgetFixture builds an S1-shaped notebook (197+ tickets across two
@@ -140,5 +142,21 @@ func TestAgentFacingChannelsWithinBudget(t *testing.T) {
 			t.Fatalf("%s (json=%v) emitted %d bytes > MaxAgentOutputBytes %d: regression in output convergence", channel.kind, channel.jsonMode, got, MaxAgentOutputBytes)
 		}
 		t.Logf("%s json=%v: %d bytes", channel.kind, channel.jsonMode, got)
+	}
+}
+
+func TestFilterDiagnosticsByFeatureKeepsDirectoryLevelDiagnostics(t *testing.T) {
+	diags := []tracker.Diagnostic{
+		{Code: tracker.DiagnosticTicketBatchSprawl, Severity: tracker.SeverityWarning, Artifact: "ff-wiki/proposals/alpha"},
+		{Code: tracker.DiagnosticTicketBatchSprawl, Severity: tracker.SeverityWarning, Artifact: "ff-wiki/proposals/alpha-2"},
+		{Code: tracker.DiagnosticMissingEvidence, Severity: tracker.SeverityWarning, Artifact: "ff-wiki/proposals/alpha/issues/01.md"},
+		{Code: tracker.DiagnosticMissingEvidence, Severity: tracker.SeverityWarning, Artifact: "ff-wiki/proposals/beta/issues/01.md"},
+	}
+	got := filterDiagnosticsByFeature(diags, "alpha")
+	if len(got) != 2 {
+		t.Fatalf("filterDiagnosticsByFeature(alpha) returned %d diagnostics, want 2: %+v", len(got), got)
+	}
+	if got[0].Artifact != "ff-wiki/proposals/alpha" || got[1].Artifact != "ff-wiki/proposals/alpha/issues/01.md" {
+		t.Fatalf("unexpected filtered artifacts: %+v", got)
 	}
 }
