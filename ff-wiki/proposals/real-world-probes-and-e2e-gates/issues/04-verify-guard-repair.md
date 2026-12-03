@@ -13,7 +13,7 @@ flowforge:
 
 **Repair of:** 02
 **Blocked by:** None
-**Status:** open
+**Status:** needs-repair
 **Mode:** lightweight
 
 ## Delivery
@@ -212,3 +212,23 @@ All modifications within write set. No file outside the declared four paths was 
 - must 复用 `internal/verify` 与 `internal/command` 现有接缝（`isGitWorkTree`/`gitOutput`、`ExitError`、`gitInit`、`newVerifyFixture`、`requireGit`），不引入新的顶层子命令 — [standards.md](../../../agents/standards.md)
 - 测试夹具使用 `t.TempDir()`、真实 `git`，commit 一律 `-c commit.gpgsign=false`；`requireGit`（`internal/verify/verify_test.go:837`）与 `gitInit`（`internal/command/verify_test.go:638`）已内置该约定。
 - `git status --porcelain -z -uall` 解析须显式处理 `R`/`C` 双 NUL 路径（`internal/verify/git_guard.go:258 parsePorcelainZ`），避免偏移错位。
+
+## Review rounds
+
+### Round 0
+
+- Gaps: none (missing 0 / partial 0 / contradicts 0 / unrequested 0). Every Change 1–4 matches the fixed diff `186c86a...c306d53` and all five published checks have complete logs.
+- Disposition: none; the expected `git status` exit 128 and `verify` exit 1/4 are observed inside the successful real Git acceptance script, whose top-level exit is 0.
+- Escalated to dual axes: yes.
+
+### Round 1
+
+- Fixed point: `c306d53` (implementation scope `186c86a...c306d53`).
+- Fix verification: none on this ticket while substantive repair 05 proves identity-probe failure closure.
+- Standards: [High] `probeGitWorkTree` returns `(false, nil)` after a failed first probe even if the second `rev-parse --is-inside-work-tree` succeeds inside Git (`internal/verify/git_guard.go:282`), skipping post-run status inspection.
+- Spec: [High] missing `git` executable is treated as confirmed non-Git by `outsideAnyRepository` (`internal/verify/git_guard.go:313`), so a Git workspace can bypass pre/post guard using an absolute CLI binary and command without Git in PATH.
+- Fix changes: none on this ticket — both findings can silently check a Change and cross the fail-closed acceptance boundary.
+- Design returns: none; design rev 3 already requires identity-probe errors to fail closed, the decision and interface remain valid.
+- Repair: ticket [05-git-identity-fail-closed.md](05-git-identity-fail-closed.md) (`05`); ticket 04 remains `needs-repair` until 05 passes independent review.
+- Deferred: none.
+- Counts: 1 dual-axis invocation / 0 Fix batches dispatched / 0 recurrences.
