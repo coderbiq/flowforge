@@ -19,6 +19,7 @@ func TestParseWriteSetVariants(t *testing.T) {
 		{"backtick comma", "- Write set: `internal/tracker/`, `internal/command/verify.go`", []string{"internal/tracker/", "internal/command/verify.go"}},
 		{"Chinese separator and comment", "- Write set: `assets/AGENTS.md`、`internal/command/assets_deploy_test.go`（外加同步目录）", []string{"assets/AGENTS.md", "internal/command/assets_deploy_test.go"}},
 		{"braces and Chinese semicolon", "- Write set: `internal/config/{config.go,config_test.go}`；`internal/verify/`。不新增依赖", []string{"internal/config/config.go", "internal/config/config_test.go", "internal/verify/"}},
+		{"unquoted braces and comma", "- Write set: internal/config/{a.go,b.go}, internal/other.go", []string{"internal/config/a.go", "internal/config/b.go", "internal/other.go"}},
 		{"plain paths", "- Write set: internal/foo/, internal/bar.go; ./internal/baz.go", []string{"internal/foo/", "internal/bar.go", "internal/baz.go"}},
 		{"English comment and case", "- write set: `internal/foo/` (extra synchronized directory)", []string{"internal/foo/"}},
 		{"multiline Constraints", "- must retain this contract\n- Write set: `internal/foo/`\n- must keep this behavior\n- Write set: `internal/bar.go`", []string{"internal/foo/", "internal/bar.go"}},

@@ -90,13 +90,7 @@ func parseWriteSetValue(raw string) []string {
 
 	entries := quotedWriteSetPaths(raw)
 	if len(entries) == 0 {
-		entries = strings.FieldsFunc(raw, func(r rune) bool {
-			switch r {
-			case ',', '、', ';', '；':
-				return true
-			}
-			return false
-		})
+		entries = splitWriteSetList(raw)
 	}
 
 	var paths []string
@@ -108,6 +102,35 @@ func parseWriteSetValue(raw string) []string {
 		}
 	}
 	return paths
+}
+
+// splitWriteSetList splits a bare (unquoted) list on `,`/`、`/`;`/`；` while
+// keeping separators inside a brace expression, so `dir/{a.go,b.go}, b.go`
+// reaches `expandBraces` whole and unfolds there.
+func splitWriteSetList(value string) []string {
+	var (
+		entries []string
+		current strings.Builder
+		depth   int
+	)
+	for _, r := range value {
+		switch r {
+		case '{':
+			depth++
+		case '}':
+			if depth > 0 {
+				depth--
+			}
+		case ',', '、', ';', '；':
+			if depth == 0 {
+				entries = append(entries, current.String())
+				current.Reset()
+				continue
+			}
+		}
+		current.WriteRune(r)
+	}
+	return append(entries, current.String())
 }
 
 // truncateWriteSetAnnotations drops a trailing human comment, but only when the

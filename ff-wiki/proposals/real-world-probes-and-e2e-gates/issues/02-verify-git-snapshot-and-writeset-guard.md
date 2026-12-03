@@ -57,6 +57,11 @@ flowforge:
   - exit: 0
   - output: (no output) [head=70c75e7] (log: .flowforge/verify-logs/real-world-probes-and-e2e-gates/02-verify-git-snapshot-and-writeset-guard-20261203-161136.log)
   - artifact: internal/verify/git_guard.go
+- [x] 5. Fix: 在 `internal/verify/git_guard.go:parseWriteSetValue` 分隔无反引号的 `Write set:` 列表时保留花括号内的逗号，待 `expandBraces` 展开后再规范化；由独立 Plan 测试作者在已列写集 `internal/verify/verify_test.go:TestParseWriteSetVariants` 增加无反引号 `internal/config/{a.go,b.go}` 的两条展开断言（同时确保普通路径之间的逗号仍是分隔符），不改其它解析规则或 CLI 接口。
+  - cmd: go vet ./cmd/... ./internal/...
+  - exit: 0
+  - output: (no output) [head=e0f045a] (log: .flowforge/verify-logs/real-world-probes-and-e2e-gates/02-verify-git-snapshot-and-writeset-guard-20261203-161902.log)
+  - artifact: internal/verify/git_guard.go
 
 ## Constraints
 
@@ -156,3 +161,46 @@ The evidence quadruple under Changes 1–4 is the one Run B wrote, because the t
 ### Write-set compliance
 
 All modifications within write set. No production file outside the six declared paths was touched, and the two preset `*_test.go` files were carried into the commit without any edit by this round.
+
+### Round 0 Fix — Change 5 (execution confirmation, lightweight)
+
+- **Group executed this round:** the `### Round 0` Fix verification — the ticket's own two acceptance commands, each run once: `go test -count=1 ./internal/verify ./internal/command` (expected: all packages `ok`, 0 failures) and `go vet ./cmd/... ./internal/...` (expected: exit 0), both recorded against Change 5 through the real `flowforge verify` CLI at fixed point `e0f045a`.
+- **Failure conditions that send the work back:** the red counterexample in `TestParseWriteSetVariants` still failing after the fix; any ordinary comma/`、`/`;`/`；` separator, backtick extraction, or trailing-annotation truncation behaviour changed; a named command that does not exist; a schedule/Fix verification that does not match this fixed point. Any of those stops the round with the scene preserved.
+- **Write set (only files this round may modify):** the ticket's original six paths — this round touches only `internal/verify/git_guard.go` plus this ticket file; the other four paths are unchanged.
+- **Preset tests this round may not modify:** `internal/verify/verify_test.go:TestParseWriteSetVariants` (the Plan author's unquoted `internal/config/{a.go,b.go}, internal/other.go` counterexample) and `internal/command/verify_test.go`. No `*_test.go` was edited by this round; `verify_test.go` is carried into the commit exactly as the Plan author left it.
+
+### Change 5 completed
+
+- Implemented only `internal/verify/git_guard.go`: `parseWriteSetValue` no longer splits a bare list with `strings.FieldsFunc`; it calls the new `splitWriteSetList`, which defers `,`/`、`/`;`/`；` while the rune scanner sits inside an unmatched `{` and only cuts at depth 0, so `internal/config/{a.go,b.go}` reaches `expandBraces` whole and unfolds to `internal/config/a.go` + `internal/config/b.go` while the following `internal/other.go` stays a separate entry. Quoted-path extraction (`quotedWriteSetPaths`), trailing-comment truncation (`truncateWriteSetAnnotations`), `expandBraces`, and `normalizeWriteSetPath` are untouched, so backticked lists, ordinary comma/`、`/`；` separators, brace expressions and `（…）`/`(…)`/`。` annotations behave exactly as before. No CLI, config, or interface change.
+- Red evidence before the fix (focused run, not a published check): `go test -count=1 -run TestParseWriteSetVariants ./internal/verify` → `ParseWriteSet() = []string{"internal/config/{a.go", "b.go}", "internal/other.go"}, want []string{"internal/config/a.go", "internal/config/b.go", "internal/other.go"}` — the inner comma split the entry into the three wrong fragments the Review reported.
+
+### Verification runs (one execution per command of the Fix verification, via the real CLI)
+
+Both commands were executed once each, in the stated order, at `e0f045a` with the amended test and the fix present:
+
+`go run ./cmd/flowforge verify <this ticket> --changes 5 --artifact internal/verify/git_guard.go --check -- <cmd>`
+
+- **Run A — `go test -count=1 ./internal/verify ./internal/command`** → exit 0, `checked: 5`, `head: e0f045a`, `dirty: true`, no `outside:` line, no stderr.
+  - output: `ok flowforge/internal/verify 0.097s` / `ok flowforge/internal/command 3.233s`
+  - log header carries `cmd: go test -count=1 ./internal/verify ./internal/command` and `git_head: e0f045a`; log: `.flowforge/verify-logs/real-world-probes-and-e2e-gates/02-verify-git-snapshot-and-writeset-guard-20261203-161854.log`
+- **Run B — `go vet ./cmd/... ./internal/...`** → exit 0, `checked: 5`, `head: e0f045a`, `dirty: true`, no `outside:` line, no stderr; output `(no output)`
+  - log header carries `git_head: e0f045a`; log: `.flowforge/verify-logs/real-world-probes-and-e2e-gates/02-verify-git-snapshot-and-writeset-guard-20261203-161902.log`
+
+The quadruple under Change 5 is Run B's write (the two runs share the Change and each restates it from its own result); Run A's result is preserved verbatim above and in its log. Changes 1–4 keep their original `70c75e7` quadruples unchanged — they were not rewritten by these runs.
+
+### Files modified (this Fix round)
+
+`internal/verify/git_guard.go` (fix only), this ticket file (Change 5 quadruple by the CLI, this note). Carried without edit into the commit: `internal/verify/verify_test.go` (Plan author's red counterexample) and `ff-wiki/proposals/real-world-probes-and-e2e-gates/journal.md` (Review journal entries).
+
+### Write-set compliance (this Fix round)
+
+All modifications within write set. Only `internal/verify/git_guard.go` and this ticket were changed by the implementer; no `*_test.go`, no other production file, and no file outside the ticket's six declared paths and its journal was written.
+
+## Review rounds
+
+### Round 0
+
+- Gaps: 1 partial (Changes 1/4: unquoted brace expression `internal/config/{a.go,b.go}` is split at the inner comma before `expandBraces`; verified against `git_guard.go:93` and `design.md:78`); missing 0, contradicts 0, unrequested 0.
+- Disposition: Fix Change 5, same approved parser seam and write set; no design return.
+- Escalated to dual axes: no — returned to implementer.
+- Fix verification (Change 5 at `e0f045ae352b83a972039aeb18ef7ee94a2ca3be`): Plan authors the red `TestParseWriteSetVariants` unquoted `dir/{a.go,b.go}` counterexample in `internal/verify/verify_test.go`, preserving ordinary comma-separated bare paths. Implementer changes only `internal/verify/git_guard.go` and records the amended test, then executes the original ticket's `go test -count=1 ./internal/verify ./internal/command` (all green) and `go vet ./cmd/... ./internal/...` (exit 0) once each through `flowforge verify` against Change 5, retaining original Changes 1–4 quadruples under their prior fixed point. The previously run tests/vet from `e0f045a` are retained as historical proof but cannot substitute for these runs because parsing and assertions changed. Write set remains the ticket's original six paths; if CLI interfaces, observation method, config, or other files change, return to Review for a new verification entry rather than infer reuse.
