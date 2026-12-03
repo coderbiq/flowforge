@@ -10,7 +10,7 @@ flowforge:
 # 01: `pending-verify` 合法中间态与渐进切票预算告警
 
 **Blocked by:** None
-**Status:** open
+**Status:** closed
 **Mode:** lightweight
 
 ## Delivery
@@ -286,4 +286,29 @@ Scenarios 2 and 4 are covered only by the unit tests that Change 5 could not wri
 - Design returns: none.
 - Repair: none.
 - Deferred: none（[Low] 重复代码不改变验收条件，若 Round 2 零阻塞缺陷则记录带原因的延后项）。
-- Counts: 1 dual-axis invocation / 1 Fix batch dispatched（待执行）/ 0 recurrences.
+- Counts: 1 dual-axis invocation / 1 Fix batch dispatched / 0 recurrences.
+
+### Round 0 (recheck at `4655832`)
+
+- Gaps: none (missing 0 / partial 0 / contradicts 0 / unrequested 0). The prior Change 5 CLI gap was closed at `e773dca`; Change 7's budget regression, real CLI logs and current full-check logs were independently verified.
+- Disposition: none; earlier Changes keep their original proof, while affected `frontier` behavior was re-verified at `4655832`.
+- Escalated to dual axes: yes.
+
+### Round 2
+
+- Fixed point: `46558328d79ee8c286eb851383062158451ecdd0`.
+- Fix verification: none, no further Fix this round; Change 7's published checks and real CLI observations passed.
+- Standards: none; the Round 1 [Medium] 16KB overrun is corrected (100 long-title tickets: default preview 1583 bytes, first 6 with 94 more; `--full` shows 100).
+- Spec: none; default preview and `--full` meet the pending verification display contract, and structured/quiet/PI workflow paths are unchanged.
+- Fix changes: none.
+- Design returns: none.
+- Repair: none.
+- Deferred: [Low] `proposalDir` and `featureForPath` duplicate directory lifting in two existing helpers (`internal/tracker/catalog_convergence.go:211`, `internal/tracker/catalog.go:433`); no acceptance or hard standard is affected, and Round 2 does not open another Fix batch for this maintenance-only observation.
+- Counts: 2 dual-axis invocations / 1 Fix batch dispatched / 0 recurrences.
+
+## Completion evidence
+
+- Delivered at `46558328d79ee8c286eb851383062158451ecdd0` (initial implementation `8e8aab1`, CLI evidence fix `e773dca`): `pending-verify` is a visible non-executable/non-terminal state that blocks dependent tickets and proposal archive; `plan.max_active_tickets` defaults to 6 with `ticket-batch-sprawl` for active proposals; default pending verification text preview is bounded with full listing via `--full`.
+- Actual checks at this fixed point: `go test -count=1 ./internal/config ./internal/tracker ./internal/command` exit 0 (log `01-pending-verify-and-batch-sprawl-20261203-154952.log`), `go vet ./cmd/... ./internal/...` exit 0 (log `01-pending-verify-and-batch-sprawl-20261203-154947.log`), `go run ./cmd/flowforge check --dir ff-wiki/proposals --full` exit 0 with zero `ticket-batch-sprawl` false positives (log `01-pending-verify-and-batch-sprawl-20261203-154949.log`); logs under `.flowforge/verify-logs/real-world-probes-and-e2e-gates/`.
+- Real binary at this fixed point: `go build -trimpath -o /tmp/flowforge-ticket01-e2e/flowforge ./cmd/flowforge` exit 0, `frontier --json` shows pending 01 and blocked dependent 02, `status` reports `Pending Verify: 1`, `proposal close alpha` correctly refuses with child exit 1, 100-ticket default text preview is 1583 bytes with 94-ticket remainder and `--full` lists all 100. Exact commands, output and log pointers appear in the Implementation note for Fix 7.
+- Independent Review: Round 0 recheck zero gaps; Standards Round 2 zero blocking findings (one [Medium] fixed from Round 1, one [Low] deferred as above); Spec Round 1 and Round 2 zero findings. No design deviations or unowned acceptance gaps.
