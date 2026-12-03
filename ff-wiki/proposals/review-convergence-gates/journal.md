@@ -42,3 +42,19 @@ flowforge:
 - **只读审查员无 shell**：`flowforge-investigator` / `flowforge-reviewer*` 在本环境只有 read/grep/find/ls，无法跑 `git diff`；Write set 合规、lint 增量等需 shell 的核验项由主会话亲自收口。
 - **`flowforge init` 会改写根 `AGENTS.md` 受管区块**：用本分支新构建的二进制（`go build -o bin/flowforge`）执行 `flowforge init` 以重新部署 skills 时，它把本提案 `assets/AGENTS.md` 新增的 `## Human-facing communication` 同步进了**仓库根** `AGENTS.md` 的 `FLOWFORGE:START/END` 区块（+10 行），触碰交接约束 (1)。已 `git checkout -- AGENTS.md` 立即回退，未进入任何 commit。教训：在本分支上不要用新二进制跑 `init`；部署版 `.agents/skills/` 与全局 CLI（基线版）内嵌的 assets 均为旧文案，审查/执行请以 `assets/` 源文件为准。根 `AGENTS.md` 的受管区块更新应随发版由 MacBook 侧 `flowforge init` 完成。
 - **部署版 skill 滞后于 `assets/`**：`.agents/skills/` 来自 CLI 二进制的 `//go:embed`，全局 v5.15.1-8 内嵌旧 assets（`Deferred` 0 处），本分支 `5ba8f45` 构建版才有新文案（3 处）。这是预期的发版前状态，不是缺陷。
+
+## 2026-12-03 — 票 02 收口（closed @ cea55f7）与终闸门
+
+- 提交链（票 02）：`5ba8f45`（Changes 1–4）→ `0dbcedf`（Round 0/1 + Fix Change 6）→ `2d08655`（Fix 6）→ `cea55f7`（Round 2 + Completion evidence + closed + journal）。
+- 审查：Round 0 零 gap；Round 1 双轴——Standards 0 硬违规 / 6 Low，Spec 0 Critical-High-Medium / 1 Low；两轴在 `flowforge-review/SKILL.md:201` 四去向枚举是否漏 Deferred 上分歧，主会话裁决采纳 Standards 轴（Deferred 是 review-owned 非 authority-owned）并保留两方读法。Fix Change 6：§7 补第五去向、reviewer `[Low]` 要求改为 file:line、AGENTS 计数、契约测试从词级升到子句级（counterexample 由 implementer 与主会话各自独立复现 FAIL）。Round 2 复审零阻塞；Standards ⑥ 残余（三向 gloss 只统一了 1/3，其余两文件不在 Fix Write set）按本提案 Round 2+ 规则记入 Deferred——**这是本提案规则第二次用于自身**（票 01 一次、票 02 一次），两次均在 1 轮修复后收敛、零 Round 3。
+- 终闸门（HEAD `cea55f7`，全部通过）：`make sync-assets` exit 0；`diff -rq assets internal/command/assets` exit 0；`GOPROXY=https://goproxy.cn,direct go test -count=1 ./internal/...` 6 包 ok / 0 FAIL；`go vet ./cmd/... ./internal/...` exit 0；`golangci-lint run ./cmd/... ./internal/...` 干净缓存 46/46 与基线 `362596d` 在 file+rule+message 级完全一致（唯一行级差异 `config.go:207→220`、`225→238` 为插入 13 行导致的下移；`closed/` 下历史 `*.throwaway.go` 零触碰）；`flowforge check --dir ff-wiki/proposals/review-convergence-gates --strict --full` exit 0，依赖图健康。
+- 门禁自检：两张票关闭后对 `review-round-cap` / `fix-change-sprawl` / `verification-artifact-bloat` 全部静默；`frontier` 报 "All tasks resolved/closed"。
+- 分支总提交：`362596d` 基线之上 9 个 commit，全部已 push 到 `origin/feat/review-convergence-gates`。
+
+## 需要 MacBook 人工 / GUI 验收或发版决策的项
+
+1. **根 `AGENTS.md` 受管区块更新**（发版动作）：本提案在 `assets/AGENTS.md` 新增了 `## Human-facing communication`，根 `AGENTS.md` 的 `FLOWFORGE:START/END` 区块需在 MacBook 侧用**发版后的** CLI 执行 `flowforge init` 同步；NUC 分支上严禁手动改根 `AGENTS.md`（见上文 init 改写事件）。
+2. **桌面 GUI 验收**：本提案不涉及 `ui/card-viewer` 等桌面渲染，无 GUI 验收项；若发版流程要求 GUI 回归，请在 MacBook 侧按常规执行。
+3. **发版决策**：`feat/review-convergence-gates` 已就绪等待 MacBook 独立验收与合并/发版；建议合并后 `flowforge agents deploy` 使 `.agents/skills/` 等部署产物换用新文案（当前全局 v5.15.1-8 内嵌旧 assets）。
+4. **设计 owner 可选跟进（Deferred，非阻塞）**：(a) `catalog_convergence.go:33-39` 注释把 `convergenceArea` 描述为"票所消费的 design area anchor"，实际是全局常量、对所有提案生效——功能正确，仅注释可读性；(b) `--dir <feature>` 显式调用时提案根级文件不进 `verification-artifact-bloat` 扫描（design §1.2 以 proposals 根为前提）；(c) 三处 `[Low]` 释义措辞未统一（`flowforge-review/SKILL.md:113`、`flowforge-reviewer-lite.md`）。
+5. **跨提案提示**：`.flowforge/config.yaml` 新增可选 `review.max_rounds` / `review.max_fix_changes` / `review.max_artifact_bytes`（默认 2 / 5 / 262144）；未配置仓库行为与文档一致。
