@@ -59,7 +59,11 @@ See the design authority at [cli-convergence-gates](../design.md#cli-convergence
   - exit: 0
   - output: ? flowforge/internal/version [no test files] (log: .flowforge/verify-logs/review-convergence-gates/01-cli-convergence-and-bloat-gates-20261203-111358.log)
   - artifact: internal/tracker/catalog.go
-- [ ] 5. Fix: in `internal/command/catalog_discovery_test.go` `TestCatalogDiscoveryReviewThresholdsFromConfig`, extend the fixture so the `review.max_fix_changes` path is actually asserted: give the ticket at least 6 `Fix:` Changes, keep the first half proving `fix-change-sprawl` is absent under `max_fix_changes: 8`, and add the inverse (same fixture, default/unset `max_fix_changes`) asserting `fix-change-sprawl` is present — covering requirements scenario 5's third threshold end to end. In `internal/tracker/catalog_convergence.go` `discoverProposalBloatDiagnostics`, replace the hand-built `Diagnostic{...}` literal with the existing package helper `warning(DiagnosticVerificationArtifactBloat, path, message)` from `catalog.go` (Standards ①, same-shape reuse; the two Area-carrying convergence diagnostics stay as they are).
+- [x] 5. Fix: in `internal/command/catalog_discovery_test.go` `TestCatalogDiscoveryReviewThresholdsFromConfig`, extend the fixture so the `review.max_fix_changes` path is actually asserted: give the ticket at least 6 `Fix:` Changes, keep the first half proving `fix-change-sprawl` is absent under `max_fix_changes: 8`, and add the inverse (same fixture, default/unset `max_fix_changes`) asserting `fix-change-sprawl` is present — covering requirements scenario 5's third threshold end to end. In `internal/tracker/catalog_convergence.go` `discoverProposalBloatDiagnostics`, replace the hand-built `Diagnostic{...}` literal with the existing package helper `warning(DiagnosticVerificationArtifactBloat, path, message)` from `catalog.go` (Standards ①, same-shape reuse; the two Area-carrying convergence diagnostics stay as they are).
+  - cmd: env GOPROXY=https://goproxy.cn,direct go test -count=1 ./internal/command -run TestCatalogDiscovery
+  - exit: 0
+  - output: ok flowforge/internal/command 0.005s (log: .flowforge/verify-logs/review-convergence-gates/01-cli-convergence-and-bloat-gates-20261203-113731.log)
+  - artifact: internal/command/catalog_discovery_test.go
 
 ## Constraints
 
@@ -127,6 +131,26 @@ All modifications within write set. No file outside it was touched: `assets/`, t
 
 Not done by design: no `flowforge-review` invocation, no `## Completion evidence`, no `**Status:**` change, no commit.
 
+### Fix round 1 (Change 5)
+
+- **Round confirmation** — effective verification entry for this round is `### Round 1` → `Fix verification` (the Changes 1–4 schedule is already closed and does not govern here). Published commands: `go test -count=1 ./internal/command -run "TestCatalogDiscovery|TestConvergence"` and `go test -count=1 ./internal/tracker -run "TestConvergence"`; the `command` package has no `TestConvergence*` function, so the narrower `-run TestCatalogDiscovery` argv recorded under Change 5 has identical coverage. Failure conditions that would have sent the work back: the configured `max_fix_changes: 8` side still reporting `fix-change-sprawl` at six `Fix:` Changes, any new lint diagnostic on `catalog_convergence.go`, or a fixture change that needed `discoverProposalCatalog` itself. Write set this round: `internal/command/catalog_discovery_test.go`, `internal/tracker/catalog_convergence.go` only, and no preset test other than that one fixture may be edited.
+- **What changed**
+  - `internal/command/catalog_discovery_test.go` `TestCatalogDiscoveryReviewThresholdsFromConfig`: the fixture's `## Changes` now carries six `Fix:` items (`- [ ] 2.` … `- [ ] 7.`, all unchecked so the same fixture's round-cap behaviour is unchanged) — six is over the default budget of five and under the configured eight. Both assertion loops now cover three codes: the shipped defaults (`version: 5.0.0`) must report `review-round-cap`, `fix-change-sprawl` and `verification-artifact-bloat`; the configured thresholds (`max_rounds: 3`, `max_fix_changes: 8`, `max_artifact_bytes: 524288`) must silence all three. No other test in the file was edited.
+  - `internal/tracker/catalog_convergence.go` `discoverProposalBloatDiagnostics`: the hand-built `Diagnostic{...}` literal is replaced by `warning(DiagnosticVerificationArtifactBloat, path, fmt.Sprintf(...))` (`catalog.go:439`), which produces the same fields (`warning` sets no `Area`, matching the previous literal). The two `Area: convergenceArea` diagnostics are untouched.
+- **Commands run (this round)**
+
+| # | Command | exit | Result | Log |
+|---|---|---|---|---|
+| 1 | `flowforge verify … --changes 5 --artifact internal/command/catalog_discovery_test.go --check -- env GOPROXY=https://goproxy.cn,direct go test -count=1 ./internal/command -run TestCatalogDiscovery` | 0 | `ok flowforge/internal/command 0.005s`; `checked: 5`, quadruple written inline under Change 5 | `.flowforge/verify-logs/review-convergence-gates/01-cli-convergence-and-bloat-gates-20261203-113731.log` |
+| 2 | `env GOPROXY=https://goproxy.cn,direct go test -count=1 ./internal/tracker -run TestConvergence` | 0 | `ok flowforge/internal/tracker 0.009s` — helper reuse leaves the convergence suite green | not persisted (plain run, no Change to attach) |
+| 3 | `go vet ./internal/tracker ./internal/command` | 0 | silent | — |
+| 4 | `golangci-lint run ./internal/tracker ./internal/command` | 1 | 27 findings, all pre-existing in untouched files (`internal/command/config.go` 6, `assets_deploy.go` 5, `modelset.go` 4, …); **0** in `catalog_convergence.go` or `catalog_discovery_test.go` | `/tmp/lint-fix5.txt` |
+| 5 | `gofmt -l internal/command/catalog_discovery_test.go internal/tracker/catalog_convergence.go` | 0 | no output (both files formatted) | — |
+
+- **Counterexample status**: not observed. With `max_fix_changes: 8` and six `Fix:` Changes the configured side asserts the code is absent and run 1 is green; the default side proves the same fixture does report `fix-change-sprawl`, so the fixture is discriminating rather than inert. The `warning()` reuse introduced no compile, vet or lint diagnostic, and `discoverProposalCatalog` was not touched.
+- **Reuse (not re-run)**: Done item 4's real-repo `check --full` and full `go test ./internal/...` from the group table above, per the Round 1 `Fix verification` reuse proposal — Change 5 touches one test fixture and one in-package helper call, so no shared interface, configuration or tool trust changed.
+- **Write-set compliance**: All modifications within the Change 5 write set (`internal/command/catalog_discovery_test.go`, `internal/tracker/catalog_convergence.go`) plus this ticket's own Change 5 checkbox/quadruple and this note. No other file touched; no commit, no `flowforge-review`, no `## Completion evidence`, no `**Status:**` change. The test-file write ran under the session grant for instance `d9746359-ca84-413e-a9c3-094b8fab9362` (`grant.status: valid`, `paths: ["internal/command/catalog_discovery_test.go"]`); the earlier `## Blocked evidence` section is left verbatim for the main session to annotate as resolved.
+
 ## Review rounds
 
 ### Round 0
@@ -186,3 +210,42 @@ Not applicable — 本票不修改 `assets/`，不触发 `internal/command/asset
 
 - must 主输出写往 `cmd.OutOrStdout()` / `stdout`，告警与错误写往 `cmd.ErrOrStderr()` / `stderr` — [root.go](../../../../internal/command/root.go)
 - 所有测试使用 `t.TempDir()` 与 `withWorkingDir` 隔离，不修改仓库内历史提案。
+
+## Blocked evidence
+
+> **Resolved (main session, Round 1):** this was a dispatch-handshake timing defect, not a code or contract blocker. The test-author grant must be keyed to the child session's `instanceId`, which is rolled by `session_start` and therefore cannot exist before the child starts; the first dispatch promised a grant that could not yet have been written. Resolution: the implementer was revived in place, reported its live receipt (`instanceId d9746359-ca84-413e-a9c3-094b8fab9362`), the main session issued `.flowforge/test-author-grants/01a239f7-b8d6-7744-86da-04437dae9a1f.json` limited to `internal/command/catalog_discovery_test.go`, and Change 5 then executed normally (see `### Fix round 1 (Change 5)`). The grant was revoked after the run. Kept verbatim below as the audit trail.
+
+- Round: 1 — Fix batch 1 (Change 5, lightweight mode)
+- Stage: preflight — `test-author` authority check, before Phase 0 execution confirmation and before any repository file was read for modification. No code file, no test file, and no ticket checkbox was touched; `git status --short` stayed empty.
+- Failure: the session's test-author grant does not exist, so the write to `internal/command/catalog_discovery_test.go` required by Change 5 is not authorized. The dispatch prompt states the guard was issued at `.flowforge/test-author-grants/<sessionId>.json`; that directory was created but contains no record.
+
+Verbatim `flowforge_test_authority` output (read-only, queried twice ~5s apart, identical both times):
+
+```json
+{
+  "sessionId": "01a239f7-b8d6-7744-86da-04437dae9a1f",
+  "instanceId": "98cf26db-58fb-41fe-8ede-501b00780761",
+  "projectRoot": "/home/biqiang/orca/workspaces/flowforge/review-convergence-gates",
+  "grantPath": "/home/biqiang/orca/workspaces/flowforge/review-convergence-gates/.flowforge/test-author-grants/01a239f7-b8d6-7744-86da-04437dae9a1f.json",
+  "eligible": true,
+  "grant": {
+    "status": "missing",
+    "role": "",
+    "paths": [],
+    "expiresAt": "",
+    "reason": "no grant record for this session"
+  }
+}
+```
+
+Commands tried (both read-only):
+
+| command | exit | observed |
+| --- | --- | --- |
+| `flowforge_test_authority` (tool) | n/a | `grant.status = "missing"`, `reason: no grant record for this session` |
+| `ls -la .flowforge/test-author-grants/` | 0 | directory exists (`Dec 3 11:16`), total 8, only `.` and `..` — no `*.json` record |
+| `find .flowforge -maxdepth 2 -type f` | 0 | `config.yaml`, `agent-model-state.json`, `model-set.active`, `verify-state.json` — no grant file |
+
+Not attempted (deliberately): no `go test`, no `flowforge verify`, no `go vet`, no edit of either write-set file, and no manual creation of the grant record — fabricating the authorization (including any bash/heredoc write of the grant file or of the test file) is out of bounds for this role.
+
+Next hypothesis: the main session must publish the grant record at `.flowforge/test-author-grants/01a239f7-b8d6-7744-86da-04437dae9a1f.json` with `paths` limited to `internal/command/catalog_discovery_test.go` (a session/instance-id mismatch, or a grant written for a different session id, would produce exactly this `missing` receipt — the `sessionId` above is the value the check reads). Once `flowforge_test_authority` reports `grant.status == "valid"` for that path, Change 5 can be executed as written: the test-fixture extension plus the `warning(DiagnosticVerificationArtifactBloat, path, ...)` helper reuse in `discoverProposalBloatDiagnostics`, verified by `flowforge verify ... --changes 5 --check -- env GOPROXY=https://goproxy.cn,direct go test -count=1 ./internal/command -run TestCatalogDiscovery`.

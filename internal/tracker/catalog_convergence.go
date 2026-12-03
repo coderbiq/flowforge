@@ -141,14 +141,9 @@ func discoverProposalBloatDiagnostics(root string, opts Options) []Diagnostic {
 			return nil
 		}
 		if info.Size() > maxArtifactBytes {
-			diagnostics = append(diagnostics, Diagnostic{
-				Code:     DiagnosticVerificationArtifactBloat,
-				Severity: SeverityWarning,
-				Artifact: path,
-				Message: fmt.Sprintf("Proposal artifact is %d bytes (budget %d); keep the proposal tree light and let `flowforge verify` store raw output under .flowforge/verify-logs/",
-					info.Size(), maxArtifactBytes),
-				Source: SourceLocation{Path: path},
-			})
+			diagnostics = append(diagnostics, warning(DiagnosticVerificationArtifactBloat, path,
+				fmt.Sprintf("Proposal artifact is %d bytes (budget %d); keep the proposal tree light and let `flowforge verify` store raw output under .flowforge/verify-logs/",
+					info.Size(), maxArtifactBytes)))
 		}
 		return nil
 	})
