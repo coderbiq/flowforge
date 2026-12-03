@@ -790,13 +790,24 @@ func markdownHasAnchor(body, wanted string) bool {
 // `[Low]` convergence rules, the anti-verification-bloat red line, and the
 // two-layer human-facing communication rule shipped in assets/.
 func TestConvergenceAndPlainCommsContracts(t *testing.T) {
-	readAsset := func(t *testing.T, rel string) string {
-		t.Helper()
-		data, err := os.ReadFile(filepath.Join("..", "..", "assets", filepath.FromSlash(rel)))
-		if err != nil {
-			t.Fatalf("read assets/%s: %v", rel, err)
+	// The Review Skill is asserted at clause level, not word level: each entry
+	// below is a distinctive phrase from one independent rule, so deleting the
+	// Round 1 rule, the Round 2+ rule, the round cap, or the per-entry reason
+	// requirement on its own fails this test.
+	reviewSkill := readSkillBody(t, filepath.Join("flowforge-review", "SKILL.md"))
+	for _, tc := range []struct {
+		phrase string
+		clause string
+	}{
+		{"**Round 1**", "the Round 1 rule (blocking findings take the Fix path; a pure `[Low]` remainder is recorded as deferred)"},
+		{"**Round 2 and later**", "the Round 2+ rule (a new non-blocking `[Low]` never opens a Fix batch or a further round)"},
+		{"**Round cap**", "the two-round convergence cap wired to the CLI `review-round-cap` gap"},
+		{"one-line reason", "the per-entry reason every deferred `[Low]` must carry"},
+		{"- Deferred:", "the Review rounds template's `Deferred` field"},
+	} {
+		if !strings.Contains(reviewSkill, tc.phrase) {
+			t.Errorf("assets/skills/flowforge-review/SKILL.md missing distinctive phrase %q — it carries %s", tc.phrase, tc.clause)
 		}
-		return string(data)
 	}
 
 	for _, tc := range []struct {
@@ -804,7 +815,7 @@ func TestConvergenceAndPlainCommsContracts(t *testing.T) {
 		clauses []string
 	}{
 		{"skills/flowforge-review/SKILL.md", []string{
-			"Deferred:", "review-round-cap", "Round 2", "needs-repair", "verification-artifact-bloat",
+			"Deferred:", "review-round-cap", "needs-repair", "verification-artifact-bloat",
 		}},
 		{"skills/_shared/ARTIFACT-CONTRACT.md", []string{
 			"Deferred:", "review-round-cap", "fix-change-sprawl", "verification-artifact-bloat",
@@ -824,7 +835,7 @@ func TestConvergenceAndPlainCommsContracts(t *testing.T) {
 		}},
 	} {
 		t.Run(tc.path, func(t *testing.T) {
-			body := readAsset(t, tc.path)
+			body := readFileString(t, filepath.Join("..", "..", "assets", filepath.FromSlash(tc.path)))
 			for _, needle := range tc.clauses {
 				if !strings.Contains(body, needle) {
 					t.Errorf("assets/%s missing convergence/plain-comms clause %q", tc.path, needle)

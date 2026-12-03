@@ -198,7 +198,7 @@ Report the outcome to the user in plain business language: what visibly changed,
 
 Return the review outcome: if fix Changes were created, return the change numbers and a one-line summary so the user can dispatch the lightweight implementer. If a repair ticket was created, return the repair ticket path, the original's new `needs-repair` status, and the downstream rewiring summary. If the ticket was closed, return the evidence location, implementation reference, review dispositions, and the new frontier.
 
-Review must not write code, merge the two axes, or silently waive a finding. Every finding either becomes a fix Change, a design return, a repair ticket, or an authority-owned disposition recorded in the Review rounds section.
+Review must not write code, merge the two axes, or silently waive a finding. Every finding either becomes a fix Change, a design return, a repair ticket, or an authority-owned disposition recorded in the Review rounds section, or a review-recorded `- Deferred:` entry for a non-blocking `[Low]` with its one-line reason.
 
 ### 8. Record the journal event
 

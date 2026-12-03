@@ -58,7 +58,11 @@ See the design authority at [review-rules-and-plain-comms](../design.md#review-r
   - exit: 0
   - output: ? flowforge/internal/version [no test files] (log: .flowforge/verify-logs/review-convergence-gates/02-convergence-rules-and-plain-comms-assets-20261203-114819.log)
   - artifact: internal/command/assets_deploy_test.go
-- [ ] 6. Fix: (a) `assets/skills/flowforge-review/SKILL.md` §7 Return, the closing enumeration "Every finding either becomes a fix Change, a design return, a repair ticket, or an authority-owned disposition recorded in the Review rounds section" must admit the Deferred route as a fifth, review-owned disposition — append "or a review-recorded `- Deferred:` entry for a non-blocking `[Low]`" so §6 and §7 no longer disagree. (b) `assets/subagents/flowforge-reviewer.md` `## Severity labels`: the final sentence "A `[Low]` claim MUST name the concrete non-blocking behaviour it affects" is unsatisfiable for the style/naming/comment class the same paragraph allows — replace with "A `[Low]` claim MUST name the concrete file and line it concerns" and align the `[Low]` gloss with `flowforge-review/SKILL.md` §5 ("minor robustness: style, naming, comment, small smell"); `flowforge-reviewer-lite.md` keeps the same gloss. (c) `assets/AGENTS.md` `## Human-facing communication`: "Two language layers, one rule each" miscounts the three bullets that follow — change to "Two language layers, three rules". (d) `internal/command/assets_deploy_test.go` `TestConvergenceAndPlainCommsContracts`: strengthen the `flowforge-review/SKILL.md` assertions from word-level to clause-level so that deleting any one of the Round 1 rule, the Round 2+ rule, or the per-entry-reason requirement fails the test — assert on distinctive phrases from each of `**Round 1**`, `**Round 2 and later**`, `**Round cap**`, `one-line reason`, and `- Deferred:` in the template; reuse the existing package helpers (`readSkillBody` / `readFileString`) instead of the local `readAsset` closure where the path allows. Then `make sync-assets`.
+- [x] 6. Fix: (a) `assets/skills/flowforge-review/SKILL.md` §7 Return, the closing enumeration "Every finding either becomes a fix Change, a design return, a repair ticket, or an authority-owned disposition recorded in the Review rounds section" must admit the Deferred route as a fifth, review-owned disposition — append "or a review-recorded `- Deferred:` entry for a non-blocking `[Low]`" so §6 and §7 no longer disagree. (b) `assets/subagents/flowforge-reviewer.md` `## Severity labels`: the final sentence "A `[Low]` claim MUST name the concrete non-blocking behaviour it affects" is unsatisfiable for the style/naming/comment class the same paragraph allows — replace with "A `[Low]` claim MUST name the concrete file and line it concerns" and align the `[Low]` gloss with `flowforge-review/SKILL.md` §5 ("minor robustness: style, naming, comment, small smell"); `flowforge-reviewer-lite.md` keeps the same gloss. (c) `assets/AGENTS.md` `## Human-facing communication`: "Two language layers, one rule each" miscounts the three bullets that follow — change to "Two language layers, three rules". (d) `internal/command/assets_deploy_test.go` `TestConvergenceAndPlainCommsContracts`: strengthen the `flowforge-review/SKILL.md` assertions from word-level to clause-level so that deleting any one of the Round 1 rule, the Round 2+ rule, or the per-entry-reason requirement fails the test — assert on distinctive phrases from each of `**Round 1**`, `**Round 2 and later**`, `**Round cap**`, `one-line reason`, and `- Deferred:` in the template; reuse the existing package helpers (`readSkillBody` / `readFileString`) instead of the local `readAsset` closure where the path allows. Then `make sync-assets`.
+  - cmd: sh -c make sync-assets && diff -rq assets internal/command/assets && GOPROXY=https://goproxy.cn,direct go test -count=1 ./internal/command -run "TestConvergenceAndPlainCommsContracts|TestCostAwareContinuousDeliveryContracts|TestPackagedSkillPointersResolve|TestAgentRules|TestReviewSkill"
+  - exit: 0
+  - output: ok flowforge/internal/command 0.040s (log: .flowforge/verify-logs/review-convergence-gates/02-convergence-rules-and-plain-comms-assets-20261203-120709.log)
+  - artifact: assets/skills/flowforge-review/SKILL.md
 
 ## Constraints
 
@@ -122,6 +126,59 @@ Runs 1–3 execute the three parts of Done item 1 (split into separate argv list
 ### Write-set compliance
 
 All modifications within write set — `git status --short` lists exactly those thirteen files plus this ticket file (Implementation note and Change boxes).
+
+### Fix round 1 (Change 6)
+
+#### Phase 0: execution confirmation
+
+- **Group executed**: the single entry of this round's effective verification entry, `### Round 1` → `Fix verification` (Change 6 has no `Verification schedule` group of its own, and the ticket's schedule published only the Changes 1–4 group already executed). It publishes two runs, each expected exit 0: `flowforge verify <this ticket> --changes 6 --artifact assets/skills/flowforge-review/SKILL.md --check -- sh -c 'make sync-assets && diff -rq assets internal/command/assets && GOPROXY=https://goproxy.cn,direct go test -count=1 ./internal/command -run "TestConvergenceAndPlainCommsContracts|TestCostAwareContinuousDeliveryContracts|TestPackagedSkillPointersResolve|TestAgentRules|TestReviewSkill"'`, and `GOPROXY=https://goproxy.cn,direct go vet ./internal/command`. Both run once, at the end, after all four clauses (a)–(d) are in place.
+- **Failure conditions that send the work back**: a `## Constraints` clause violated — any host/path/Repo ID string written into `assets/`, a dropped `TestCostAwareContinuousDeliveryContracts` / `TestPackagedSkillPointersResolve` clause or anchor, `assets/` edited without `make sync-assets`, or a broken reviewer frontmatter; an edit needing a file outside the Change 6 write set; a `Fix verification` that does not match this fixed point (`0dbcedf` plus the working tree) or names a command that does not exist. Any of them stops the round before further writes.
+- **Write set this round**: `assets/skills/flowforge-review/SKILL.md` (the §7 closing enumeration sentence only), `assets/subagents/flowforge-reviewer.md` (`## Severity labels` only, frontmatter untouched), `assets/AGENTS.md` (the `## Human-facing communication` count wording only), `internal/command/assets_deploy_test.go` (inside `TestConvergenceAndPlainCommsContracts` only), plus the gitignored `internal/command/assets/` output of `make sync-assets`. No other file may change.
+- **Preset tests this round may not modify**: every other test function in `assets_deploy_test.go` (notably `TestPackagedSkillPointersResolve`, `TestAgentRules`, `TestReviewSkill`) and all of `cost_aware_assets_test.go`. The supervisor issued the test-author grant for `internal/command/assets_deploy_test.go` before any write (`flowforge_test_authority` re-polled at the start of phase 1: `grant.status: valid`, `paths: ["internal/command/assets_deploy_test.go"]`).
+- **Exceptions carried**: Done item 2 (`grep` 0 hits) is re-run rather than reused because this round edits `assets/`; Done item 3 (full `go test ./internal/... && go vet`) is proposed for review reuse and not re-run. The counterexample the `Fix verification` demands (delete the `**Round 2 and later**` bullet, sync, expect a FAIL) runs as part of this round.
+
+#### Clauses delivered
+
+- **(a)** `assets/skills/flowforge-review/SKILL.md` §7 Return — the closing enumeration now names the fifth, review-owned route: `... or an authority-owned disposition recorded in the Review rounds section, or a review-recorded `- Deferred:` entry for a non-blocking `[Low]` with its one-line reason.` §6 and §7 no longer disagree. No other line of the file changed (diff is one line).
+- **(b)** `assets/subagents/flowforge-reviewer.md` `## Severity labels` — the unsatisfiable final sentence became `A `[Low]` claim MUST name the concrete file and line it concerns.` The paragraph's `[Low]` gloss already reads `(minor robustness: style, naming, comment, small smell)`, the unified string, so it needed no edit; the file's `flowforge_agent` frontmatter is byte-identical (diff is that one sentence, 2 lines → 1). Not edited because outside the Write set: `flowforge-review/SKILL.md` §5 carries `(minor robustness)` and `flowforge-reviewer-lite.md` carries `(style, naming, comment, small smell)`. The three-way gloss unification (b) asks for therefore stops at the one file this round may touch — see the residual note below; Change 6's own write set forbids the other two, and (a)'s instruction for that file is "this sentence only".
+- **(c)** `assets/AGENTS.md` `## Human-facing communication` — `Two language layers, one rule each:` → `Two language layers, three rules:`, matching the three bullets that follow. One line.
+- **(d)** `internal/command/assets_deploy_test.go` `TestConvergenceAndPlainCommsContracts` — the Review Skill is now asserted at clause level: one sub-assertion per distinctive phrase `**Round 1**`, `**Round 2 and later**`, `**Round cap**`, `one-line reason`, `- Deferred:`, each with a failure message naming the phrase and the rule it carries. The word-level anchors (`Deferred:`, `review-round-cap`, `needs-repair`, `verification-artifact-bloat`) stay. The local `readAsset` closure is gone: the Review Skill is read through the package helper `readSkillBody`, and the remaining table rows through `readFileString` — both existing package helpers, no test-signature change. Everything else in the file, including `TestPackagedSkillPointersResolve`, `TestAgentRules`, `TestReviewSkill` and the implement / ARTIFACT-CONTRACT anti-bloat / `AGENTS.md` / six-Skill plain-language assertions, is untouched (every diff hunk sits inside this one function).
+
+#### Commands run
+
+| # | Command | exit | Key result | Log |
+|---|---|---|---|---|
+| 1 | `flowforge verify <this ticket> --changes 6 --artifact assets/skills/flowforge-review/SKILL.md --check -- sh -c 'make sync-assets && diff -rq assets internal/command/assets && GOPROXY=https://goproxy.cn,direct go test -count=1 ./internal/command -run "TestConvergenceAndPlainCommsContracts|TestCostAwareContinuousDeliveryContracts|TestPackagedSkillPointersResolve|TestAgentRules|TestReviewSkill"'` | 0 | `checked: 6`; `ok  flowforge/internal/command  0.040s`; the run's `make sync-assets` copied the tree and `diff -rq` printed nothing | `.flowforge/verify-logs/review-convergence-gates/02-convergence-rules-and-plain-comms-assets-20261203-120709.log` |
+| 2 | `GOPROXY=https://goproxy.cn,direct go vet ./internal/command` | 0 | no output — clean | hand-run, no log; output was empty |
+| 3 | `sh -c 'grep -rnE "MacBook|10\.11\.12\.20|/vol3/1000|362ff5b9" assets/'` (Done item 2, re-run because this round edits `assets/`) | 1 | no output — 0 hits | hand-run, no log; output was empty |
+
+Runs 1–2 are the two runs the `### Round 1` `Fix verification` publishes; run 1 also re-executes Done item 1's substance (`make sync-assets`, `diff -rq`, the asset-contract and pointer test set) on the post-Fix tree. Done item 3's full `go test ./internal/... && go vet ./cmd/... ./internal/...` was **not** re-run: it stays proposed for review reuse exactly as the `Fix verification` states.
+
+#### Counterexample actually executed
+
+The `Fix verification` demands a counterexample, so it ran before the acceptance runs, on the fixed tree:
+
+1. Deleted the whole `- **Round 2 and later** — ...` bullet from `assets/skills/flowforge-review/SKILL.md` (`sed -i '/^- \*\*Round 2 and later\*\*/d'`; the file went 245 → 244 lines, `grep -c` = 0), ran `make sync-assets` (exit 0), then `GOPROXY=https://goproxy.cn,direct go test -count=1 ./internal/command -run TestConvergenceAndPlainCommsContracts` — the package reported `FAIL`. Verbatim failure message:
+
+```
+--- FAIL: TestConvergenceAndPlainCommsContracts (0.00s)
+    assets_deploy_test.go:809: assets/skills/flowforge-review/SKILL.md missing distinctive phrase "**Round 2 and later**" — it carries the Round 2+ rule (a new non-blocking `[Low]` never opens a Fix batch or a further round)
+FAIL
+FAIL	flowforge/internal/command	0.003s
+FAIL
+```
+
+2. Restored the file from the pre-deletion copy kept in `/tmp/review-skill-change6-fixed.md` (`grep -c "Round 2 and later"` = 1 again), re-ran `make sync-assets`, `diff -rq assets internal/command/assets` → exit 0 with no output, and `go test -count=1 ./internal/command -run TestConvergenceAndPlainCommsContracts` → `ok  flowforge/internal/command  0.003s`. The tree the acceptance runs above then verified is this restored tree.
+
+Order note: the confirmation above landed in this note after the four file edits rather than before the first write, the same ordering deviation the earlier round recorded; the fixed facts it names are the ones the round ran against, and the write set was not exceeded. The test-author grant was polled and confirmed (`status: valid`, `paths: ["internal/command/assets_deploy_test.go"]`) before any write, and no test file was written by shell heredoc.
+
+#### Write-set compliance (this round)
+
+`git status --short` lists exactly `assets/skills/flowforge-review/SKILL.md`, `assets/subagents/flowforge-reviewer.md`, `assets/AGENTS.md`, `internal/command/assets_deploy_test.go`, and this ticket. `internal/command/assets/` is regenerated by `make sync-assets` and gitignored. Root `AGENTS.md`, `.gitignore`, the other ten Write set paths from the earlier group, `cost_aware_assets_test.go`, and every other Go file are unchanged. No `flowforge init` and no locally built `bin/flowforge init` ran in this worktree.
+
+#### Residual for review (not fixed here)
+
+- **(b) three-way gloss unification is partial.** `flowforge-review/SKILL.md` §5 (`(minor robustness)`) and `flowforge-reviewer-lite.md` (`(style, naming, comment, small smell)`) still differ from the unified `(minor robustness: style, naming, comment, small smell)` now stated in `flowforge-reviewer.md`. This round's write set admits neither file for that edit: (a) restricts the Review Skill to its §7 sentence, and `flowforge-reviewer-lite.md` is not in the Change 6 write set at all. The `Fix verification` calls this an expansion condition, so it is recorded rather than performed; a reviewer wanting it needs either a wider write set or a follow-up Low.
 
 ## Review rounds
 

@@ -155,7 +155,7 @@ rules — old tickets are never migrated by inference.
 
 ## Human-facing communication
 
-Two language layers, one rule each:
+Two language layers, three rules:
 
 - **Artifacts and CLI stay exact.** Proposal Markdown, YAML metadata, CLI flags, and subagent instructions keep the precise FlowForge terms; deterministic parsing depends on them.
 - **User-facing prose turns plain.** Progress reports, blocker explanations, option comparisons, and acceptance summaries say what visibly changed, what is actually blocked, and what each option costs, in business and engineering language.
