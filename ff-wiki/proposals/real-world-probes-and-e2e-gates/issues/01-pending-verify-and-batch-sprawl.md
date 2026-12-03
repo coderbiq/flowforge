@@ -71,6 +71,11 @@ flowforge:
   - exit: 0
   - output: ⛔ #02 fixture downstream ticket (open) (log: .flowforge/verify-logs/real-world-probes-and-e2e-gates/01-pending-verify-and-batch-sprawl-20261203-153455.log)
   - artifact: ff-wiki/proposals/real-world-probes-and-e2e-gates/issues/01-pending-verify-and-batch-sprawl.md
+- [x] 7. Fix: 限制 `internal/command/frontier.go` 新增的默认文本 `PENDING VERIFY` 预览：最多显示前 6 张，单项标题和路径各限制到 160 字节安全的 UTF-8 边界，其余票输出明确的剩余数量及 `--full` 提示；`--full` 保留全部票，`--json`、`--quiet`、`--pi-workflow` 语义不变。由独立 Plan 测试作者在既有写集 `internal/command/frontier_test.go` 增加 100 张 `pending-verify` 长标题票的默认输出 ≤ 16384 字节、截断提示和 `--full` 完整列表回归测试。
+  - cmd: go test -count=1 ./internal/config ./internal/tracker ./internal/command
+  - exit: 0
+  - output: ok flowforge/internal/command 3.061s (log: .flowforge/verify-logs/real-world-probes-and-e2e-gates/01-pending-verify-and-batch-sprawl-20261203-154952.log)
+  - artifact: internal/command/frontier.go
 
 ## Constraints
 
@@ -224,6 +229,44 @@ Scenarios 2 and 4 are covered only by the unit tests that Change 5 could not wri
 - **Files modified this round**: this ticket (Fix Change 6 checkbox + evidence quadruple + this note) and this proposal's journal (the Round 0 review record). **Write-set compliance**: All modifications within write set — no `## Constraints` `Write set:` file changed this round (`git status --porcelain` shows only the ticket and journal from `ff-wiki/`), and `.flowforge/verify-logs/real-world-probes-and-e2e-gates/` is gitignored.
 - **Deliberately not done**: no review, no ticket close, no `**Status:**` change, no Completion evidence, no push, and no `proposal close` outside the `/tmp` fixture.
 
+### Round 7 fix result (Fix Change 7, fixed point `e773dca` + worktree)
+
+#### Fix-round confirmation
+
+- **Effective verification entry**: this round's `Fix verification` published in `## Review rounds` → `### Round 1` (it governs Fix Change 7 and outranks the schedule for this Change). It prescribes, at this fixed point: (1) the preset Plan-authored test `TestFrontierPendingVerifyOutputBudget` already added to `internal/command/frontier_test.go` by the independent Plan session (this session wrote no `*_test.go`); (2) this implementer session edits only `internal/command/frontier.go`; (3) the original Verification schedule trio re-run once each — `go test -count=1 ./internal/config ./internal/tracker ./internal/command`, `go vet ./cmd/... ./internal/...`, `go run ./cmd/flowforge check --dir ff-wiki/proposals --full` — each recorded by `flowforge verify`; (4) a real binary compiled from this round's implementation and the Fix6 fixture library re-checked (`frontier --json`, `status`, expected-rejected `proposal close`) plus the 100-ticket text budget; logs and on-ticket quadruples recorded verbatim, expected non-zero stays non-zero.
+- **Failure conditions that send the work back**: (a) any edit outside `internal/command/frontier.go`, this ticket, this proposal's journal, and the gitignored `.flowforge/verify-logs/real-world-probes-and-e2e-gates/` (the preset `frontier_test.go` was already authored by the Plan session and stays untouched); (b) an interface, config, or verification-observation change (returns to Review); (c) a real-CLI observation contradicting its stated expectation, or a `proposal close` rejection reported as exit 0; (d) a non-zero exit from any published schedule command.
+- **Write set / test permission**: source writes this round = `internal/command/frontier.go` only (inside the ticket's `Write set:`); the six Change 5 test files including `frontier_test.go` were not modified by this session; ticket + journal text and verify logs are the only other writes.
+- **Exception carried**: the schedule's three commands run through `flowforge verify --changes 7`, and verify restates the surviving per-Change quadruple on every run — the surviving quadruple under Change 7 is run 3 (the unit-test gate, run last); all five `--check` runs and the one expected-failure run are recorded in the table below with their persisted logs. The expected-rejection `proposal close` run carries no `--check` (a failed run can never look green) and is recorded by hand in the Fix6-established shape.
+- **Pre-change state (counterexample reproduced)**: at the unchanged worktree (only Plan-authored test + ticket/journal text), `go test -count=1 -run TestFrontierPendingVerifyOutputBudget ./internal/command` failed once: `frontier_test.go:162: default pending-verify output emitted 27269 bytes > MaxAgentOutputBytes 16384` — matching the Round 1 review counterexample (25067 bytes via the real binary; the delta is the test's in-process cobra writer). Red state recorded before the fix; the fix followed immediately and no further red run was needed.
+
+#### Code change delivered (the only source edit this round)
+
+`internal/command/frontier.go`: default text `PENDING VERIFY` section now shows at most `maxPendingVerifyPreview = 6` tickets; each shown title and path is clipped to `maxPendingVerifyField = 160` bytes on a UTF-8 rune boundary by the new pure helper `truncateUTF8Bytes`; beyond 6 it prints one line `… N more pending-verify ticket(s) not shown; pass --full to list all <total>`. `--full` keeps every ticket with untruncated fields and no hint line; `--json`, `--quiet`, `--pi-workflow` paths are untouched (the preview applies only to the default text render). Reuses the existing `MaxAgentOutputBytes` budget regime and the existing group form — no new CLI flag or interface.
+
+#### Group runs at this fixed point — each command executed exactly once
+
+| # | command (child argv) | child exit | `flowforge verify` exit | key result (verbatim) | raw log |
+|---|---|---|---|---|---|
+| 1 | `go vet ./cmd/... ./internal/...` | 0 | 0 | `(no output)` — clean | `.flowforge/verify-logs/real-world-probes-and-e2e-gates/01-pending-verify-and-batch-sprawl-20261203-154947.log` |
+| 2 | `go run ./cmd/flowforge check --dir ff-wiki/proposals --full` | 0 | 0 | `✓ Dependency graph is healthy. No cycles or dangling references found.` | `.flowforge/verify-logs/real-world-probes-and-e2e-gates/01-pending-verify-and-batch-sprawl-20261203-154949.log` |
+| 3 | `go test -count=1 ./internal/config ./internal/tracker ./internal/command` | 0 | 0 | `ok flowforge/internal/config (…)` / `ok flowforge/internal/tracker (…)` / `ok flowforge/internal/command 3.061s` — includes `TestFrontierPendingVerifyOutputBudget` and all 7 Change 5 tests | `.flowforge/verify-logs/real-world-probes-and-e2e-gates/01-pending-verify-and-batch-sprawl-20261203-154952.log` |
+| 4 | `go build -trimpath -o /tmp/flowforge-ticket01-e2e/flowforge ./cmd/flowforge` | 0 | 0 | `(no output)` — binary built (14,500,462 bytes) from this round's worktree | `.flowforge/verify-logs/real-world-probes-and-e2e-gates/01-pending-verify-and-batch-sprawl-20261203-155033.log` |
+| 5 | `/tmp/flowforge-ticket01-e2e/flowforge frontier --dir /tmp/flowforge-ticket01-e2e/proposals --feature alpha --json` | 0 | 0 | `"pending_verify":[{"id":"01","feature":"alpha","file_path":"/tmp/flowforge-ticket01-e2e/proposals/alpha/issues/01-p.md",…}]` and `"blocked":[{"id":"02",…,"waiting_on":["01"]}]` — JSON semantics unchanged | `.flowforge/verify-logs/real-world-probes-and-e2e-gates/01-pending-verify-and-batch-sprawl-20261203-155037.log` |
+| 6 | `/tmp/flowforge-ticket01-e2e/flowforge status --dir /tmp/flowforge-ticket01-e2e/proposals` | 0 | 0 | `Frontier Ready: 0 \| In Progress: 0 \| Blocked: 1 \| Pending Verify: 1` / `⏸ #01 fixture pending-verify ticket (pending-verify)` / `⛔ #02 fixture downstream ticket (open)` | `.flowforge/verify-logs/real-world-probes-and-e2e-gates/01-pending-verify-and-batch-sprawl-20261203-155039.log` |
+| 7 | `/tmp/flowforge-ticket01-e2e/flowforge frontier --dir /tmp/ff-pending-budget-p9nlvh9i --feature alpha` (100 long-title pending-verify tickets) | 0 | 0 | payload 1583 bytes ≤ 16384; exactly 6 `⏸ [alpha] #` lines; `… 94 more pending-verify ticket(s) not shown; pass --full to list all 100`; each shown title clipped to 160 bytes (measured 160, valid UTF-8) | `.flowforge/verify-logs/real-world-probes-and-e2e-gates/01-pending-verify-and-batch-sprawl-20261203-155042.log` |
+| 8 | `/tmp/flowforge-ticket01-e2e/flowforge frontier --dir /tmp/ff-pending-budget-p9nlvh9i --feature alpha --full` | 0 | 0 | 100 `⏸ [alpha] #` lines (ids 000–099, all present), no hint line, titles untruncated | `.flowforge/verify-logs/real-world-probes-and-e2e-gates/01-pending-verify-and-batch-sprawl-20261203-155104.log` |
+| 9 | `/tmp/flowforge-ticket01-e2e/flowforge proposal close alpha --dir /tmp/flowforge-ticket01-e2e/proposals` | **1** (expected) | 2 (verify maps a failed child to 2) | `proposal "alpha" has 2 non-terminal ticket(s): issues/01-p.md (pending-verify), issues/02-q.md (open)`; `/tmp/…/proposals/alpha` still in place (no `closed/` created) | `.flowforge/verify-logs/real-world-probes-and-e2e-gates/01-pending-verify-and-batch-sprawl-20261203-155207.log` |
+
+- **Run 9 is genuinely non-zero and is recorded as such**: child exit `1`, no `--check`, evidence quadruple restated by hand below (verify cannot leave a non-zero run checked off):
+  - cmd: /tmp/flowforge-ticket01-e2e/flowforge proposal close alpha --dir /tmp/flowforge-ticket01-e2e/proposals
+  - exit: 1
+  - output: proposal "alpha" has 2 non-terminal ticket(s): issues/01-p.md (pending-verify), issues/02-q.md (open) (log: .flowforge/verify-logs/real-world-probes-and-e2e-gates/01-pending-verify-and-batch-sprawl-20261203-155207.log)
+  - artifact: internal/command/frontier.go
+- **UTF-8 boundary verification beyond the fixture**: a supplementary throwaway fixture (`/tmp/ff-maxfield-ii4hfwpq`, removed after the run) with six `pending-verify` tickets whose titles are 90 CJK characters (270 bytes) produced titles clipped to 159 bytes ending exactly on a 3-byte rune boundary — no split rune, valid UTF-8 — logged in `.flowforge/verify-logs/real-world-probes-and-e2e-gates/01-pending-verify-and-batch-sprawl-20261203-075123-maxfield.log`. The helper's boundary behavior was additionally probed in-process (CJK/ASCII/exact-160/4-byte-emoji cases: all clips valid UTF-8, max 160 bytes).
+- **Reuse disposition (owned by Round 1 Fix verification)**: the old CLI observations involve the frontier display under change, so runs 5–9 re-ran them at this fixed point as prescribed; the unaffected config/tracker semantics keep their Round 2 proofs (`…-20261203-152629/152631/152639.log`) — runs 1–3 above re-ran the schedule trio anyway because source changed, so nothing relies on stale evidence.
+- **Files modified this round**: `internal/command/frontier.go` (Fix 7), this ticket (Change 7 checkbox + evidence quadruple + this note), this proposal's journal (Round 1 review record, already present), and gitignored verify logs. **Write-set compliance**: All modifications within write set — `git status --porcelain` lists exactly the ticket, journal, `frontier.go`, and Plan-authored `frontier_test.go`; no other `Write set:` file or any other source/test file was touched this round.
+- **Deliberately not done**: no review, no ticket close, no `**Status:**` change, no Completion evidence, no push, no branch change, no subagents.
+
 ## Review rounds
 
 ### Round 0
@@ -232,3 +275,15 @@ Scenarios 2 and 4 are covered only by the unit tests that Change 5 could not wri
 - Disposition: Fix Change 6 补充真实 CLI 输出与命令记录，不改验收方法或代码；Review owns this evidence repair.
 - Escalated to dual axes: no — returned to implementer.
 - Fix verification (for Change 6 at `8e8aab1`): 构造 `/tmp/flowforge-ticket01-e2e/proposals/alpha/issues/01-p.md`（`**Status:** pending-verify`，`**Blocked by:** None`）和同目录 `02-q.md`（`**Status:** open`，`**Blocked by:** 01`），完整夹具内容随原始输出留档；从仓库根执行 `go build -trimpath -o /tmp/flowforge-ticket01-e2e/flowforge ./cmd/flowforge`，然后用真实二进制执行 `/tmp/flowforge-ticket01-e2e/flowforge frontier --dir /tmp/flowforge-ticket01-e2e/proposals --feature alpha --json`（须有 `pending_verify` 且 02 阻塞）、`/tmp/flowforge-ticket01-e2e/flowforge status --dir /tmp/flowforge-ticket01-e2e/proposals`（须有 `Pending Verify: 1`）、`/tmp/flowforge-ticket01-e2e/flowforge proposal close alpha --dir /tmp/flowforge-ticket01-e2e/proposals`（须非零并指明 `pending-verify`）；命令、退出码、原始输出及夹具内容落盘至 `.flowforge/verify-logs/real-world-probes-and-e2e-gates/`，票面引用日志。该三命令即设计 §验证策略已指定的二进制验收观察法，不修改其验收标准；`proposal close` 的预期非零必须如实记录，不得伪造为零。早前 `8e8aab1` 的 `go vet`、`go run ./cmd/flowforge check --dir ff-wiki/proposals --full`、`go test -count=1 ./internal/config ./internal/tracker ./internal/command` 证据分别见 Implementation note Round 2 的三份原始日志；本 Fix 只增加文档证据、不修改源码、测试、配置或运行环境，原三条结果在相同代码固定点上提议复用，交给复审核准。若实际修复扩大到源码、测试、配置、依赖、验收命令或运行环境，原三条检查需重新运行并更新 Fix verification，不能仅凭复用关票。
+
+### Round 1
+
+- Fixed point: `e773dca`（源码提交 `8e8aab1`，补证提交 `e773dca`）。
+- Standards: [Medium] hard — `frontier` 新增 `PendingVerify` 文本循环不计输出字节，100 张票（每标题 170 字节）默认文本输出 25067 字节，超过票面 16KB 约束；[Low] heuristic — `proposalDir` 与现有 `featureForPath` 有一层目录识别逻辑重复，未触及本票可观测行为。
+- Spec: none（规范轴与需求轴分开审阅，需求轴未发现缺陷）。
+- Fix changes: 7（只修复新增 `PENDING VERIFY` 默认文本段落的已证实预算超限；`--full` 保留完整可见性）。
+- Fix verification (Change 7, fixed point `e773dca`): Counterexample: `/tmp/ff-pending-budget-p9nlvh9i/alpha/issues/` 下的 100 张 `pending-verify` 长标题票，在 `e773dca` 二进制 `/tmp/flowforge-ticket01-e2e/flowforge frontier --dir /tmp/ff-pending-budget-p9nlvh9i --feature alpha` 曾输出 25067 字节；修复后默认输出须不超过 `MaxAgentOutputBytes = 16384`，仍展示前 6 张与剩余 94 张提示，`--full` 展示全部 100 张；通过新增 `TestFrontierPendingVerifyOutputBudget` 锁定。此轮先由独立 Plan 会话在 `internal/command/frontier_test.go` 增加预置测试，再由新实施会话只改 `internal/command/frontier.go`，按照原 Verification schedule 统一执行一次 `go test -count=1 ./internal/config ./internal/tracker ./internal/command`、`go vet ./cmd/... ./internal/...`、`go run ./cmd/flowforge check --dir ff-wiki/proposals --full`，各次运行由 `flowforge verify` 记录；然后从本轮实现编译真实二进制并按 Fix6 所列原始临时提案库复核 `frontier --json`、`status`、预期拒绝的 `proposal close`，以及上述 100 票的文本预算，日志与票面四元组如实记录。原 Change1–6 的已跑结果保留历史归属，不复制旧四元组；旧 CLI 观察涉及改动中的 frontier 展示，应复跑，未受影响的 config/tracker 语义可保留原证明并由 Round0 确认。若修改超出 `frontier.go`、`frontier_test.go`、本票与本提案 journal，或更改接口、配置、验证观察法，则返回 Review 重发 Fix verification。
+- Design returns: none.
+- Repair: none.
+- Deferred: none（[Low] 重复代码不改变验收条件，若 Round 2 零阻塞缺陷则记录带原因的延后项）。
+- Counts: 1 dual-axis invocation / 1 Fix batch dispatched（待执行）/ 0 recurrences.

@@ -9,5 +9,7 @@ flowforge:
     - {round: 1, stage: plan, action: done, ts: "2026-12-03T07:08:19Z", by: flowforge-plan, artifacts: [issues/01-pending-verify-and-batch-sprawl.md, issues/02-verify-git-snapshot-and-writeset-guard.md, issues/03-probes-e2e-and-fixedpoint-assets.md]}
     - {round: 1, stage: review, action: done, ts: "2026-12-03T07:32:10Z", by: flowforge-review}
     - {round: 1, action: round-close, source: review, ts: "2026-12-03T07:32:10Z", by: flowforge-review}
+    - {round: 1, stage: review, action: done, ts: "2026-12-03T07:44:04Z", by: flowforge-review}
+    - {round: 1, action: round-close, source: review, ts: "2026-12-03T07:44:04Z", by: flowforge-review}
 ---
 # Journal: real-world-probes-and-e2e-gates

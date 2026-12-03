@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/spf13/cobra"
 
@@ -13,6 +14,18 @@ import (
 )
 
 var errPolicyViolation = errors.New("proposal diagnostics violate selected policy")
+
+// The default text PENDING VERIFY section is a preview, not the full ledger: a
+// notebook with many pending tickets would otherwise push the line count past
+// MaxAgentOutputBytes (the 16KB agent-facing budget). It shows the first
+// maxPendingVerifyPreview tickets with title and path each clipped to
+// maxPendingVerifyField bytes on a UTF-8 boundary, then the remaining count and
+// the --full hint. --full keeps every ticket with its untruncated fields, and
+// --json/--quiet/--pi-workflow are untouched.
+const (
+	maxPendingVerifyPreview = 6
+	maxPendingVerifyField   = 160
+)
 
 var (
 	frontierDir         string
@@ -174,12 +187,24 @@ then projects clean, warning, needs-refine, gap, claimed, and blocked executable
 
 			if len(frontier.PendingVerify) > 0 {
 				fmt.Fprintln(cmd.OutOrStdout(), "\n=== PENDING VERIFY (Static-Reviewed, Awaiting Real-Env Check) ===")
-				for _, issue := range frontier.PendingVerify {
+				shown := frontier.PendingVerify
+				if !frontierFull && len(shown) > maxPendingVerifyPreview {
+					shown = shown[:maxPendingVerifyPreview]
+				}
+				for _, issue := range shown {
 					featurePrefix := ""
 					if issue.Feature != "" {
 						featurePrefix = "[" + issue.Feature + "] "
 					}
-					fmt.Fprintf(cmd.OutOrStdout(), "⏸ %s#%s %s (%s)\n", featurePrefix, issue.ID, issue.Title, issue.FilePath)
+					title, path := issue.Title, issue.FilePath
+					if !frontierFull {
+						title = truncateUTF8Bytes(title, maxPendingVerifyField)
+						path = truncateUTF8Bytes(path, maxPendingVerifyField)
+					}
+					fmt.Fprintf(cmd.OutOrStdout(), "⏸ %s#%s %s (%s)\n", featurePrefix, issue.ID, title, path)
+				}
+				if remaining := len(frontier.PendingVerify) - len(shown); remaining > 0 {
+					fmt.Fprintf(cmd.OutOrStdout(), "… %d more pending-verify ticket(s) not shown; pass --full to list all %d\n", remaining, len(frontier.PendingVerify))
 				}
 			}
 
@@ -257,6 +282,18 @@ func classifyReady(ready []*tracker.Issue, diagnostics []tracker.Diagnostic) (cl
 		}
 	}
 	return
+}
+
+// truncateUTF8Bytes clips s to at most max bytes without splitting a multi-byte
+// rune, so a clipped title or path stays valid UTF-8 inside the output budget.
+func truncateUTF8Bytes(s string, max int) string {
+	if len(s) <= max {
+		return s
+	}
+	for max > 0 && !utf8.RuneStart(s[max]) {
+		max--
+	}
+	return s[:max]
 }
 
 // reportStandardsGateExclusions writes one stderr line per ready ticket the

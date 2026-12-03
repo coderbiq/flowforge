@@ -3,6 +3,7 @@ package command
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -122,6 +123,64 @@ func TestFrontierPendingVerifyJSONAndTextAndFeatureFilter(t *testing.T) {
 	}
 	if !strings.Contains(statusOutput.String(), "Pending Verify: 2") || !strings.Contains(statusOutput.String(), "⏸ #01") {
 		t.Fatalf("status omitted pending summary or icon: %q", statusOutput.String())
+	}
+}
+
+func TestFrontierPendingVerifyOutputBudget(t *testing.T) {
+	root := t.TempDir()
+	issues := filepath.Join(root, "alpha", "issues")
+	if err := os.MkdirAll(issues, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for i := 1; i <= 100; i++ {
+		id := fmt.Sprintf("%02d", i)
+		body := "---\nflowforge:\n  schema: 1\n  role: ticket\n---\n# " + id + ": " + strings.Repeat("x", 170) + "\n\n**Status:** pending-verify\n**Blocked by:** None\n\n## Notes\n\nPending verification.\n"
+		if err := os.WriteFile(filepath.Join(issues, id+"-pending.md"), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	run := func(full bool) string {
+		t.Helper()
+		cmd := newFrontierCmd()
+		frontierDir, frontierFeature = root, "alpha"
+		frontierJSON, frontierQuiet, frontierStrict, frontierIncludeGaps, frontierPiWorkflow, frontierFull = false, false, false, false, false, false
+		if full {
+			cmd.SetArgs([]string{"--full"})
+		}
+		var stdout, stderr bytes.Buffer
+		cmd.SetOut(&stdout)
+		cmd.SetErr(&stderr)
+		if err := cmd.Execute(); err != nil {
+			t.Fatalf("frontier (full=%v) failed: %v stderr=%q", full, err, stderr.String())
+		}
+		return stdout.String()
+	}
+
+	compact := run(false)
+	if len([]byte(compact)) > MaxAgentOutputBytes {
+		t.Fatalf("default pending-verify output emitted %d bytes > MaxAgentOutputBytes %d", len([]byte(compact)), MaxAgentOutputBytes)
+	}
+	if count := strings.Count(compact, "⏸ [alpha] #"); count != 6 {
+		t.Fatalf("default pending-verify output displayed %d tickets, want first 6; output: %.500s", count, compact)
+	}
+	for i := 1; i <= 6; i++ {
+		if !strings.Contains(compact, fmt.Sprintf("⏸ [alpha] #%02d ", i)) {
+			t.Fatalf("default pending-verify output omitted ticket %02d", i)
+		}
+	}
+	if !strings.Contains(compact, "94 more") && !strings.Contains(compact, "94 remaining") && !strings.Contains(compact, "remaining 94") {
+		t.Fatalf("default pending-verify output omitted the 94 remaining tickets hint: %q", compact)
+	}
+
+	full := run(true)
+	if count := strings.Count(full, "⏸ [alpha] #"); count != 100 {
+		t.Fatalf("--full pending-verify output displayed %d tickets, want 100", count)
+	}
+	for i := 1; i <= 100; i++ {
+		if !strings.Contains(full, fmt.Sprintf("⏸ [alpha] #%02d ", i)) {
+			t.Fatalf("--full pending-verify output omitted ticket %02d", i)
+		}
 	}
 }
 
