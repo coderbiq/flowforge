@@ -59,6 +59,7 @@ See the design authority at [cli-convergence-gates](../design.md#cli-convergence
   - exit: 0
   - output: ? flowforge/internal/version [no test files] (log: .flowforge/verify-logs/review-convergence-gates/01-cli-convergence-and-bloat-gates-20261203-111358.log)
   - artifact: internal/tracker/catalog.go
+- [ ] 5. Fix: in `internal/command/catalog_discovery_test.go` `TestCatalogDiscoveryReviewThresholdsFromConfig`, extend the fixture so the `review.max_fix_changes` path is actually asserted: give the ticket at least 6 `Fix:` Changes, keep the first half proving `fix-change-sprawl` is absent under `max_fix_changes: 8`, and add the inverse (same fixture, default/unset `max_fix_changes`) asserting `fix-change-sprawl` is present — covering requirements scenario 5's third threshold end to end. In `internal/tracker/catalog_convergence.go` `discoverProposalBloatDiagnostics`, replace the hand-built `Diagnostic{...}` literal with the existing package helper `warning(DiagnosticVerificationArtifactBloat, path, message)` from `catalog.go` (Standards ①, same-shape reuse; the two Area-carrying convergence diagnostics stay as they are).
 
 ## Constraints
 
@@ -125,6 +126,30 @@ Pre-group diagnostic runs (not acceptance events, exit 0 unless noted): `go buil
 All modifications within write set. No file outside it was touched: `assets/`, the repository-root `.gitignore` and `AGENTS.md` are unchanged, and `## Generated artifacts` (Not applicable) held — no `make sync-assets` was needed. Test-file writes were made under the session's test-author grant (paths limited to the four declared test files).
 
 Not done by design: no `flowforge-review` invocation, no `## Completion evidence`, no `**Status:**` change, no commit.
+
+## Review rounds
+
+### Round 0
+
+- Gaps: none (missing 0 / partial 0 / contradicts 0 / unrequested 0) — independent read-only converge audit of `362596d..ab5c85c` (committed scope, 11 paths all inside the Write set); checklist a–k all PASS (Round 0 excluded from the cap; Round 2 + unchecked Fix → gap; Round 3 → gap; terminal tickets skipped; closed/ `SkipDir`; zero-value threshold fallback; `cfg.Review` passthrough; `fileConfig` mirror; frontier GAPS routing + 16 KB budget; existing tests append-only).
+- Disposition: none. Six candidate gaps dismissed with recorded reasons. **Correction (Round 1):** the Round 0 dismissal of "non-executable `claimed`/`needs-repair` tickets are outside the dispatch surface" used a wrong premise — `artifact.Executable` is set unconditionally for every ticket under `issues/` (`catalog.go:327`), not from `Status.IsExecutable()`. The conclusion (not a gap) stands for a different reason: those non-terminal tickets *are* checked, which is exactly what requirements §2 asks ("仅针对未关闭的非终态票"). Verified empirically in Round 1 (`needs-repair`/`claimed`/`ready-for-agent` → gap fires; `closed`/`wontfix`/`resolved` → silent).
+- Escalated to dual axes: yes.
+
+### Round 1
+
+- Fixed point: `ab5c85c` (committed scope `362596d..ab5c85c`, 11 paths, all inside the Write set)
+- Fix verification: Change 5 is verified by `GOPROXY=https://goproxy.cn,direct go test -count=1 ./internal/command -run "TestCatalogDiscovery|TestConvergence"` (must pass) plus `GOPROXY=https://goproxy.cn,direct go test -count=1 ./internal/tracker -run "TestConvergence"` (must stay green after the `warning()` helper reuse); the counterexample that exposes a partial fix is a `max_fix_changes: 8` fixture that still reports `fix-change-sprawl` at 6 Fix Changes, or any new lint diagnostic on `catalog_convergence.go`. Proposed reuse (no re-run needed): the full Done item 4 real-repo `check --full` and full `go test ./internal/...` runs from the Implementation note — Change 5 touches only a test fixture and one in-package helper call, so no shared interface, configuration, or tool trust changes. Expansion condition: if the fixture change requires touching `discoverProposalCatalog` itself, stop and return to Review. Write set for Change 5: `internal/command/catalog_discovery_test.go`, `internal/tracker/catalog_convergence.go` only; preset tests other than the fixture may not be modified.
+- Standards (verbatim from the read-only Standards axis): 0 hard violations; 4 Low judgement calls — (①) `catalog_convergence.go` bloat diagnostic hand-builds the same shape as the existing `warning()` helper in `catalog.go` (Duplicated Code); (②) `filepath.Walk` callback swallows `err` and the `walkErr` branch is unreachable — an unreadable directory inside a proposal would silently hide its oversized files; (③) `convergenceNumber` in the test uses rune arithmetic instead of `strconv.Itoa` (>99 would misrender; only ≤6 is used); (④) the string `"cli-convergence-gates"` is duplicated between `catalog_convergence.go` and `frontier_test.go` because the constant is unexported. Lint delta independently measured by the main session with a fresh `GOLANGCI_LINT_CACHE` on both commits: 46 → 46, identical at file+rule+message level; the only line-level difference is `config.go:207→220` and `225→238` (pure shift from the +13 inserted lines).
+- Spec (verbatim from the read-only Specification axis): 0 Critical/High/Medium; 2 Low — (a) scenario 5's `review.max_fix_changes` config→Options path has no effective assertion (`catalog_discovery_test.go` fixture carries 1 `Fix:`, so neither default 5 nor configured 8 can be distinguished; the assertion loop only checks `review-round-cap`/`verification-artifact-bloat`); (c) with `--dir <feature>` the proposal's root-level files (`design.md`, `requirements.md`) are skipped by `len(segments) < 2`, so a 300 KiB root file would not warn under that invocation. All special-focus checks PASS (regexes identical to design; cap condition exact incl. Round 3 with all Fix checked; `>` threshold; `closed/` `SkipDir`; frontier test asserts not in `needs_refine`; Done item 4 log genuine; stdout/stderr channeling intact). The main-session Area adjudication is confirmed to hold: waiver release requires `target: cli-convergence-gates` exactly; `verification-artifact-bloat` is intentionally not waivable (warning-only, requirements ask waiver release only for `review-round-cap`).
+- Fix changes: 5 (Spec (a) + Standards ①)
+- Design returns: none
+- Repair: none
+- Deferred:
+  - Spec (c) `--dir <feature>` skips proposal-root files — Low, non-blocking: design §1.2 defines the scan as "一级活跃提案目录" relative to the proposals root, and both `check` and `frontier` (default and `--feature` modes) discover from `ResolveProposalsDir` ("discovery stays at the proposals root"); only an explicit user-typed `--dir <feature>` hits this path. Changing the root's meaning is a design decision, not a mechanical fix; recorded here for the design owner to decide whether §1.2 should mention `--dir` scoping.
+  - Standards ② swallowed walk error / unreachable `walkErr` branch — Low, non-blocking: no realistic trigger under `proposals/`; changing `check` to fail on an unreadable directory would alter its failure semantics (a design judgement). The next time this function is touched for a real reason, return the error instead.
+  - Standards ③ `convergenceNumber` rune arithmetic — Low, non-blocking: values in use are ≤6; swap to `strconv.Itoa` opportunistically.
+  - Standards ④ `"cli-convergence-gates"` duplicated across packages — Low, non-blocking: the constant is unexported; exporting it widens the tracker package's public surface (an interface change), not worth it for one test literal.
+- Counts: review invocations 1 (Round 0 audit + 2 axes) / Fix batches dispatched 1 (pending) / recurrences 0
 
 ---
 
