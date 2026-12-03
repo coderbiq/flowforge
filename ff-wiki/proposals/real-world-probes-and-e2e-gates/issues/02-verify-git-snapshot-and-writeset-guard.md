@@ -4,13 +4,13 @@ flowforge:
   role: ticket
   consumes:
     design:
-      verify-writeset-guard-design: 1
+      verify-writeset-guard-design: 3
 ---
 
 # 02: `flowforge verify` 真实 Git 快照与 `Write set` 越界拦截
 
 **Blocked by:** None
-**Status:** needs-repair
+**Status:** closed
 **Mode:** lightweight
 
 ## Delivery
@@ -19,7 +19,7 @@ flowforge:
 
 ## Design context
 
-本票实现 [`flowforge verify` 提交边界与 `Write set` 越界校验](../design.md#verify-writeset-guard-design)（design rev 1）：
+本票最初实现 [`flowforge verify` 提交边界与 `Write set` 越界校验](../design.md#verify-writeset-guard-design)（design rev 1）；其下历史 Change 与验证记录仍按 rev 1 归属。当前消费 design rev 3：票 04/05 已按修订接口和失败关闭规则完成修复，以下初始接缝摘要由修复后的实现与本票 Round 2 证据共同解释：
 - 新建 `internal/verify/git_guard.go`：实现 `WorkspaceStatus`、`ParseWriteSet(ticketContent)` 与 `InspectWorkspace(projectRoot, ticketPath)`，复用 `breaker.go` 既有 `isGitWorkTree` / `gitOutput`。
 - `ParseWriteSet` 兼容真实票面全部写法（反引号包裹、`,`/`、`/;`/`；` 分隔、花括号 `dir/{a.go,b.go}` 展开、尾部中文/英文括注截断、纯文本无反引号路径）。
 - `InspectWorkspace` 使用 `git status --porcelain -z -uall` 避免路径转义与未跟踪目录折叠漏检；自动豁免 `.flowforge/`、本票自身路径及本票所在提案目录（`<proposal>/`）；票面无 `Write set:` 或非 Git 目录时不触发越界拦截。
@@ -222,3 +222,21 @@ All modifications within write set. Only `internal/verify/git_guard.go` and this
 - Repair: `04` in [04-verify-guard-repair.md](04-verify-guard-repair.md); this ticket is `needs-repair` until the repair receives independent review and proves the original acceptance terms.
 - Deferred: none; both [Medium] findings join the blocking repair.
 - Counts: 1 dual-axis invocation / 0 Fix batches dispatched / 0 recurrences.
+
+### Round 2 (repair reviewed at `bffe543`)
+
+- Fixed point: `bffe543` (original implementation `e0f045a`, parser fix `672dfff`, reviewed repair 04 `c306d53` and identity repair 05 `b0d6f28` + `cdd67a4`).
+- Fix verification: none on original ticket; the current combined code was exercised by ticket 05's full `go test -count=1 ./internal/verify ./internal/command` and `go vet ./cmd/... ./internal/...` logs, while ticket 04's five checks include the real Git binary/CLI gate. Historical original Change quadruples retain their earlier fixed point and are not rewritten.
+- Standards: none; ordinary text stdout no longer repeats the out-of-write-set path list, and the independent Standards recheck found no remaining hard breach.
+- Spec: none; the `git status` failure, Unix raw backslash mismatch and subsequent identity-probe bypasses are closed by tickets 04/05. The independent Spec recheck found no outstanding executable counterexample under design rev 3.
+- Fix changes: none; blocking findings were resolved by repair 04 and its reviewed repair 05.
+- Design returns: resolved in design revision 3 (`InspectWorkspace` returns `(WorkspaceStatus, error)`, pre/post failure exits 1 without a false check).
+- Repair: 04 and 05 both closed after independent Round 0, Standards and Spec reviews; this original ticket can now close.
+- Deferred: none.
+- Counts: 2 dual-axis invocations (the second reviews the combined repair) / 0 same-ticket Fix batches / 0 recurrences.
+
+## Completion evidence
+
+- Delivered at `e0f045a` with parser fix `672dfff`, finalized by reviewed repair commits `c306d53`, `b0d6f28`, `cdd67a4`: `flowforge verify` records Git HEAD in JSON/log/quadruple, checks all dirty/untracked paths against `Write set` using raw `-z` Git paths, blocks confirmed violations with exit 4 and `--check` reset, permits explicit override only for confirmed out-of-write-set files, and fails closed on Git inspection errors with exit 1. No public CLI argument/signature changed beyond the originally approved flags.
+- Original published checks at `e0f045a` and parser fix `672dfff`: `go test -count=1 ./internal/verify ./internal/command` and `go vet ./cmd/... ./internal/...` both exit 0 at each implementation point; Fix 5 logs `.flowforge/verify-logs/real-world-probes-and-e2e-gates/02-verify-git-snapshot-and-writeset-guard-20261203-161854.log` and `…-161902.log`. Ticket 04's five checks include real Git binary/CLI exit 1/4, plus both package tests and vet at `c306d53`; ticket 05's latest full test and vet exit 0 on final guard code (logs `05-git-identity-fail-closed-20261203-171816.log`, `…-171825.log`).
+- Review: initial Round 0 found the unquoted-brace parser gap and its recheck was zero; Round 1 found one Standards and two Spec blocking defects, repaired in ticket 04; ticket 04 Round 1's identity bypasses were repaired and independently reviewed in ticket 05; combined Round 2 Standards and Spec found zero remaining findings. No deferred findings. The design revision changed only the internal error channel and verification, with its owner recording revision 3 and all affected findings disposed through the repair chain.

@@ -13,7 +13,7 @@ flowforge:
 
 **Repair of:** 02
 **Blocked by:** None
-**Status:** needs-repair
+**Status:** closed
 **Mode:** lightweight
 
 ## Delivery
@@ -232,3 +232,21 @@ All modifications within write set. No file outside the declared four paths was 
 - Repair: ticket [05-git-identity-fail-closed.md](05-git-identity-fail-closed.md) (`05`); ticket 04 remains `needs-repair` until 05 passes independent review.
 - Deferred: none.
 - Counts: 1 dual-axis invocation / 0 Fix batches dispatched / 0 recurrences.
+
+### Round 2 (repair reviewed at `bffe543`)
+
+- Fixed point: `bffe543` (ticket 04 implementation `c306d53`, identity repair `b0d6f28` + `cdd67a4`, repair close `bffe543`).
+- Fix verification: none on original ticket; ticket 05's independently reviewed `go test -count=1 ./internal/verify ./internal/command` and `go vet ./cmd/... ./internal/...` logs cover the identity error path on current code. The original ticket 04's five full checks remain attributed to `c306d53`; its real Git/CLI script is unaffected by the scoped identity parser correction, and the current package test covers the combined code.
+- Standards: none; the Round 1 [High] retry false-positive is corrected by ticket 05 and the independent Standards reviewer confirmed the repaired code.
+- Spec: none; the Round 1 [High] missing-Git bypass is corrected by ticket 05. The independent Spec reviewer found no remaining failure-closure bypass for the specified paths.
+- Fix changes: none; substantive issues were handled by repair ticket 05.
+- Design returns: none, revision 3 remains applicable.
+- Repair: ticket 05 closed with independent Round 0 zero gaps and Standards/Spec no findings.
+- Deferred: none.
+- Counts: 2 dual-axis invocations (the second reviewed the combined repair) / 0 same-ticket Fix batches / 0 recurrences.
+
+## Completion evidence
+
+- Delivered at `c306d53` plus independently reviewed repair `cdd67a4`: `InspectWorkspace` propagates Git status/HEAD/ticket read errors; pre-run errors stop command execution, post-run errors keep the log while leaving selected Changes unchecked and return 1; Unix raw backslash stays literal, ordinary text stdout shows only the violation count while stderr names paths, JSON stdout keeps its structured list. Ticket 05 closes the additional identity probe bypass.
+- Actual ticket 04 verification at `c306d53`: two targeted tests, full `go test -count=1 ./internal/verify ./internal/command`, `go vet ./cmd/... ./internal/...`, and the real Git/CLI script all exit 0; full logs are `.flowforge/verify-logs/real-world-probes-and-e2e-gates/04-verify-guard-repair-20261203-165525.log`, `…-165529.log`, `…-165533.log`, `…-165539.log`, `…-165542.log`. The script observes corrupt-index exit 1 with no Change checked, a confirmed write-set violation exit 4, and correct stdout/stderr separation.
+- On the combined final identity code, ticket 05's `go test -count=1 ./internal/verify ./internal/command` and `go vet ./cmd/... ./internal/...` also exit 0 (logs `05-git-identity-fail-closed-20261203-171816.log`, `…-171825.log`). Independent Round 0 found zero delivery gaps for ticket 04; its first dual-axis review found two High identity paths, both corrected by ticket 05, whose own dual-axis review and combined repair-chain recheck found no remaining findings. No deferred items or design deviations.
