@@ -105,7 +105,7 @@ Record only what this round actually produced: real results, the differential or
 
 #### 3e. Stop
 
-Confirm that every Done and verify acceptance item now holds valid evidence: a check actually run this round, or an earlier result the effective verification entry identifies for reuse, cited precisely enough for review to confirm it. You do not judge reuse yourself. Do not invoke `flowforge-review`. Do not write Completion evidence. Do not change `**Status:**`. Commit the implementation work as a separate commit before review and return; review consumes a real commit SHA, never a long-lived dirty worktree that mixes proposals. The review agent will pick up from the Implementation note.
+Confirm that every Done and verify acceptance item now holds valid evidence: a check actually run this round, or an earlier result the effective verification entry identifies for reuse, cited precisely enough for review to confirm it. You do not judge reuse yourself. Do not invoke `flowforge-review`. Do not write Completion evidence. Do not change `**Status:**`. An implementation ticket must have a separate commit before review, so commit the implementation work and return; review consumes a real commit SHA, never a long-lived dirty worktree that mixes proposals, and concurrent cross-proposal edits require an independent branch or worktree. The review agent will pick up from the Implementation note.
 
 ### 4. Full mode
 
@@ -121,7 +121,7 @@ Classify discoveries immediately:
 
 #### 4a. Review one fixed change set
 
-Invoke `flowforge-review` with a resolvable fixed point, an explicit committed or working-tree diff scope, and the effective specification links/revisions. Keep Standards and Specification findings separate.
+Invoke `flowforge-review` with a resolvable fixed point, an explicit committed diff scope (a working-tree snapshot only for a non-implementation deliverable), and the effective specification links/revisions. Keep Standards and Specification findings separate.
 
 Resolve every finding by correction or an authority-owned disposition. A Specification finding that means required delivery is absent keeps the affected ticket open until corrected, or until the requirement/design owner explicitly rescopes the effective specification or grants an exact reasoned waiver. Creating a follow-up alone is not resolution; it can permit close only when its recorded blocking relationship prevents premature close, or the applicable authority explicitly accepts the finding as nonblocking. In full mode, Review returns its findings and the Implement owner writes Completion evidence, closes the ticket, and publishes the next frontier; an independent Review session owns those closeout actions only when it is reviewing a separate lightweight implementation.
 

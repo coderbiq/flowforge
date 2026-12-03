@@ -18,13 +18,13 @@ Resolve `<docs_dir>` from `.flowforge/config.yaml` (default `docs`). The issue t
 
 ### 1. Pin the fixed point and scope
 
-Use the resolvable fixed point supplied by the implementation owner or user (commit, branch, tag, or merge-base). If none was supplied, ask for it. Record whether the scope is committed history or the current working tree.
+Use the resolvable fixed point supplied by the implementation owner or user (commit, branch, tag, or merge-base). If none was supplied, ask for it. Record whether the scope is committed history or the current working tree; a working-tree scope is legal only for a non-implementation deliverable.
 
 For committed scope, capture `git diff <fixed-point>...HEAD` and `git log <fixed-point>..HEAD --oneline`. For working-tree scope, capture `git diff <fixed-point>` plus the explicit list/content of untracked files in scope. Both agents review the same captured scope.
 
 Confirm the fixed point resolves and the complete scoped diff is non-empty. A bad ref, omitted untracked file, or empty scope fails here.
 
-The `- Fixed point:` line in Review rounds names a specific commit SHA. A long-lived uncommitted worktree spanning proposals is not a fixed point: a working-tree scope is reviewable only as a complete captured snapshot with its untracked files listed, and it still has to become a commit before closeout.
+The `- Fixed point:` line in Review rounds names a specific commit SHA. An implementation ticket must have a separate commit before review, so a long-lived uncommitted worktree spanning proposals is not a fixed point — and an independent WIP read-only review cannot serve as an implementation ticket's Fixed point either. A complete captured snapshot with its untracked files listed stays reviewable only for a non-implementation deliverable, and it still has to become a commit before closeout. Keep concurrent work isolated: concurrent cross-proposal edits require an independent branch or worktree, never one dirty tree shared between proposals.
 
 Resolve invocation ownership before reviewing: which session owns the round decides who may write artifacts.
 

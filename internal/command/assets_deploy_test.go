@@ -871,6 +871,53 @@ func TestRealWorldProbesAndE2EGatesContracts(t *testing.T) {
 			}
 		})
 	}
+
+	// These two clauses must be present in every asset that governs the
+	// handoff. The existing checks above retain their original coverage.
+	for _, clause := range []struct {
+		name    string
+		phrases []string
+		paths   []string
+	}{
+		{
+			name:    "cross-proposal isolation",
+			phrases: []string{"concurrent cross-proposal edits require an independent branch or worktree"},
+			paths: []string{
+				"skills/flowforge-implement/SKILL.md",
+				"skills/flowforge-review/SKILL.md",
+				"skills/_shared/ARTIFACT-CONTRACT.md",
+				"agents/issue-tracker.md",
+			},
+		},
+		{
+			name: "implementation fixed point and WIP exception",
+			phrases: []string{
+				"implementation ticket must have a separate commit before review",
+				"independent WIP read-only review cannot serve as an implementation ticket's Fixed point",
+			},
+			paths: []string{
+				"skills/flowforge-review/SKILL.md",
+				"skills/_shared/ARTIFACT-CONTRACT.md",
+				"agents/issue-tracker.md",
+			},
+		},
+	} {
+		t.Run(clause.name, func(t *testing.T) {
+			for _, path := range clause.paths {
+				var body string
+				if strings.HasPrefix(path, "skills/") {
+					body = readSkillBody(t, strings.TrimPrefix(path, "skills/"))
+				} else {
+					body = readFileString(t, filepath.Join("..", "..", "assets", filepath.FromSlash(path)))
+				}
+				for _, phrase := range clause.phrases {
+					if !strings.Contains(body, phrase) {
+						t.Errorf("assets/%s missing clause %q (%s)", path, phrase, clause.name)
+					}
+				}
+			}
+		})
+	}
 }
 
 // TestConvergenceAndPlainCommsContracts locks the per-round non-blocking

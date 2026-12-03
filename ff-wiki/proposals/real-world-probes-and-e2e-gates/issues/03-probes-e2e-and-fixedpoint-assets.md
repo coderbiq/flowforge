@@ -56,6 +56,11 @@ flowforge:
   - exit: 0
   - output: (no output) [head=bad5ca6] (log: .flowforge/verify-logs/real-world-probes-and-e2e-gates/03-probes-e2e-and-fixedpoint-assets-20261203-173628.log)
   - artifact: assets/skills/flowforge-review/SKILL.md
+- [x] 5. Fix: 在既有写集 `assets/skills/_shared/ARTIFACT-CONTRACT.md`、`assets/agents/issue-tracker.md`、`assets/skills/flowforge-implement/SKILL.md` 和 `assets/skills/flowforge-review/SKILL.md` 明确跨提案并行改动须使用独立分支或 worktree；修正 Review 对实施票的送审门槛为先提交明确 commit SHA，完整工作树快照仅适用于非实施交付的只读审查，不可充当票据实施的 `Fixed point`。由独立 Plan 测试作者在 `internal/command/assets_deploy_test.go:TestRealWorldProbesAndE2EGatesContracts` 增加条款断言；同步嵌入副本。
+  - cmd: go vet ./cmd/... ./internal/...
+  - exit: 0
+  - output: (no output) [head=d06159f] (log: .flowforge/verify-logs/real-world-probes-and-e2e-gates/03-probes-e2e-and-fixedpoint-assets-20261203-174713.log)
+  - artifact: assets/skills/flowforge-implement/SKILL.md
 
 ## Constraints
 
@@ -159,3 +164,64 @@ The group's first three runs were invoked through `flowforge verify ... --change
 **Write-set compliance:** All modifications within write set — six asset files plus the ticket itself; no `*_test.go` was edited, and root `AGENTS.md`, root `.gitignore`, `ff-wiki/proposals/closed/`, and every other tracked file are untouched.
 
 **Not done here (by contract):** no review, no `**Status:**` change, no Completion evidence, no journal write, no proposal close, no push. `bin/flowforge` was built only to run the repo's current `verify` (the installed CLI predates the write-set guard).
+
+### Round 0 Fix 5 execution confirmation
+
+- **Group:** the single `Fix verification` publication governing Change 5 at `d06159f` (Review rounds, Round 0), run once in its stated order: `make sync-assets`; `diff -rq assets internal/command/assets` → exit `0`, no differences; `go test -count=1 ./internal/...` → every package green, including `TestRealWorldProbesAndE2EGatesContracts`; `go vet ./cmd/... ./internal/...` → exit `0`; and the ticket's zero-host-information `grep -rnE "MacBook|10\.11\.12\.20|/vol3/1000|362ff5b9|410de0de|/Users/" assets/` → expected exit `1` with empty output, a success observed as zero matches and never claimed as exit `0`.
+- **Failure conditions that send the work back:** any difference between `assets/` and `internal/command/assets/`; any red package or clause; any `go vet` diagnostic; any host-identifying match under `assets/`; a named command that does not exist. Write set for this round: `assets/skills/_shared/ARTIFACT-CONTRACT.md`, `assets/agents/issue-tracker.md`, `assets/skills/flowforge-implement/SKILL.md`, `assets/skills/flowforge-review/SKILL.md`, and this ticket (Review rounds' Fix verification). No `*_test.go` may be edited: the two new clause groups in `TestRealWorldProbesAndE2EGatesContracts` are Plan's pre-authored assertions, present in the worktree as a preset, and this round only makes their exact phrases land in the assets they name (`concurrent cross-proposal edits require an independent branch or worktree`; `implementation ticket must have a separate commit before review`; `independent WIP read-only review cannot serve as an implementation ticket's Fixed point`). A preset phrase that contradicts requirements rev1 / design rev1 §2.1, or any command failure, is a `STATUS: BLOCKED` return to the main session — never bypassed, never a test edit.
+- **Exceptions carried:** the grep's expected exit `1` is recorded by hand in the quadruple shape (Commands 2–4 run through `flowforge verify --check`). Earlier `d06159f` logs stay historical only: asset text and assertions change, so the published checks rerun at this fixed point. Change 5 is a delivery `Changes` item, not a `Fix:` item, so `fix-change-sprawl` numbering is unaffected.
+
+### Round 0 Fix 5 result
+
+**Changes completed:** 5. Changes 1–4 keep their `bad5ca6` quadruples as history; nothing in them was re-run or rewritten.
+
+**Commands run, in the published order.** Commands 2–4 were invoked as `./bin/flowforge verify <ticket> --changes 5 --artifact <path> --check -- <cmd>`; the Change's inline quadruple is restated by each run, so it shows the last one (`go vet`) and the first two runs are recorded here with their log pointers.
+
+1. `make sync-assets` — exit `0` (`rm -rf internal/command/assets`; `cp -R assets internal/command/assets`), then
+   - cmd: `diff -rq assets internal/command/assets`
+   - exit: 0
+   - output: (no output) [head=d06159f] (log: .flowforge/verify-logs/real-world-probes-and-e2e-gates/03-probes-e2e-and-fixedpoint-assets-20261203-174647.log)
+   - artifact: assets/skills/flowforge-review/SKILL.md
+2. `go test -count=1 ./internal/...` — **first attempt exit `1`** (repair round 1 of 5). The preset assertion the round must satisfy, not a test defect:
+   - cmd: `go test -count=1 ./internal/...`
+   - exit: 1
+   - output (verbatim):
+     ```
+     --- FAIL: TestRealWorldProbesAndE2EGatesContracts (0.00s)
+         --- FAIL: TestRealWorldProbesAndE2EGatesContracts/cross-proposal_isolation (0.00s)
+             assets_deploy_test.go:915: assets/skills/_shared/ARTIFACT-CONTRACT.md missing clause "concurrent cross-proposal edits require an independent branch or worktree" (cross-proposal isolation)
+     FAIL	flowforge/internal/command	4.318s
+     ```
+   - artifact: internal/command/assets_deploy_test.go
+   - cause: the clause existed only with a sentence-initial capital `Concurrent` in `ARTIFACT-CONTRACT.md`; the fix joined it to the preceding sentence with `;` so the phrase lands verbatim, then `make sync-assets` re-ran. Second attempt after that single repair:
+   - cmd: `go test -count=1 ./internal/...`
+   - exit: 0
+   - output: 6 `ok` package lines, 0 `FAIL` (`ok  flowforge/internal/command  4.370s`); log: .flowforge/verify-logs/real-world-probes-and-e2e-gates/03-probes-e2e-and-fixedpoint-assets-20261203-174705.log) [head=d06159f]
+   - artifact: internal/command/assets_deploy_test.go
+3. Static analysis:
+   - cmd: `go vet ./cmd/... ./internal/...`
+   - exit: 0
+   - output: (no output) [head=d06159f] (log: .flowforge/verify-logs/real-world-probes-and-e2e-gates/03-probes-e2e-and-fixedpoint-assets-20261203-174713.log)
+   - artifact: assets/skills/flowforge-implement/SKILL.md
+4. Zero host-information leak — hand-recorded, per the skill's exception, because the expected exit is `1`:
+   - cmd: `grep -rnE "MacBook|10\.11\.12\.20|/vol3/1000|362ff5b9|410de0de|/Users/" assets/`
+   - exit: 1 (expected — zero matches; measured as 0 bytes of output, never claimed as exit `0`)
+   - output: (no output) (log: .flowforge/verify-logs/real-world-probes-and-e2e-gates/03-probes-e2e-and-fixedpoint-assets-leakscan-r0fix5.log)
+   - artifact: assets/agents/issue-tracker.md
+
+**Clause landing.** `concurrent cross-proposal edits require an independent branch or worktree` now appears verbatim in `flowforge-implement/SKILL.md` (§3e), `flowforge-review/SKILL.md` (§1 fixed point), `_shared/ARTIFACT-CONTRACT.md` (`Commits, fixed points, and the write-set guard`) and `agents/issue-tracker.md` (`Intermediate state, waves, and commit boundary`). `implementation ticket must have a separate commit before review` and `independent WIP read-only review cannot serve as an implementation ticket's Fixed point` appear verbatim in the review asset, the shared contract and the tracker. All relative links and anchors are untouched, so `TestPackagedSkillPointersResolve` stays green inside the passing package.
+
+**Files modified:** `assets/skills/flowforge-review/SKILL.md` (§1 now limits a working-tree scope to a non-implementation deliverable and states the commit-before-review gate), `assets/skills/_shared/ARTIFACT-CONTRACT.md` (`Commits, fixed points, and the write-set guard`; the reuse definition now reads `A fixed point for an implementation ticket is a commit, never a working-tree snapshot`), `assets/agents/issue-tracker.md` (commit-boundary bullet), `assets/skills/flowforge-implement/SKILL.md` (§3e commit gate; §4a review invocation now names a committed scope with a working-tree snapshot only for a non-implementation deliverable). `internal/command/assets/` was regenerated by `make sync-assets` and stays `.gitignore`d.
+
+**Deviation disclosed for review:** the two phrases the round was chartered to add are stated once per asset; the §1 scope line, the shared reuse definition and the implement §4a invocation line were edited beyond those two sentences because leaving them unchanged would keep the same contradiction (a worktree snapshot accepted as an implementation ticket's fixed point) in the same four assets. No responsibility, interface, or verification-strategy change; no `*_test.go` edited.
+
+**Write-set compliance:** All modifications within write set — the four named assets and this ticket; `internal/command/assets_deploy_test.go` is Plan's preset and was neither edited nor reformatted by this round.
+
+## Review rounds
+
+### Round 0
+
+- Gaps: 2 (partial 1: requirement rev1 cross-proposal parallel changes lack independent branch/worktree instruction; contradicts 1: review asset still allows an implementation ticket's working-tree snapshot before its required pre-review commit). Missing 0, unrequested 0.
+- Disposition: Fix Change 5 within the six approved managed assets and existing contract test; no design return or scope change.
+- Escalated to dual axes: no — returned to implementer.
+- Fix verification (Change 5 at `d06159f`): Plan test author adds assertions in `internal/command/assets_deploy_test.go` for independent branch/worktree on cross-proposal concurrent edits and pre-review committed SHA for implementation ticket, while preserving valid read-only review of unrelated WIP code. Implementer edits only `assets/skills/_shared/ARTIFACT-CONTRACT.md`, `assets/agents/issue-tracker.md`, `assets/skills/flowforge-implement/SKILL.md`, `assets/skills/flowforge-review/SKILL.md` and this ticket; then runs `make sync-assets` followed by one `diff -rq assets internal/command/assets` (exit 0), one `go test -count=1 ./internal/...` (all green), one `go vet ./cmd/... ./internal/...` (exit 0), and the ticket's zero-host-information `grep -rnE "MacBook|10\\.11\\.12\\.20|/vol3/1000|362ff5b9|410de0de|/Users/" assets/` (expected exit 1, empty output); save exact command/result/log pointers with `flowforge verify` where exit 0, hand-record the expected nonzero grep as a zero-match observation. Earlier logs at `d06159f` stay historical only: asset text and assertions change, so the published checks must rerun. No additional test scaffold or change to verification strategy. Any edit outside the approved Write set returns to Review before verification.
