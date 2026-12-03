@@ -785,3 +785,63 @@ func markdownHasAnchor(body, wanted string) bool {
 	}
 	return false
 }
+
+// TestConvergenceAndPlainCommsContracts locks the per-round non-blocking
+// `[Low]` convergence rules, the anti-verification-bloat red line, and the
+// two-layer human-facing communication rule shipped in assets/.
+func TestConvergenceAndPlainCommsContracts(t *testing.T) {
+	readAsset := func(t *testing.T, rel string) string {
+		t.Helper()
+		data, err := os.ReadFile(filepath.Join("..", "..", "assets", filepath.FromSlash(rel)))
+		if err != nil {
+			t.Fatalf("read assets/%s: %v", rel, err)
+		}
+		return string(data)
+	}
+
+	for _, tc := range []struct {
+		path    string
+		clauses []string
+	}{
+		{"skills/flowforge-review/SKILL.md", []string{
+			"Deferred:", "review-round-cap", "Round 2", "needs-repair", "verification-artifact-bloat",
+		}},
+		{"skills/_shared/ARTIFACT-CONTRACT.md", []string{
+			"Deferred:", "review-round-cap", "fix-change-sprawl", "verification-artifact-bloat",
+			"flowforge verify", ".flowforge/verify-logs/",
+		}},
+		{"skills/flowforge-implement/SKILL.md", []string{
+			"fix-change-sprawl", "verification-artifact-bloat", "flowforge verify", ".flowforge/verify-logs/",
+		}},
+		{"agents/issue-tracker.md", []string{
+			"Deferred:", "review-round-cap", "fix-change-sprawl", "verification-artifact-bloat",
+			"target: cli-convergence-gates",
+		}},
+		{"subagents/flowforge-reviewer.md", []string{"Severity labels", "[Low]", "Deferred"}},
+		{"subagents/flowforge-reviewer-lite.md", []string{"Severity labels", "[Low]", "Deferred"}},
+		{"AGENTS.md", []string{
+			"## Human-facing communication", "Never hand the user an unexplained internal term",
+		}},
+	} {
+		t.Run(tc.path, func(t *testing.T) {
+			body := readAsset(t, tc.path)
+			for _, needle := range tc.clauses {
+				if !strings.Contains(body, needle) {
+					t.Errorf("assets/%s missing convergence/plain-comms clause %q", tc.path, needle)
+				}
+			}
+		})
+	}
+
+	for _, skill := range []string{
+		"flowforge-align", "flowforge-solution-design", "flowforge-plan",
+		"flowforge-review", "flowforge-roadmap", "flowforge-handoff",
+	} {
+		body := readSkillBody(t, filepath.Join(skill, "SKILL.md"))
+		for _, needle := range []string{"plain business language", "Human-facing communication"} {
+			if !strings.Contains(body, needle) {
+				t.Errorf("%s/SKILL.md must carry the plain-language reporting rule (%q)", skill, needle)
+			}
+		}
+	}
+}

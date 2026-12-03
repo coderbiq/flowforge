@@ -15,3 +15,5 @@ Do not duplicate content already captured in other artifacts. Link the current r
 Redact any sensitive information, such as API keys, passwords, or personally identifiable information.
 
 If the user passed arguments, treat them as a description of what the next session will focus on and tailor the doc accordingly.
+
+Report the outcome to the user in plain business language: what visibly changed, what is actually blocked, and what each option costs. Keep FlowForge terms exact inside artifacts and CLI output; explain them when they appear in user-facing prose (`## Human-facing communication` in `AGENTS.md`).

@@ -96,3 +96,5 @@ One event is one flow mapping in the `events` list; `journal record` appends it 
 Return the authority link and revision, requirement decisions changed this run, scoped unknowns/waivers, affected areas, and the next owner. Every requirement question that changes the solution space is resolved, explicitly scoped, or waived with a reason.
 
 Keep `CONTEXT.md` glossary-only and ADRs sparse. MUST NOT persist `requirements-ready`, choose implementation architecture, create ticket decomposition, or pad authority with template prose.
+
+Report the outcome to the user in plain business language: what visibly changed, what is actually blocked, and what each option costs. Keep FlowForge terms exact inside artifacts and CLI output; explain them when they appear in user-facing prose (`## Human-facing communication` in `AGENTS.md`).

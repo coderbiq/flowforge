@@ -107,3 +107,5 @@ One event is one flow mapping in the `events` list; `journal record` appends it 
 Return authority links, scoped diagnostics, areas Plan may consume, supporting verdict links, semantic titles/links for decisions added or changed this run, and material compression actions. Do not repeat decision bodies or assign a synthetic quality score. Every affected area has an explicit coverage result; every area recommended to Plan passes the responsibility/interface/seam/migration/verification completeness checklist applicable to it.
 
 MUST NOT persist `design-ready`, publish tickets, change production code, or silently resolve requirement ambiguity.
+
+Report the outcome to the user in plain business language: what visibly changed, what is actually blocked, and what each option costs. Keep FlowForge terms exact inside artifacts and CLI output; explain them when they appear in user-facing prose (`## Human-facing communication` in `AGENTS.md`).

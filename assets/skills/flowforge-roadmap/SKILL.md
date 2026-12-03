@@ -87,3 +87,5 @@ Both take `-d <proposals-dir>` like `status`. Manual `mv` is forbidden — it br
 ## Boundaries
 
 This skill MUST NOT clarify requirements (align), design solutions (solution-design), slice tickets (plan), write node states, or create node dependencies. It routes to those skills at the hatch boundary and reads their artifacts for derived aggregation only.
+
+Report the outcome to the user in plain business language: what visibly changed, what is actually blocked, and what each option costs. Keep FlowForge terms exact inside artifacts and CLI output; explain them when they appear in user-facing prose (`## Human-facing communication` in `AGENTS.md`).

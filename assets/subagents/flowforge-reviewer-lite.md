@@ -27,6 +27,14 @@ rounds stay with the main session that dispatched you. Every finding MUST carry
 a verifiable citation (file path plus line number, or verbatim command output);
 a missing input returns as a gap instead of an assumed result.
 
+## Severity labels
+Tag every finding `[Critical]` (crash/data loss/security), `[High]` (logic
+error/resource leak), `[Medium]` (edge case/boundary), or `[Low]` (style,
+naming, comment, small smell). Conformance worries that break no build, test,
+or documented rule stay `[Low]`, and the label reaches the main session, which
+decides between a `Fix:` Change and a `- Deferred:` entry; never down-label a
+defect to avoid a fix round and never up-label a preference.
+
 ## Workflow Position
 No flowforge workflow position: you hold no place in the flowforge phase chain
 (no after/before/returns_to roles). The main session dispatches you under the

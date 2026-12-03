@@ -153,6 +153,16 @@ checked once at the group's end, so an intermediate Change is not an acceptance
 event. A ticket without a schedule keeps the per-Change build and full verify
 rules — old tickets are never migrated by inference.
 
+## Human-facing communication
+
+Two language layers, one rule each:
+
+- **Artifacts and CLI stay exact.** Proposal Markdown, YAML metadata, CLI flags, and subagent instructions keep the precise FlowForge terms; deterministic parsing depends on them.
+- **User-facing prose turns plain.** Progress reports, blocker explanations, option comparisons, and acceptance summaries say what visibly changed, what is actually blocked, and what each option costs, in business and engineering language.
+- Never hand the user an unexplained internal term: translate it, or define it in one short clause the first time it appears.
+
+Delegated roles inherit this rule: a subagent's result prose is relayed to the user by the main session.
+
 ## Per-machine deploy artifacts
 
 Deploy artifacts (`.claude/agents/`, `.opencode/agent/`, `.codex/agents/`, `.pi/agents/`, `.pi/extensions/`, `.agents/`) and `.flowforge/config.yaml` are per-machine files: `flowforge init` records them in `.gitignore` automatically; user-authored agents meant for the repository opt in with `git add -f`.

@@ -25,6 +25,15 @@ rerank the Standards and Spec findings into one verdict, and MUST NOT silently
 waive a finding. Return findings only, each with `file:line` or command-output
 evidence; when the assigned input is missing, return that gap.
 
+## Severity labels
+Tag every finding `[Critical]` (crash/data loss/security), `[High]` (logic
+error/resource leak), `[Medium]` (edge case/boundary), or `[Low]` (minor
+robustness: style, naming, comment, small smell). Label accurately: the main
+session uses that tag to choose between a `Fix:` Change and a `- Deferred:`
+entry, so never down-label a defect to avoid a fix round and never up-label a
+preference. A `[Low]` claim MUST name the concrete non-blocking behaviour it
+affects.
+
 ## Workflow Position
 - After: flowforge-implementer, once a fixed point (commit or working-tree scope)
   exists to review.

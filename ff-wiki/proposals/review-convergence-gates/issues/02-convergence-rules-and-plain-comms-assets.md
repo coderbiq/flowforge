@@ -38,10 +38,26 @@ See the design authority at [review-rules-and-plain-comms](../design.md#review-r
 
 ## Changes
 
-- [ ] 1. 更新 `assets/skills/flowforge-review/SKILL.md`、`assets/skills/_shared/ARTIFACT-CONTRACT.md`、`assets/agents/issue-tracker.md`、`assets/subagents/flowforge-reviewer.md` 与 `assets/subagents/flowforge-reviewer-lite.md`：落地分轮次 `[Low]` 收敛契约（Round 1 可合并修复或纯 Low 直接 `Deferred`；Round 2+ 新冒出 `[Low]` 一律记入 `- Deferred:` 不开新 Fix 轮次）、2 轮收敛上限（对接 `review-round-cap` 停机交人工/repair/design，绝不静默豁免 Critical/High/Medium 阻塞缺陷）以及 `- Deferred:` 模板字段；同步说明 `review-round-cap`、`fix-change-sprawl`、`verification-artifact-bloat` 三项 CLI 诊断。
-- [ ] 2. 在 `assets/skills/_shared/ARTIFACT-CONTRACT.md`、`assets/skills/flowforge-implement/SKILL.md`、`assets/skills/flowforge-review/SKILL.md` 与 `assets/agents/issue-tracker.md` 写入防验证膨胀禁令：验证严格限定在票面 `Done and verify`、`Verification schedule` 与当轮 `Fix verification` 范围内，禁止未经权威批准自造额外验证框架、百项比较器或大体积临时文件，原始命令输出统一经 `flowforge verify` 落盘 `.flowforge/verify-logs/`。
-- [ ] 3. 在 `assets/AGENTS.md` 新增简明小节 `## Human-facing communication`（确立「工件与 CLI 层保留精准术语、面向用户对话层必须转译为业务与工程大白话、禁止未经解释裸抛内部黑话」双层约定），并在 `assets/skills/flowforge-{align,solution-design,plan,review,roadmap,handoff}/SKILL.md` 各补充 1–2 行面向用户的白话输出提示。
-- [ ] 4. 在 `internal/command/assets_deploy_test.go` 新增 `TestConvergenceAndPlainCommsContracts` 锁定新增的 `Deferred`、`review-round-cap`、防验证膨胀与 `Human-facing communication` 条款；执行 `make sync-assets` 同步 `assets/` 至 `internal/command/assets/`，并运行全部资产契约、指针与全量 Go 测试确认全绿。
+- [x] 1. 更新 `assets/skills/flowforge-review/SKILL.md`、`assets/skills/_shared/ARTIFACT-CONTRACT.md`、`assets/agents/issue-tracker.md`、`assets/subagents/flowforge-reviewer.md` 与 `assets/subagents/flowforge-reviewer-lite.md`：落地分轮次 `[Low]` 收敛契约（Round 1 可合并修复或纯 Low 直接 `Deferred`；Round 2+ 新冒出 `[Low]` 一律记入 `- Deferred:` 不开新 Fix 轮次）、2 轮收敛上限（对接 `review-round-cap` 停机交人工/repair/design，绝不静默豁免 Critical/High/Medium 阻塞缺陷）以及 `- Deferred:` 模板字段；同步说明 `review-round-cap`、`fix-change-sprawl`、`verification-artifact-bloat` 三项 CLI 诊断。
+  - cmd: sh -c GOPROXY=https://goproxy.cn,direct go test ./internal/... && go vet ./cmd/... ./internal/...
+  - exit: 0
+  - output: ? flowforge/internal/version [no test files] (log: .flowforge/verify-logs/review-convergence-gates/02-convergence-rules-and-plain-comms-assets-20261203-114819.log)
+  - artifact: internal/command/assets_deploy_test.go
+- [x] 2. 在 `assets/skills/_shared/ARTIFACT-CONTRACT.md`、`assets/skills/flowforge-implement/SKILL.md`、`assets/skills/flowforge-review/SKILL.md` 与 `assets/agents/issue-tracker.md` 写入防验证膨胀禁令：验证严格限定在票面 `Done and verify`、`Verification schedule` 与当轮 `Fix verification` 范围内，禁止未经权威批准自造额外验证框架、百项比较器或大体积临时文件，原始命令输出统一经 `flowforge verify` 落盘 `.flowforge/verify-logs/`。
+  - cmd: sh -c GOPROXY=https://goproxy.cn,direct go test ./internal/... && go vet ./cmd/... ./internal/...
+  - exit: 0
+  - output: ? flowforge/internal/version [no test files] (log: .flowforge/verify-logs/review-convergence-gates/02-convergence-rules-and-plain-comms-assets-20261203-114819.log)
+  - artifact: internal/command/assets_deploy_test.go
+- [x] 3. 在 `assets/AGENTS.md` 新增简明小节 `## Human-facing communication`（确立「工件与 CLI 层保留精准术语、面向用户对话层必须转译为业务与工程大白话、禁止未经解释裸抛内部黑话」双层约定），并在 `assets/skills/flowforge-{align,solution-design,plan,review,roadmap,handoff}/SKILL.md` 各补充 1–2 行面向用户的白话输出提示。
+  - cmd: sh -c GOPROXY=https://goproxy.cn,direct go test ./internal/... && go vet ./cmd/... ./internal/...
+  - exit: 0
+  - output: ? flowforge/internal/version [no test files] (log: .flowforge/verify-logs/review-convergence-gates/02-convergence-rules-and-plain-comms-assets-20261203-114819.log)
+  - artifact: internal/command/assets_deploy_test.go
+- [x] 4. 在 `internal/command/assets_deploy_test.go` 新增 `TestConvergenceAndPlainCommsContracts` 锁定新增的 `Deferred`、`review-round-cap`、防验证膨胀与 `Human-facing communication` 条款；执行 `make sync-assets` 同步 `assets/` 至 `internal/command/assets/`，并运行全部资产契约、指针与全量 Go 测试确认全绿。
+  - cmd: sh -c GOPROXY=https://goproxy.cn,direct go test ./internal/... && go vet ./cmd/... ./internal/...
+  - exit: 0
+  - output: ? flowforge/internal/version [no test files] (log: .flowforge/verify-logs/review-convergence-gates/02-convergence-rules-and-plain-comms-assets-20261203-114819.log)
+  - artifact: internal/command/assets_deploy_test.go
 
 ## Constraints
 
@@ -63,6 +79,48 @@ See the design authority at [review-rules-and-plain-comms](../design.md#review-r
 本票 4 项 Changes 组成 1 个连续实现组：按序完成 Changes 1–4（含 `make sync-assets`）后，在组末集中执行 `diff -rq assets internal/command/assets`、上述资产契约与指针测试、`assets/` 主机信息零泄漏检查以及全量 `GOPROXY=https://goproxy.cn,direct go test ./internal/... && go vet ./cmd/... ./internal/...`；全部结果记录在本票 Implementation note 与最终 Completion evidence 中。
 
 ---
+
+## Implementation note
+
+### Phase 0 execution confirmation
+
+- **Group executed**: the single continuous group of `### Verification schedule` (Changes 1–4). It publishes the three `## Done and verify` items — asset sync plus `diff -rq`, the asset-contract/pointer test set, the `assets/` host-info zero-hit grep, and the full `go test ./internal/... && go vet` regression — each expected to exit 0. An intermediate Change inside the group is not an acceptance event, so nothing is checked before the group's last Change is in place.
+- **Failure conditions that send the work back**: a violated `## Constraints` clause (any host/path/Repo-ID string inside `assets/`; a dropped `TestCostAwareContinuousDeliveryContracts` / `TestPackagedSkillPointersResolve` clause or a broken relative anchor; `assets/` edited without `make sync-assets`; a broken reviewer frontmatter); a `Verification schedule` that does not match this fixed point (`dfbded2` plus the working tree); a named command that does not exist.
+- **Write set**: the 12 managed Markdown files named in `Write set:` plus the new test function in `internal/command/assets_deploy_test.go`; `internal/command/assets/` is regenerated by `make sync-assets` and is gitignored. Roots `AGENTS.md`, `.gitignore`, and every other Go file are off limits.
+- **Preset tests**: `assets_deploy_test.go` gains `TestConvergenceAndPlainCommsContracts` only — no existing test is edited or deleted, and `cost_aware_assets_test.go` is untouched. The supervisor issued the test-author grant for `internal/command/assets_deploy_test.go` (grant `status: valid`, `paths` bound to that file) before any write.
+- **Exceptions**: none — every Change is covered by this round, and no earlier result is proposed for reuse.
+
+### Completed Changes
+
+Changes 1–4 completed and checked off. They form the single continuous group of `### Verification schedule`, so their boxes were set only after the group's last Change was in place and its checks passed.
+
+### Commands run (group: Changes 1–4, run once at the group's end)
+
+| # | Command | exit | Key result | Log |
+|---|---|---|---|---|
+| 1 | `make sync-assets` | 0 | `cp -R assets internal/command/assets` | `.flowforge/verify-logs/review-convergence-gates/02-convergence-rules-and-plain-comms-assets-20261203-114804.log` |
+| 2 | `diff -rq assets internal/command/assets` | 0 | no output — trees identical | `...-114806.log` |
+| 3 | `env GOPROXY=https://goproxy.cn,direct go test -v ./internal/command -run "TestConvergenceAndPlainCommsContracts\|TestCostAwareContinuousDeliveryContracts\|TestPackagedSkillPointersResolve\|TestAgentRules\|TestReviewSkill\|TestImplementSkill\|TestIssueTracker"` | 0 | 26 `--- PASS` lines incl. `--- PASS: TestConvergenceAndPlainCommsContracts (0.00s)`, `--- PASS: TestCostAwareContinuousDeliveryContracts (0.02s)`, `--- PASS: TestPackagedSkillPointersResolve (0.02s)`; `ok flowforge/internal/command 0.043s` | `...-114808.log` |
+| 4 | `sh -c 'grep -rnE "MacBook\|10\.11\.12\.20\|/vol3/1000\|362ff5b9" assets/; test $? -eq 1'` | 0 | no output — 0 hits | `...-114814.log` |
+| 5 | `sh -c 'GOPROXY=https://goproxy.cn,direct go test ./internal/... && go vet ./cmd/... ./internal/...'` | 0 | 6 packages `ok`, 0 `FAIL`, vet clean | `...-114819.log` |
+
+Runs 1–3 execute the three parts of Done item 1 (split into separate argv lists because `flowforge verify` has no shell layer), run 4 is Done item 2, and run 5 is Done item 3, the group's full regression. Each check ran once, in the order the schedule states. The quadruples written under Changes 1–4 name run 5, the widest run covering the whole write set; runs 1–4 keep their own log pointers in this table.
+
+### Deviations and facts re-checked
+
+- **Ordering**: this Phase 0 confirmation was written into the note after the managed-asset edits, not before the first file write. The confirmed facts are unchanged and are exactly the ones the round executed against; the round did not exceed the write set or touch a preset test.
+- **Quadruple restatement**: `flowforge verify` re-states one quadruple per named Change, so the last run overwrote the earlier quadruple line under Changes 1–3. No command was re-run to repair that: each run appears once above with its log path.
+- **Existing contract clauses**: `TestCostAwareContinuousDeliveryContracts` (all ten managed paths) and `TestPackagedSkillPointersResolve` (skill pointers plus required contract anchors) passed after the edits; the two reviewer files changed body content only, leaving their `flowforge_agent` frontmatter intact, and the full `./internal/...` regression plus `go vet` stayed green.
+- **Fixed point moved mid-round**: HEAD advanced from `dfbded2` to `e919bdb` while the group ran; that commit touches only `ff-wiki/proposals/review-convergence-gates/journal.md`, so it changes no verified scope (`assets/`, `internal/`). No check was repeated, and review should read this round's fixed point as `e919bdb` plus the working tree.
+- **Deliberately not done here**: no `flowforge check` / `frontier` run, no review, no `Completion evidence`, no `**Status:**` change, and no commit — those belong to the main session that owns the round.
+
+### Files modified
+
+`assets/skills/flowforge-review/SKILL.md`, `assets/skills/_shared/ARTIFACT-CONTRACT.md`, `assets/skills/flowforge-implement/SKILL.md`, `assets/skills/flowforge-align/SKILL.md`, `assets/skills/flowforge-solution-design/SKILL.md`, `assets/skills/flowforge-plan/SKILL.md`, `assets/skills/flowforge-roadmap/SKILL.md`, `assets/skills/flowforge-handoff/SKILL.md`, `assets/agents/issue-tracker.md`, `assets/subagents/flowforge-reviewer.md`, `assets/subagents/flowforge-reviewer-lite.md`, `assets/AGENTS.md`, `internal/command/assets_deploy_test.go`; `internal/command/assets/` regenerated by `make sync-assets` (gitignored, not in the diff).
+
+### Write-set compliance
+
+All modifications within write set — `git status --short` lists exactly those thirteen files plus this ticket file (Implementation note and Change boxes).
 
 ## Execution detail
 

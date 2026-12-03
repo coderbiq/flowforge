@@ -126,6 +126,8 @@ Findings confirmable on the same fixed point are batched together: one round's F
 
 **Publish the Fix verification** in the same round record, before the Fix Changes reach the implementer. It states: the findings and their numbers with the allowed write set; the counterexample and expected result that exposes a partial fix; the checks that must actually run this round and the acceptance items they cover; the earlier evidence proposed for reuse with its version, environment, and coverage; and what expands the check (a larger diff than expected, a shared interface or configuration change, or a change in tool trust). It arranges runs and never deletes a Done and verify item. This entry is the round's effective verification entry for the implementer, resolved under the shared [effective verification entry](../_shared/ARTIFACT-CONTRACT.md#effective-verification-entry) order: it names the Fix numbers and the fixed point it governs, keeps every original acceptance item, observation method, and write set in force, and is superseded only by a newer entry for a later fixed point. Round count, elapsed time, or reviewer count never waives a finding or widens acceptance: changing acceptance behavior, its observation method, the write set, or the verification strategy stays on the existing design-return or substantive finding → repair path however much it would save.
 
+**Keep verification inside the published entry.** A round verifies against the ticket's `Done and verify`, its `Verification schedule`, and this round's `Fix verification` — nothing wider. Inventing an extra verification scaffold, a hundred-item comparator, or a large offline evidence dump needs the requirement or design authority to approve it first, and raw command output belongs in `.flowforge/verify-logs/` through `flowforge verify` so the proposal tree stays small (the CLI warns as `verification-artifact-bloat`).
+
 **Read the full run log, not just the summary.** Acceptance commands run through `flowforge verify` persist their complete output under `.flowforge/verify-logs/<feature>/<ticket-stem>-<YYYYMMDD-HHMMSS>.log`, and the ticket quotes only a single-line `output:` summary plus a `log:` pointer. When a quoted result is load-bearing for a finding, read that log file directly and compare it with the command the ticket names: the log carries warn/fail noise and the full test list the summary dropped. For evidence that names no log (a hand-run command), treat the quoted summary as the only record and say so in the finding.
 
 For each finding, classify it:
@@ -142,6 +144,13 @@ For each finding, classify it:
   - Set the original ticket's `**Status:** needs-repair`. The original enters `needs-repair` (nonterminal, non-executable) and is excluded from frontier dispatch.
   - Rewire downstream tickets that semantically depend on the original's delivery: change their `**Blocked by:**` from the original ID to the repair ticket ID. Downstream work stays blocked until the repair closes.
   - Record the repair ticket reference in the original's Review rounds as `Repair: <repair-id>`.
+
+**Converge non-blocking `[Low]` findings instead of re-reviewing them.** Severity chooses the route; the round number decides whether a new `Fix:` Change is allowed at all:
+
+- **Round 1** — `[Critical]`/`[High]`/`[Medium]` take the Fix or repair path above. A `[Low]` may ride along in the same Fix batch; when nothing blocking is left, record the pure-`[Low]` remainder in that round's `- Deferred:` and close instead of opening another Fix batch.
+- **Round 2 and later** — a new non-blocking `[Low]` (style, naming, comment, or a minor smell that changes no acceptance term and no hard standard) goes into `- Deferred:` and never becomes a new `Fix:` Change or a further review round.
+- **Round cap** — two recorded rounds by default (Round 1 review plus Round 2 repair review), aligned with the CLI `review-round-cap` gap. Unconverged blocking defects after Round 2 stop the automated loop for a user decision, `needs-repair`, or a `flowforge-solution-design` return.
+- The cap and the deferral never touch a blocking finding: every `[Critical]`/`[High]`/`[Medium]` defect still blocks closeout, and each deferred entry carries its one-line reason, so nothing is silently waived.
 
 Then record the round in the ticket's Review rounds section (after the `---` separator):
 
@@ -163,6 +172,7 @@ Then record the round in the ticket's Review rounds section (after the `---` sep
 - Fix changes: <change numbers created, or "none">
 - Design returns: <areas and reasons, or "none">
 - Repair: <repair ticket id and reason, or "none">
+- Deferred: <deferred non-blocking `[Low]` findings with a one-line reason each, or "none">
 - Counts: <review invocations / Fix batches actually dispatched / recurrences of the same problem>
 ```
 
@@ -183,6 +193,8 @@ For a separate review after a lightweight implementation, the main session that 
 Then set `**Status:** closed` in the ticket. Run `flowforge check` and `flowforge frontier` to publish the next frontier.
 
 ### 7. Return
+
+Report the outcome to the user in plain business language: what visibly changed, what is actually blocked, and what each option costs. Keep FlowForge terms exact inside artifacts and CLI output; explain them when they appear in user-facing prose (`## Human-facing communication` in `AGENTS.md`).
 
 Return the review outcome: if fix Changes were created, return the change numbers and a one-line summary so the user can dispatch the lightweight implementer. If a repair ticket was created, return the repair ticket path, the original's new `needs-repair` status, and the downstream rewiring summary. If the ticket was closed, return the evidence location, implementation reference, review dispositions, and the new frontier.
 

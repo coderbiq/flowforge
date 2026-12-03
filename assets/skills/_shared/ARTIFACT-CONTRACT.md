@@ -82,7 +82,7 @@ The source link is a relative path with an anchor (e.g. `../docs/dependency-rule
   
   A schema-managed executable ticket missing any section or carrying only placeholder content is diagnosed `execution-contract-incomplete` (gap). Plan publishes the skeleton headings; Refine Ticket fills them with facts. Implement refuses to execute a ticket with this gap regardless of `--include-gaps`.
 - **Implementation note:** written by the implementer after execution; records completed Changes, commands run and results, files modified, and write-set compliance. Not evidence—a status report for the review agent.
-- **Review rounds:** accumulates review history per round; each round records the fixed point (commit SHA), Standards/Spec findings, fix Changes created, and disposition. A clean round (zero findings) returns to the closeout owner defined below; it does not itself prove ticket closure.
+- **Review rounds:** accumulates review history per round; each round records the fixed point (commit SHA), Standards/Spec findings, fix Changes created, the `Deferred:` list of non-blocking `[Low]` findings it postponed, and disposition. A clean round (zero findings) returns to the closeout owner defined below; it does not itself prove ticket closure.
 
 ## Execution and review loop
 
@@ -96,6 +96,8 @@ When the implementer is a lightweight model and review runs as a separate sessio
 
 **Substantive finding → repair ticket:** If a finding is High/Critical, changes an execution contract or acceptance criterion, crosses the write set, or alters a boundary downstream work depends on, Review does not append it to the original ticket. Instead, it creates a new repair ticket (`**Repair of:** <original-id>`, `**Status:** open`), sets the original to `needs-repair`, rewires downstream `Blocked by` to the repair, and records the repair reference in the original's Review rounds. The repair ticket enters the frontier independently; the original stays non-executable until the repair passes its own clean review, after which the main session links the repair's evidence back to the original and closes both once their delivery conditions are satisfied. `Repair of:` is provenance, not a DAG edge.
 
+**Non-blocking `[Low]` convergence.** Severity chooses the route and the round number decides whether a new `Fix:` is allowed: Round 1 lets a `[Low]` ride along in an existing Fix batch, or be deferred with a one-line reason when nothing blocking remains; from Round 2 a new non-blocking `[Low]` always goes into that round's `- Deferred:` and never opens a new `Fix:` Change or review round. Two recorded rounds is the default cap, aligned with the CLI `review-round-cap` gap; unconverged blocking defects after it stop the automated loop for a user decision, `needs-repair`, or a design return. Deferral covers non-blocking `[Low]` only and never waives a `[Critical]`, `[High]`, or `[Medium]` finding.
+
 **Ownership.** The main workflow session owns orchestration, adjudication, and write-back: it chooses and dispatches the independent roles, aggregates their findings, publishes the round's `Fix verification` and `Fix:` Changes, records the round, and owns closeout in both modes. Round 0 and the two axes are read-only leaf invocations: each runs only the audit or axis it was dispatched with, returns cited findings, and never writes an artifact, closes a ticket, or dispatches further roles. A leaf missing its fixed point, scope, or effective specification returns that gap instead of widening the job; an owner that cannot be established returns findings without closing.
 
 Short mechanical records — a Review round line, a journal event, a disposition copied into the ticket — are written directly by the owning session, not dispatched to another role.
@@ -103,6 +105,8 @@ Short mechanical records — a Review round line, a journal event, a disposition
 Review records its review event and round completion in the proposal journal for mutating reviews. A completed review round is distinct from a closed ticket: it carries findings and dispositions, and the owning session still decides closeout. The loop above applies when implement and review are separate sessions with asymmetric capability.
 
 ## Verification ownership and reuse
+
+**Verification stays inside the published entry.** A round verifies against the ticket's `Done and verify`, its `Verification schedule`, and its governing `Fix verification` — never a self-invented extension. An extra verification scaffold, a hundred-item comparator, or a large offline evidence dump needs the requirement or design authority to approve it first. Raw command output belongs in `.flowforge/verify-logs/` through `flowforge verify`; an active proposal file above 256 KiB raises the CLI `verification-artifact-bloat` warning, and more than five `Fix:` Changes on one ticket raise `fix-change-sprawl`.
 
 **Local proof** shows one ticket's own promised behavior. **Stage proof** shows a combination of independently delivered tickets, before a release or real use that needs the whole. Both are positive: an executed observation with its command, result, fixed point, and coverage. A passing structure check, `frontier` Ready, or a terminal ticket state is not evidence.
 
