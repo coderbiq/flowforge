@@ -44,6 +44,10 @@ type Options struct {
 	TicketStem string
 	// Command is the argv to execute; it is never interpreted by a shell.
 	Command []string
+	// GitHead is the short HEAD hash captured before the command ran. It is
+	// optional: when empty (non-Git workspace, empty repository) the log header
+	// simply omits it.
+	GitHead string
 }
 
 // Result is the observable outcome of one execution.
@@ -135,6 +139,9 @@ func writeLog(opts Options, result *Result, started time.Time) (string, error) {
 	fmt.Fprintf(&b, "ts: %s\n", started.UTC().Format(time.RFC3339))
 	fmt.Fprintf(&b, "exit: %d\n", result.ExitCode)
 	fmt.Fprintf(&b, "duration: %s\n", result.Duration.Round(time.Millisecond))
+	if opts.GitHead != "" {
+		fmt.Fprintf(&b, "git_head: %s\n", opts.GitHead)
+	}
 	if result.Truncated {
 		fmt.Fprintf(&b, "truncated: true (capture capped at %d bytes)\n", MaxOutputBytes)
 	}
@@ -189,6 +196,15 @@ func createLogFile(projectRoot, dirRel, prefix string) (*os.File, string, error)
 // the result to maxLen runes, and appends ` (log: <logRelPath>)` so a reader
 // can always reach the verbatim output.
 func FormatSummary(raw, logRelPath string, maxLen int) string {
+	return FormatSummaryWithHead(raw, logRelPath, "", maxLen)
+}
+
+// FormatSummaryWithHead is FormatSummary plus the fixed point the run happened
+// at: when headSHA is non-empty the summary becomes
+// `<line> [head=<sha>] (log: <logRelPath>)`, so the evidence quadruple names the
+// exact commit the verification result belongs to. An empty headSHA keeps the
+// original FormatSummary output byte for byte.
+func FormatSummaryWithHead(raw, logRelPath, headSHA string, maxLen int) string {
 	if maxLen <= 0 {
 		maxLen = MaxSummaryLen
 	}
@@ -198,6 +214,9 @@ func FormatSummary(raw, logRelPath string, maxLen int) string {
 	line = truncateRunes(line, maxLen)
 	if line == "" {
 		line = "(no output)"
+	}
+	if headSHA != "" {
+		line += " [head=" + headSHA + "]"
 	}
 	if logRelPath == "" {
 		return line

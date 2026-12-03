@@ -37,10 +37,26 @@ flowforge:
 
 ## Changes
 
-- [ ] 1. 新建 `internal/verify/git_guard.go`：实现 `WorkspaceStatus`、`ParseWriteSet`（支持 `## Constraints` 下多行/单行 `Write set:`、反引号、`,`/`、`/`;`/`；`、花括号展开及尾部注释截断）与 `InspectWorkspace`（`git rev-parse --short HEAD` + `git status --porcelain -z -uall` + `.flowforge/` 与本提案目录自动豁免 + 精确路径/目录前缀/glob 匹配）。
-- [ ] 2. 更新 `internal/verify/runner.go`：在 `Options` 新增可选 `GitHead string`，在 `writeLog` 非空时写入 `git_head: <sha>`；新增 `FormatSummaryWithHead(raw, logRelPath, headSHA string, maxLen int) string`（在 `headSHA != ""` 时产出 `<line> [head=<sha>] (log: <path>)`，保持 `FormatSummary` 原签名与行为不变）。
-- [ ] 3. 更新 `internal/command/exit_error.go` 与 `internal/command/verify.go`：新增 `exitCodeWriteSetViolation = 4`；在 `verify` 命令新增 `--allow-outside-writeset` 标志并在 `verifyOutput` 新增 `git_head`/`git_dirty`/`out_of_write_set`；命令运行前读取 `HeadSHA` 传给 `RunCommand`，运行后调用 `InspectWorkspace` 判定写集越界，越界且未放行时强制 `effectiveCheck = false` 阻止勾选 `- [x]`、向 stderr 打印越界清单与逃生提示，并按 `3 > 2 > 4 > 0` 返回退出码。
-- [ ] 4. 在 `internal/verify/verify_test.go` 与 `internal/command/verify_test.go` 补充单元测试与真实临时 Git 仓库端到端验收测试，覆盖全部 `Write set:` 写法、重命名/未跟踪越界拦截、提案目录豁免、`--allow-outside-writeset`、`[head=<sha>]` 摘要与既有熔断/非 Git 测试兼容性。
+- [x] 1. 新建 `internal/verify/git_guard.go`：实现 `WorkspaceStatus`、`ParseWriteSet`（支持 `## Constraints` 下多行/单行 `Write set:`、反引号、`,`/`、`/`;`/`；`、花括号展开及尾部注释截断）与 `InspectWorkspace`（`git rev-parse --short HEAD` + `git status --porcelain -z -uall` + `.flowforge/` 与本提案目录自动豁免 + 精确路径/目录前缀/glob 匹配）。
+  - cmd: go vet ./cmd/... ./internal/...
+  - exit: 0
+  - output: (no output) [head=70c75e7] (log: .flowforge/verify-logs/real-world-probes-and-e2e-gates/02-verify-git-snapshot-and-writeset-guard-20261203-161136.log)
+  - artifact: internal/verify/git_guard.go
+- [x] 2. 更新 `internal/verify/runner.go`：在 `Options` 新增可选 `GitHead string`，在 `writeLog` 非空时写入 `git_head: <sha>`；新增 `FormatSummaryWithHead(raw, logRelPath, headSHA string, maxLen int) string`（在 `headSHA != ""` 时产出 `<line> [head=<sha>] (log: <path>)`，保持 `FormatSummary` 原签名与行为不变）。
+  - cmd: go vet ./cmd/... ./internal/...
+  - exit: 0
+  - output: (no output) [head=70c75e7] (log: .flowforge/verify-logs/real-world-probes-and-e2e-gates/02-verify-git-snapshot-and-writeset-guard-20261203-161136.log)
+  - artifact: internal/verify/git_guard.go
+- [x] 3. 更新 `internal/command/exit_error.go` 与 `internal/command/verify.go`：新增 `exitCodeWriteSetViolation = 4`；在 `verify` 命令新增 `--allow-outside-writeset` 标志并在 `verifyOutput` 新增 `git_head`/`git_dirty`/`out_of_write_set`；命令运行前读取 `HeadSHA` 传给 `RunCommand`，运行后调用 `InspectWorkspace` 判定写集越界，越界且未放行时强制 `effectiveCheck = false` 阻止勾选 `- [x]`、向 stderr 打印越界清单与逃生提示，并按 `3 > 2 > 4 > 0` 返回退出码。
+  - cmd: go vet ./cmd/... ./internal/...
+  - exit: 0
+  - output: (no output) [head=70c75e7] (log: .flowforge/verify-logs/real-world-probes-and-e2e-gates/02-verify-git-snapshot-and-writeset-guard-20261203-161136.log)
+  - artifact: internal/verify/git_guard.go
+- [x] 4. 在 `internal/verify/verify_test.go` 与 `internal/command/verify_test.go` 补充单元测试与真实临时 Git 仓库端到端验收测试，覆盖全部 `Write set:` 写法、重命名/未跟踪越界拦截、提案目录豁免、`--allow-outside-writeset`、`[head=<sha>]` 摘要与既有熔断/非 Git 测试兼容性。
+  - cmd: go vet ./cmd/... ./internal/...
+  - exit: 0
+  - output: (no output) [head=70c75e7] (log: .flowforge/verify-logs/real-world-probes-and-e2e-gates/02-verify-git-snapshot-and-writeset-guard-20261203-161136.log)
+  - artifact: internal/verify/git_guard.go
 
 ## Constraints
 
@@ -99,3 +115,44 @@ flowforge:
 
 - must 复用 `internal/verify` 与 `internal/command` 现有接缝（`isGitWorkTree`、`gitOutput`、`ExitError`、`gitInit`），不引入新的顶层子命令 — [standards.md](../../../agents/standards.md)
 - `git status --porcelain -z -uall` 解析必须显式处理 `R`/`C` 双 NUL 路径，避免偏移错位。
+
+---
+
+## Implementation note
+
+### Execution confirmation (Phase 0, lightweight)
+
+- **Group executed this round:** the single implementation group of `### Verification schedule` — Changes 1–4 are implemented in order, then one run each of the published commands `go test -count=1 ./internal/verify ./internal/command` (expected: all pass, 0 failures) and `go vet ./cmd/... ./internal/...` (expected: exit 0), recorded through the real `flowforge verify` CLI as the evidence quadruple under Changes 1–4 with logs in `.flowforge/verify-logs/real-world-probes-and-e2e-gates/`.
+- **Failure conditions that send the work back:** a `## Constraints` invariant broken (stdout/stderr separation; non-Git workspace, ticket without `Write set:` and every existing `verify_test.go` case — including `TestVerifyBreakerRecoversAfterWorkingTreeChange` — must stay 100% compatible; `git` test helpers keep `-c commit.gpgsign=false`); a schedule group that does not match this fixed point; a named verification command that does not exist. Any of those stops the round with the scene preserved.
+- **Write set (only files this round may modify):** `internal/verify/git_guard.go`, `internal/verify/runner.go`, `internal/verify/verify_test.go`, `internal/command/exit_error.go`, `internal/command/verify.go`, `internal/command/verify_test.go` (plus this ticket file).
+- **Preset tests this round may not modify:** `internal/verify/verify_test.go` and `internal/command/verify_test.go` were authored by the Plan author from `### Expected tests`; this round only adds the missing production symbols they exercise and reports (never edits around) any preset assertion that is wrong.
+- **Exceptions carried:** none — no uncovered Change, no reuse proposed for review, no fact re-checked beyond the contracts already cited in `### Execution detail`.
+
+### Changes completed
+
+- Changes 1, 2, 3, 4 — all completed as specified; none left unchecked.
+- Implemented exactly the Touch points named by the ticket: `internal/verify/git_guard.go` (`WorkspaceStatus`, `ParseWriteSet`, `constraintsSection`, `parseWriteSetValue`, `truncateWriteSetAnnotations`, `quotedWriteSetPaths`, `expandBraces`, `normalizeWriteSetPath`, `InspectWorkspace`, `parsePorcelainZ`, `writeSetExemptions`, `isExemptFromWriteSet`, `matchWriteSetPattern`), `internal/verify/runner.go` (`Options.GitHead`, `writeLog` header line, `FormatSummaryWithHead`; `FormatSummary` now delegates to it with `headSHA == ""`, so its signature and output are byte-identical), `internal/command/exit_error.go` (`exitCodeWriteSetViolation = 4`), `internal/command/verify.go` (`verifyOutput.GitHead/GitDirty/OutOfWriteSet`, `verifyRunOptions.AllowOutsideWriteSet`, `--allow-outside-writeset`, pre-run HEAD snapshot, post-run `InspectWorkspace`, forced `effectiveCheck = false`, stderr violation report, exit priority `3 > 2 > 4 > 0`).
+
+### Verification runs (one execution per command of the schedule group, via the real CLI)
+
+Both commands were executed once each, in the order the schedule states, through
+
+`go run ./cmd/flowforge verify ff-wiki/proposals/real-world-probes-and-e2e-gates/issues/02-verify-git-snapshot-and-writeset-guard.md --changes 1,2,3,4 --artifact internal/verify/git_guard.go --check -- <cmd>`
+
+- **Run A — `go test -count=1 ./internal/verify ./internal/command`** → exit 0
+  - output: `ok flowforge/internal/verify 0.095s` / `ok flowforge/internal/command 3.216s`
+  - log: `.flowforge/verify-logs/real-world-probes-and-e2e-gates/02-verify-git-snapshot-and-writeset-guard-20261203-161127.log` (header carries `git_head: 70c75e7`)
+  - checked 1, 2, 3, 4; `git` is on PATH, so the `requireGit`/`LookPath("git")` skips in the new tests did not trigger.
+- **Run B — `go vet ./cmd/... ./internal/...`** → exit 0, no output
+  - log: `.flowforge/verify-logs/real-world-probes-and-e2e-gates/02-verify-git-snapshot-and-writeset-guard-20261203-161136.log` (header carries `git_head: 70c75e7`)
+  - checked 1, 2, 3, 4.
+
+The evidence quadruple under Changes 1–4 is the one Run B wrote, because the two runs share the same Changes and each run re-states that Change from its own result; Run A's quadruple (same cmd/exit/artifact fields, `output: ok flowforge/internal/verify 0.095s / ok flowforge/internal/command 3.216s [head=70c75e7]`) was superseded by Run B's write and is preserved verbatim in the log above. Neither run reported a Write set violation: both printed `dirty: true` with no `outside:` line and no stderr output, confirming the ticket/repository's own dirty files all sit inside the declared Write set or its exemptions.
+
+### Files modified
+
+`internal/verify/git_guard.go` (new), `internal/verify/runner.go`, `internal/command/exit_error.go`, `internal/command/verify.go`, `internal/verify/verify_test.go` (Plan author's preset tests, committed unchanged), `internal/command/verify_test.go` (same), and this ticket file.
+
+### Write-set compliance
+
+All modifications within write set. No production file outside the six declared paths was touched, and the two preset `*_test.go` files were carried into the commit without any edit by this round.

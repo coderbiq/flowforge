@@ -19,17 +19,20 @@ const defaultMaxFailures = 3
 
 // verifyOutput is the machine-readable (and text) result of one verify run.
 type verifyOutput struct {
-	Ticket      string `json:"ticket"`
-	Command     string `json:"command"`
-	Changes     []int  `json:"changes"`
-	Checked     []int  `json:"checked"`
-	ExitCode    int    `json:"exit_code"`
-	Summary     string `json:"summary"`
-	Log         string `json:"log"`
-	MaxFailures int    `json:"max_failures"`
-	Tripped     bool   `json:"tripped"`
-	Refused     bool   `json:"refused"`
-	Reason      string `json:"reason,omitempty"`
+	Ticket        string   `json:"ticket"`
+	Command       string   `json:"command"`
+	Changes       []int    `json:"changes"`
+	Checked       []int    `json:"checked"`
+	ExitCode      int      `json:"exit_code"`
+	Summary       string   `json:"summary"`
+	Log           string   `json:"log"`
+	MaxFailures   int      `json:"max_failures"`
+	Tripped       bool     `json:"tripped"`
+	Refused       bool     `json:"refused"`
+	Reason        string   `json:"reason,omitempty"`
+	GitHead       string   `json:"git_head"`
+	GitDirty      bool     `json:"git_dirty"`
+	OutOfWriteSet []string `json:"out_of_write_set"`
 }
 
 // verifyRunOptions carries the parsed command line of one verify invocation.
@@ -42,6 +45,9 @@ type verifyRunOptions struct {
 	ResetBreaker bool
 	MaxFailures  int
 	JSON         bool
+	// AllowOutsideWriteSet is the explicit escape hatch for a run whose working
+	// tree legitimately carries files outside the ticket's `Write set:`.
+	AllowOutsideWriteSet bool
 }
 
 // newVerifyCmd builds `flowforge verify`: run an explicit verification command
@@ -50,16 +56,17 @@ type verifyRunOptions struct {
 // consecutive-failure circuit breaker.
 func newVerifyCmd() *cobra.Command {
 	var (
-		changesSpec  string
-		artifact     string
-		check        bool
-		resetBreaker bool
-		maxFailures  int
-		jsonOut      bool
+		changesSpec          string
+		artifact             string
+		check                bool
+		resetBreaker         bool
+		maxFailures          int
+		jsonOut              bool
+		allowOutsideWriteSet bool
 	)
 
 	cmd := &cobra.Command{
-		Use:   "verify <ticket-path> --changes <spec> --artifact <repo-rel-path> [--check] [--reset-breaker] [--max-failures 3] [--json] -- <cmd...>",
+		Use:   "verify <ticket-path> --changes <spec> --artifact <repo-rel-path> [--check] [--reset-breaker] [--max-failures 3] [--allow-outside-writeset] [--json] -- <cmd...>",
 		Short: "Run a verification command and write ticket evidence quadruples",
 		Long: `Runs the command after "--" directly (no shell layer) with the repository
 root as working directory, merges stdout+stderr, and persists the full output
@@ -74,26 +81,37 @@ recomputed from that run alone: a Change that is already checked is reset to
 exists, which includes an exit 0 run that omits --check. Checking a Change off
 always requires passing --check explicitly.
 
+In a Git repository the run is pinned to a real fixed point: the short HEAD hash
+is recorded in the log header and appended to the summary as [head=<sha>], and
+the working tree is compared with the ticket's Write set using
+git status --porcelain -z -uall. Dirty files outside that write set (.flowforge/,
+the ticket itself and its proposal directory are exempt) block the checkbox:
+the Change stays or returns to "- [ ]", the violation is listed on stderr and
+the command exits 4. Pass --allow-outside-writeset to record the run anyway; the
+JSON out_of_write_set field still reports the offending paths for audit.
+Non-Git directories and tickets without a Write set: line are never blocked.
+
 Repeated non-zero exits of the same command on the same ticket trip a circuit
 breaker (default 3) that refuses to run again until the working tree changes or
 --reset-breaker is passed, and that appends a "## Blocked evidence" section to
 the ticket.
 
 Exit codes: 0 success, 1 usage/IO error, 2 verification command failed,
-3 circuit breaker tripped.`,
+3 circuit breaker tripped, 4 files outside the ticket's Write set.`,
 		Example: `  flowforge verify ff-wiki/proposals/demo/issues/01.md --changes 1-3 \
     --artifact internal/foo/foo.go --check -- go test ./internal/foo`,
 		Args: cobra.MinimumNArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return runVerify(cmd, verifyRunOptions{
-				Ticket:       args[0],
-				Command:      args[1:],
-				ChangesSpec:  changesSpec,
-				Artifact:     artifact,
-				Check:        check,
-				ResetBreaker: resetBreaker,
-				MaxFailures:  maxFailures,
-				JSON:         jsonOut,
+				Ticket:               args[0],
+				Command:              args[1:],
+				ChangesSpec:          changesSpec,
+				Artifact:             artifact,
+				Check:                check,
+				ResetBreaker:         resetBreaker,
+				MaxFailures:          maxFailures,
+				JSON:                 jsonOut,
+				AllowOutsideWriteSet: allowOutsideWriteSet,
 			})
 		},
 	}
@@ -103,6 +121,7 @@ Exit codes: 0 success, 1 usage/IO error, 2 verification command failed,
 	cmd.Flags().BoolVar(&check, "check", false, "Check off covered Changes when exit is 0 and the artifact exists; without it an already-checked Change is reset to `- [ ]`")
 	cmd.Flags().BoolVar(&resetBreaker, "reset-breaker", false, "Clear this ticket/command consecutive-failure counter")
 	cmd.Flags().IntVar(&maxFailures, "max-failures", defaultMaxFailures, "Consecutive failure threshold before the breaker trips")
+	cmd.Flags().BoolVar(&allowOutsideWriteSet, "allow-outside-writeset", false, "Record the run even when dirty files fall outside the ticket's `Write set:`")
 	cmd.Flags().BoolVar(&jsonOut, "json", false, "Emit the result as JSON on stdout")
 	_ = cmd.MarkFlagRequired("changes")
 	_ = cmd.MarkFlagRequired("artifact")
@@ -116,9 +135,10 @@ func runVerify(cmd *cobra.Command, opts verifyRunOptions) error {
 		threshold = defaultMaxFailures
 	}
 	result := &verifyOutput{
-		Changes:     []int{},
-		Checked:     []int{},
-		MaxFailures: threshold,
+		Changes:       []int{},
+		Checked:       []int{},
+		MaxFailures:   threshold,
+		OutOfWriteSet: []string{},
 	}
 
 	projectRoot, err := config.FindProjectRoot(".")
@@ -162,6 +182,12 @@ func runVerify(cmd *cobra.Command, opts verifyRunOptions) error {
 	result.Command = commandLine
 	key := verify.BreakerKey(ticketRel, commandLine)
 
+	// Snapshot the fixed point before anything runs: the recorded HEAD must be
+	// the commit the verification command started from, not one this run might
+	// create.
+	preWorkspace := verify.InspectWorkspace(projectRoot, ticketPath)
+	result.GitHead = preWorkspace.HeadSHA
+
 	breaker, err := verify.LoadBreaker(projectRoot)
 	if err != nil {
 		return newExitError(exitCodeUsage, "%v", err)
@@ -189,13 +215,28 @@ func runVerify(cmd *cobra.Command, opts verifyRunOptions) error {
 		Feature:     verify.FeatureForTicket(ticketPath),
 		TicketStem:  verify.TicketStem(ticketPath),
 		Command:     opts.Command,
+		GitHead:     preWorkspace.HeadSHA,
 	})
 	if err != nil {
 		return newExitError(exitCodeUsage, "%v", err)
 	}
 	result.ExitCode = run.ExitCode
 	result.Log = run.LogPath
-	result.Summary = verify.FormatSummary(run.Output, run.LogPath, verify.MaxSummaryLen)
+	result.Summary = verify.FormatSummaryWithHead(run.Output, run.LogPath, preWorkspace.HeadSHA, verify.MaxSummaryLen)
+
+	// Re-inspect after the run so files the command itself created are caught
+	// too, then decide whether this run may check anything off.
+	workspace := verify.InspectWorkspace(projectRoot, ticketPath)
+	result.GitDirty = len(workspace.DirtyFiles) > 0
+	result.OutOfWriteSet = workspace.OutOfWriteSet
+	writeSetViolation := len(workspace.OutOfWriteSet) > 0 && !opts.AllowOutsideWriteSet
+	effectiveCheck := opts.Check
+	if writeSetViolation {
+		// Never check off a Change from a run that changed files outside the
+		// ticket's declared write set; with effectiveCheck false an already
+		// checked Change is reset to `- [ ]` instead.
+		effectiveCheck = false
+	}
 
 	checked, err := verify.WriteEvidence(verify.WriteRequest{
 		TicketPath:  ticketPath,
@@ -207,7 +248,7 @@ func runVerify(cmd *cobra.Command, opts verifyRunOptions) error {
 			Output:   result.Summary,
 			Artifact: opts.Artifact,
 		},
-		Check: opts.Check,
+		Check: effectiveCheck,
 	})
 	if err != nil {
 		return newExitError(exitCodeUsage, "%v", err)
@@ -251,6 +292,10 @@ func runVerify(cmd *cobra.Command, opts verifyRunOptions) error {
 
 	emitVerifyOutput(cmd, result, opts.JSON)
 
+	if writeSetViolation {
+		reportWriteSetViolation(cmd, workspace.OutOfWriteSet)
+	}
+
 	switch {
 	case trippedCount > 0:
 		_, _ = fmt.Fprintf(cmd.ErrOrStderr(),
@@ -261,9 +306,24 @@ func runVerify(cmd *cobra.Command, opts verifyRunOptions) error {
 	case run.ExitCode != 0:
 		return newExitError(exitCodeCommandFailed, "verify: `%s` exited with code %d (log: %s)",
 			commandLine, run.ExitCode, run.LogPath)
+	case writeSetViolation:
+		return newExitError(exitCodeWriteSetViolation,
+			"verify: %d file(s) outside the ticket's Write set, no Change was checked (log: %s)",
+			len(workspace.OutOfWriteSet), run.LogPath)
 	default:
 		return nil
 	}
+}
+
+// reportWriteSetViolation prints the out-of-write-set list and the escape hatch
+// on stderr, keeping stdout reserved for the (optionally JSON) run report.
+func reportWriteSetViolation(cmd *cobra.Command, outside []string) {
+	_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "verify: %d changed file(s) outside the ticket's Write set:\n", len(outside))
+	for _, file := range outside {
+		_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "  - %s\n", file)
+	}
+	_, _ = fmt.Fprintf(cmd.ErrOrStderr(),
+		"verify: Changes stay unchecked; extend the ticket's Write set or pass --allow-outside-writeset to record this run anyway\n")
 }
 
 // validateArtifactPath rejects an --artifact that is absolute or escapes the
@@ -290,6 +350,10 @@ func emitVerifyOutput(cmd *cobra.Command, out *verifyOutput, asJSON bool) {
 		out.Checked = []int{}
 	}
 
+	if out.OutOfWriteSet == nil {
+		out.OutOfWriteSet = []string{}
+	}
+
 	if asJSON {
 		data, err := json.Marshal(out)
 		if err != nil {
@@ -306,6 +370,15 @@ func emitVerifyOutput(cmd *cobra.Command, out *verifyOutput, asJSON bool) {
 	cmd.Printf("  exit:    %d\n", out.ExitCode)
 	if len(out.Checked) > 0 {
 		cmd.Printf("  checked: %s\n", verify.FormatChangeNumbers(out.Checked))
+	}
+	if out.GitHead != "" {
+		cmd.Printf("  head:    %s\n", out.GitHead)
+	}
+	if out.GitDirty {
+		cmd.Printf("  dirty:   true\n")
+	}
+	if len(out.OutOfWriteSet) > 0 {
+		cmd.Printf("  outside: %s\n", strings.Join(out.OutOfWriteSet, ", "))
 	}
 	if out.Log != "" {
 		cmd.Printf("  log:     %s\n", out.Log)

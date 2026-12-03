@@ -5,10 +5,165 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"strings"
 	"testing"
 )
+
+func TestParseWriteSetVariants(t *testing.T) {
+	cases := []struct {
+		name, constraints string
+		want              []string
+	}{
+		{"backtick comma", "- Write set: `internal/tracker/`, `internal/command/verify.go`", []string{"internal/tracker/", "internal/command/verify.go"}},
+		{"Chinese separator and comment", "- Write set: `assets/AGENTS.md`、`internal/command/assets_deploy_test.go`（外加同步目录）", []string{"assets/AGENTS.md", "internal/command/assets_deploy_test.go"}},
+		{"braces and Chinese semicolon", "- Write set: `internal/config/{config.go,config_test.go}`；`internal/verify/`。不新增依赖", []string{"internal/config/config.go", "internal/config/config_test.go", "internal/verify/"}},
+		{"plain paths", "- Write set: internal/foo/, internal/bar.go; ./internal/baz.go", []string{"internal/foo/", "internal/bar.go", "internal/baz.go"}},
+		{"English comment and case", "- write set: `internal/foo/` (extra synchronized directory)", []string{"internal/foo/"}},
+		{"multiline Constraints", "- must retain this contract\n- Write set: `internal/foo/`\n- must keep this behavior\n- Write set: `internal/bar.go`", []string{"internal/foo/", "internal/bar.go"}},
+		{"outside Constraints ignored", "## Changes\n- Write set: `bad.go`\n\n## Constraints\n- Write set: `good.go`\n\n## Done and verify\n- Write set: `also-bad.go`", []string{"good.go"}},
+		{"no Write set", "- must keep existing behavior", nil},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			input := tc.constraints
+			if !strings.Contains(input, "## Constraints") {
+				input = "## Constraints\n\n" + input + "\n\n## Done and verify\n"
+			}
+			if got := ParseWriteSet(input); !reflect.DeepEqual(got, tc.want) && !(len(got) == 0 && len(tc.want) == 0) {
+				t.Fatalf("ParseWriteSet() = %#v, want %#v", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestInspectWorkspaceGitWriteSetGuard(t *testing.T) {
+	requireGit(t)
+	root := t.TempDir()
+	ticket := writeTicket(t, root, sampleTicket())
+	writeFile(t, filepath.Join(root, "internal/foo/foo.go"), "package foo\n")
+	writeFile(t, filepath.Join(root, "README.md"), "original\n")
+	writeFile(t, filepath.Join(root, "internal/旧 name.go"), "package internal\n")
+	git(t, root, "init", "-q")
+	git(t, root, "add", "-A")
+	git(t, root, "-c", "user.email=verify@example.com", "-c", "user.name=verify", "commit", "-q", "-m", "init")
+
+	clean := InspectWorkspace(root, ticket)
+	if !clean.InGitRepo || clean.HeadSHA == "" || len(clean.DirtyFiles) != 0 || len(clean.OutOfWriteSet) != 0 {
+		t.Fatalf("clean Git workspace = %+v", clean)
+	}
+	if !reflect.DeepEqual(clean.WriteSet, []string{"internal/foo/"}) {
+		t.Fatalf("WriteSet = %q, want [internal/foo/]", clean.WriteSet)
+	}
+
+	writeFile(t, filepath.Join(root, "internal/foo/foo.go"), "package foo\n// changed\n")
+	writeFile(t, filepath.Join(root, "ff-wiki/proposals/demo/journal.md"), "journal\n")
+	writeFile(t, filepath.Join(root, ".flowforge/verify-logs/demo/run.log"), "log\n")
+	allowed := InspectWorkspace(root, ticket)
+	if !allowed.InGitRepo || allowed.HeadSHA != clean.HeadSHA || len(allowed.OutOfWriteSet) != 0 {
+		t.Fatalf("allowed changes must not violate the Write set: %+v", allowed)
+	}
+
+	writeFile(t, filepath.Join(root, "internal/other/leak.go"), "package other\n")
+	writeFile(t, filepath.Join(root, "README.md"), "edited\n")
+	git(t, root, "mv", "internal/旧 name.go", "internal/新 name.go")
+	renameCmd := exec.Command("git", "-c", "commit.gpgsign=false", "status", "--porcelain", "-z", "-uall")
+	renameCmd.Dir = root
+	renameBytes, err := renameCmd.Output()
+	if err != nil {
+		t.Fatalf("reading staged rename status: %v", err)
+	}
+	if !strings.Contains(string(renameBytes), "R  internal/新 name.go\x00internal/旧 name.go\x00") {
+		t.Fatalf("Git must emit an R -z record for this fixture, got %q", renameBytes)
+	}
+	violating := InspectWorkspace(root, ticket)
+	for _, path := range []string{"README.md", "internal/other/leak.go", "internal/旧 name.go", "internal/新 name.go"} {
+		if !containsPath(violating.DirtyFiles, path) || !containsPath(violating.OutOfWriteSet, path) {
+			t.Fatalf("R -z and untracked file %q must be inspected, got %+v", path, violating)
+		}
+	}
+	if !sortIsAscending(violating.OutOfWriteSet) {
+		t.Fatalf("OutOfWriteSet must be sorted: %q", violating.OutOfWriteSet)
+	}
+	if violating.HeadSHA != clean.HeadSHA {
+		t.Fatalf("working tree changes must not change HEAD: %q vs %q", violating.HeadSHA, clean.HeadSHA)
+	}
+
+	writeFile(t, ticket, strings.Replace(sampleTicket(), "`internal/foo/`", "`internal/foo/`, `README.md`, `internal/other/*.go`", 1))
+	matched := InspectWorkspace(root, ticket)
+	if containsPath(matched.OutOfWriteSet, "README.md") || containsPath(matched.OutOfWriteSet, "internal/other/leak.go") ||
+		!containsPath(matched.OutOfWriteSet, "internal/旧 name.go") || !containsPath(matched.OutOfWriteSet, "internal/新 name.go") {
+		t.Fatalf("exact path, directory and glob patterns must match their dirty files: %+v", matched)
+	}
+
+	withoutWriteSet := strings.Replace(sampleTicket(), "- Write set: `internal/foo/`", "- must preserve behavior", 1)
+	writeFile(t, ticket, withoutWriteSet)
+	if got := InspectWorkspace(root, ticket); !got.InGitRepo || len(got.OutOfWriteSet) != 0 {
+		t.Fatalf("ticket without Write set must not block: %+v", got)
+	}
+	if got := InspectWorkspace(t.TempDir(), ticket); got.InGitRepo || len(got.OutOfWriteSet) != 0 {
+		t.Fatalf("non-Git workspace must not block: %+v", got)
+	}
+
+	// Make Git report a staged copy. The source is in the Write set, while
+	// the copy target is outside it; the C -z record has two NUL paths.
+	copyRoot := t.TempDir()
+	copyTicket := writeTicket(t, copyRoot, sampleTicket())
+	original := "package foo\n// " + strings.Repeat("original content ", 10) + "\n"
+	writeFile(t, filepath.Join(copyRoot, "internal/foo/source.go"), original)
+	git(t, copyRoot, "init", "-q")
+	git(t, copyRoot, "add", "-A")
+	git(t, copyRoot, "-c", "user.email=verify@example.com", "-c", "user.name=verify", "commit", "-q", "-m", "init")
+	git(t, copyRoot, "config", "status.renames", "copies")
+	writeFile(t, filepath.Join(copyRoot, "internal/foo/source.go"), original+"// changed source\n")
+	writeFile(t, filepath.Join(copyRoot, "internal/copied.go"), original)
+	git(t, copyRoot, "add", "internal/foo/source.go", "internal/copied.go")
+	statusCmd := exec.Command("git", "-c", "commit.gpgsign=false", "status", "--porcelain", "-z", "-uall")
+	statusCmd.Dir = copyRoot
+	statusBytes, err := statusCmd.Output()
+	if err != nil {
+		t.Fatalf("reading staged copy status: %v", err)
+	}
+	if !strings.Contains(string(statusBytes), "C  internal/copied.go\x00internal/foo/source.go\x00") {
+		t.Fatalf("Git must emit a C -z record for this fixture, got %q", statusBytes)
+	}
+	copyStatus := InspectWorkspace(copyRoot, copyTicket)
+	if !containsPath(copyStatus.DirtyFiles, "internal/foo/source.go") || !containsPath(copyStatus.DirtyFiles, "internal/copied.go") ||
+		!containsPath(copyStatus.OutOfWriteSet, "internal/copied.go") || containsPath(copyStatus.OutOfWriteSet, "internal/foo/source.go") {
+		t.Fatalf("C -z must inspect source and target with the Write set: %+v", copyStatus)
+	}
+}
+
+func containsPath(paths []string, want string) bool {
+	for _, path := range paths {
+		if path == want {
+			return true
+		}
+	}
+	return false
+}
+
+func sortIsAscending(paths []string) bool {
+	for i := 1; i < len(paths); i++ {
+		if paths[i-1] > paths[i] {
+			return false
+		}
+	}
+	return true
+}
+
+func TestFormatSummaryWithHead(t *testing.T) {
+	const log = ".flowforge/verify-logs/demo/run.log"
+	const head = "a1b2c3d"
+	if got, want := FormatSummaryWithHead("first\n  result ok  \n", log, head, MaxSummaryLen),
+		"result ok [head=a1b2c3d] (log: "+log+")"; got != want {
+		t.Fatalf("FormatSummaryWithHead = %q, want %q", got, want)
+	}
+	if got, want := FormatSummaryWithHead("result ok", log, "", MaxSummaryLen), FormatSummary("result ok", log, MaxSummaryLen); got != want {
+		t.Fatalf("empty HEAD must retain FormatSummary behavior: %q vs %q", got, want)
+	}
+}
 
 func TestParseChangeSpec(t *testing.T) {
 	cases := []struct {

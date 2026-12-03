@@ -97,6 +97,159 @@ func (f verifyFixture) read(t *testing.T) string {
 	return string(data)
 }
 
+func TestVerifyWriteSetViolationBlocksCheckAndExitsFour(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not available")
+	}
+	for _, tc := range []struct {
+		name           string
+		initiallyCheck bool
+		command        string
+		wantCode       int
+	}{
+		{name: "unchecked and command creates leak", command: "mkdir -p internal/other; echo leak > internal/other/leak.go; echo passed", wantCode: 4},
+		{name: "previous check reset by tracked edit", initiallyCheck: true, command: "echo passed", wantCode: 4},
+		{name: "command failure precedes violation", command: "mkdir -p internal/other; echo leak > internal/other/leak.go; exit 7", wantCode: 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newVerifyFixture(t)
+			writeCommandFile(t, filepath.Join(f.root, "README.md"), "original tracked source\n")
+			gitInit(t, f.root)
+			if tc.initiallyCheck {
+				if _, stderr, err := f.execute(t, f.ticketRel, "--changes", "1", "--artifact", f.artifactRel,
+					"--check", "--", "sh", "-c", "echo first-pass"); err != nil {
+					t.Fatalf("initial successful check: %v (stderr: %s)", err, stderr)
+				}
+				if !strings.Contains(f.read(t), "- [x] 1. First thing.") {
+					t.Fatal("fixture's first verification must check Change 1")
+				}
+				writeCommandFile(t, filepath.Join(f.root, "README.md"), "outside tracked source\n")
+			}
+			wantPath := "internal/other/leak.go"
+			if tc.initiallyCheck {
+				wantPath = "README.md"
+			}
+			stdout, stderr, err := f.execute(t, f.ticketRel, "--changes", "1", "--artifact", f.artifactRel,
+				"--check", "--json", "--", "sh", "-c", tc.command)
+			if got := ExitCode(err); got != tc.wantCode {
+				t.Fatalf("ExitCode = %d, want %d (stdout: %s stderr: %s)", got, tc.wantCode, stdout, stderr)
+			}
+			var payload map[string]any
+			if err := json.Unmarshal([]byte(stdout), &payload); err != nil {
+				t.Fatalf("stdout must be only JSON: %v (%q)", err, stdout)
+			}
+			if checked, ok := payload["checked"].([]any); !ok || len(checked) != 0 {
+				t.Fatalf("checked = %v, want empty", payload["checked"])
+			}
+			out, ok := payload["out_of_write_set"].([]any)
+			if !ok || !containsJSONPath(out, wantPath) {
+				t.Fatalf("out_of_write_set = %v, missing %q", payload["out_of_write_set"], wantPath)
+			}
+			if !strings.Contains(stderr, wantPath) || !strings.Contains(stderr, "--allow-outside-writeset") {
+				t.Fatalf("stderr must identify violation and override: %q", stderr)
+			}
+			if !strings.Contains(f.read(t), "- [ ] 1. First thing.") {
+				t.Fatalf("violation must reset or leave Change 1 unchecked:\n%s", f.read(t))
+			}
+		})
+	}
+}
+
+func TestVerifyAllowOutsideWriteSetOverride(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not available")
+	}
+	f := newVerifyFixture(t)
+	gitInit(t, f.root)
+	writeCommandFile(t, filepath.Join(f.root, "internal/other/leak.go"), "package other\n")
+	stdout, stderr, err := f.execute(t, f.ticketRel, "--changes", "1", "--artifact", f.artifactRel,
+		"--check", "--allow-outside-writeset", "--json", "--", "sh", "-c", "echo passed")
+	if got := ExitCode(err); got != 0 {
+		t.Fatalf("override ExitCode = %d, want 0 (stdout: %s stderr: %s)", got, stdout, stderr)
+	}
+	var payload map[string]any
+	if err := json.Unmarshal([]byte(stdout), &payload); err != nil {
+		t.Fatalf("stdout must be JSON: %v (%q)", err, stdout)
+	}
+	if checked, ok := payload["checked"].([]any); !ok || len(checked) != 1 || checked[0] != float64(1) {
+		t.Fatalf("checked = %v, want [1]", payload["checked"])
+	}
+	out, ok := payload["out_of_write_set"].([]any)
+	if !ok || !containsJSONPath(out, "internal/other/leak.go") {
+		t.Fatalf("override must still report out_of_write_set for audit: %v", payload["out_of_write_set"])
+	}
+	if !strings.Contains(f.read(t), "- [x] 1. First thing.") {
+		t.Fatalf("override must allow checking Change 1:\n%s", f.read(t))
+	}
+}
+
+func TestVerifyGitHeadRecordedInSummaryLogAndJSON(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not available")
+	}
+	f := newVerifyFixture(t)
+	gitInit(t, f.root)
+	headCmd := exec.Command("git", "-c", "commit.gpgsign=false", "rev-parse", "--short", "HEAD")
+	headCmd.Dir = f.root
+	headBytes, err := headCmd.Output()
+	if err != nil {
+		t.Fatalf("reading setup commit: %v", err)
+	}
+	head := strings.TrimSpace(string(headBytes))
+	writeCommandFile(t, filepath.Join(f.root, filepath.FromSlash(f.artifactRel)), "package foo\n// in Write set\n")
+	writeCommandFile(t, filepath.Join(f.root, "ff-wiki/proposals/demo/journal.md"), "journal\n")
+	writeCommandFile(t, filepath.Join(f.root, ".flowforge/verify-logs/demo/previous.log"), "prior run\n")
+
+	stdout, stderr, err := f.execute(t, f.ticketRel, "--changes", "1", "--artifact", f.artifactRel,
+		"--check", "--json", "--", "sh", "-c", "echo passed")
+	if got := ExitCode(err); got != 0 {
+		t.Fatalf("allowed dirty workspace ExitCode = %d, want 0 (stdout: %s stderr: %s)", got, stdout, stderr)
+	}
+	var payload map[string]any
+	if err := json.Unmarshal([]byte(stdout), &payload); err != nil {
+		t.Fatalf("stdout must be only JSON: %v (%q)", err, stdout)
+	}
+	if payload["git_head"] != head {
+		t.Fatalf("git_head = %v, want %q", payload["git_head"], head)
+	}
+	if payload["git_dirty"] != true {
+		t.Fatalf("git_dirty = %v, want true", payload["git_dirty"])
+	}
+	if out, ok := payload["out_of_write_set"].([]any); !ok || len(out) != 0 {
+		t.Fatalf("allowed changes should have no out_of_write_set: %v", payload["out_of_write_set"])
+	}
+	if checked, ok := payload["checked"].([]any); !ok || len(checked) != 1 || checked[0] != float64(1) {
+		t.Fatalf("checked = %v, want [1]", payload["checked"])
+	}
+	logRel, ok := payload["log"].(string)
+	if !ok {
+		t.Fatalf("log = %v, want path", payload["log"])
+	}
+	logBytes, err := os.ReadFile(filepath.Join(f.root, filepath.FromSlash(logRel)))
+	if err != nil {
+		t.Fatalf("reading verify log: %v", err)
+	}
+	if !strings.Contains(string(logBytes), "git_head: "+head+"\n") {
+		t.Fatalf("log header missing git_head: %s", logBytes)
+	}
+	anchor := "passed [head=" + head + "] (log: " + logRel + ")"
+	if summary, ok := payload["summary"].(string); !ok || !strings.Contains(summary, anchor) || !strings.Contains(f.read(t), "  - output: "+anchor) {
+		t.Fatalf("ticket and JSON summary must carry the pre-run HEAD %q (ticket: %s, JSON: %v)", head, f.read(t), payload["summary"])
+	}
+	if stderr != "" {
+		t.Fatalf("allowed changes should not print a violation on stderr: %q", stderr)
+	}
+}
+
+func containsJSONPath(paths []any, want string) bool {
+	for _, path := range paths {
+		if path == want {
+			return true
+		}
+	}
+	return false
+}
+
 func TestVerifySuccessChecksChangesAndWritesLog(t *testing.T) {
 	f := newVerifyFixture(t)
 
