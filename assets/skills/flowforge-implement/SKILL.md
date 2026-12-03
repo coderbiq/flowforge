@@ -105,7 +105,11 @@ Record only what this round actually produced: real results, the differential or
 
 #### 3e. Stop
 
-Confirm that every Done and verify acceptance item now holds valid evidence: a check actually run this round, or an earlier result the effective verification entry identifies for reuse, cited precisely enough for review to confirm it. You do not judge reuse yourself. Do not invoke `flowforge-review`. Do not write Completion evidence. Do not change `**Status:**`. An implementation ticket must have a separate commit before review, so commit the implementation work and return; review consumes a real commit SHA, never a long-lived dirty worktree that mixes proposals, and concurrent cross-proposal edits require an independent branch or worktree. The review agent will pick up from the Implementation note.
+Confirm that every Done and verify acceptance item now holds valid evidence: a check actually run this round, or an earlier result the effective verification entry identifies for reuse, cited precisely enough for review to confirm it. You do not judge reuse yourself.
+
+**Restricted environment.** A check that needs a real or external runtime this environment cannot reach is recorded as `NOT_RUN`, never as passed: name the required environment, the exact command that finishes it later, the reason it cannot run here, and the candidate commit SHA that carries the work. Finish all runnable prescribed checks first, then commit before static review and send that commit to the two axes. The intermediate state belongs to Review: once the static axes converge it records `pending-verify` and the ticket stays open, so do not close until the real check passes at a recorded fixed point. A check that actually ran and failed is a failed check, never `NOT_RUN`.
+
+Do not invoke `flowforge-review`. Do not write Completion evidence. Do not change `**Status:**`. An implementation ticket must have a separate commit before review, so commit the implementation work and return; review consumes a real commit SHA, never a long-lived dirty worktree that mixes proposals, and concurrent cross-proposal edits require an independent branch or worktree. The review agent will pick up from the Implementation note.
 
 ### 4. Full mode
 
@@ -129,6 +133,8 @@ Resolve every finding by correction or an authority-owned disposition. A Specifi
 
 Record what was actually executed this round and, separately, each historical conclusion relied on, under the shared [shared runs and reused evidence](../_shared/ARTIFACT-CONTRACT.md#shared-runs-and-reused-evidence) rules. A check already executed once at the same fixed point is not repeated to make the record look fresh; closeout confirms instead that every acceptance item is covered by a run or by reuse the reviewer confirms.
 
+**Restricted environment.** A real or external-runtime check this environment cannot reach does not hold review or closeout waiting, and it is never reported as passed: record it as `NOT_RUN` with the required environment, the exact command that finishes it later, the reason it cannot run here, and the candidate commit SHA. Once all runnable prescribed checks pass at that commit, commit before static review rather than holding an uncommitted tree; after both axes converge, set `**Status:** pending-verify` with those facts instead of `closed`, dependents stay blocked and do not close until the real check passes at a recorded fixed point. An ordinary check that ran and failed stays a failure — a red result is never relabeled `NOT_RUN` to reach `pending-verify`.
+
 Write concise Completion evidence inline by default. Promote schema v1 `role: evidence` only for multi-environment or multi-actor verification, shared integration proof, independent audit/lifecycle, or when inline proof obscures the ticket.
 
 Evidence records:
@@ -143,7 +149,7 @@ Summarize results; do not copy the ticket or dump terminal output. Write `**Stat
 
 ### 5. Publish the next frontier
 
-Make every acceptance item covered: with a complete schedule or a Fix verification, "full relevant tests" means its published checks have run once at this fixed point; without one, it means the original full relevant set. Neither reading permits omitting a required check or repeating a check whose result already holds. Then run `flowforge check` and `flowforge frontier`. Commit the completed ticket and implementation. Return evidence location, implementation reference, diagnostic/override facts, review dispositions, and the new frontier.
+Make every acceptance item covered: with a complete schedule or a Fix verification, "full relevant tests" means its published checks have run once at this fixed point; without one, it means the original full relevant set. Neither reading permits omitting a required check or repeating a check whose result already holds. A ticket that the restricted-environment route left at `pending-verify` is not closed or archived here: it publishes as `pending-verify` and keeps its dependents blocked until the real check runs. Then run `flowforge check` and `flowforge frontier`. Commit the completed ticket and implementation. Return evidence location, implementation reference, diagnostic/override facts, review dispositions, and the new frontier.
 
 ## Completion
 

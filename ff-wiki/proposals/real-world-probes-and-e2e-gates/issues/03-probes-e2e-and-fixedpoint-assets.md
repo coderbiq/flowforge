@@ -61,6 +61,11 @@ flowforge:
   - exit: 0
   - output: (no output) [head=d06159f] (log: .flowforge/verify-logs/real-world-probes-and-e2e-gates/03-probes-e2e-and-fixedpoint-assets-20261203-174713.log)
   - artifact: assets/skills/flowforge-implement/SKILL.md
+- [x] 6. Fix: `assets/skills/flowforge-implement/SKILL.md` 的轻量与完整模式明确受限环境真机检查的例外：未运行项记录 `NOT_RUN`、环境、精确命令、原因、固定提交候选；所有可运行的预置检查完成后先提交并送双轴静态审查，由 Review 在收敛后判 `pending-verify`，真机项补证前不得关闭。`assets/skills/flowforge-review/SKILL.md` 将被审实施 commit SHA（Review round 的 `Fixed point`）与 diff 的独立 base SHA 分开，使用 `git diff <base>...<reviewed-commit>` 和 `git log <base>..<reviewed-commit>`；当 reviewed-commit 等于 `HEAD` 仍能捕获非空实施范围。保持非实施只读 WIP 快照的边界。独立 Plan 测试作者仅在既有 `TestRealWorldProbesAndE2EGatesContracts` 添加条款断言。
+  - cmd: go vet ./cmd/... ./internal/...
+  - exit: 0
+  - output: (no output) [head=28f6978] (log: .flowforge/verify-logs/real-world-probes-and-e2e-gates/03-probes-e2e-and-fixedpoint-assets-20261203-180115.log)
+  - artifact: assets/skills/flowforge-review/SKILL.md
 
 ## Constraints
 
@@ -217,6 +222,49 @@ The group's first three runs were invoked through `flowforge verify ... --change
 
 **Write-set compliance:** All modifications within write set — the four named assets and this ticket; `internal/command/assets_deploy_test.go` is Plan's preset and was neither edited nor reformatted by this round.
 
+### Round 1 Fix 6 execution confirmation
+
+- **Group:** the single `Fix verification` publication governing Change 6 at `28f6978` (Review rounds, Round 1), run once in its stated order: `make sync-assets`; `diff -rq assets internal/command/assets` → exit `0`, no differences; `go test -count=1 ./internal/...` → every package green, including the Plan-authored Change 6 clause groups inside `TestRealWorldProbesAndE2EGatesContracts`; `go vet ./cmd/... ./internal/...` → exit `0`; and the ticket's zero-host-information `grep -rnE "MacBook|10\.11\.12\.20|/vol3/1000|362ff5b9|410de0de|/Users/" assets/` → expected exit `1` with empty output, a success observed as zero matches and never claimed as exit `0`.
+- **Failure conditions that send the work back:** any difference between `assets/` and `internal/command/assets/`; any red package or any missing clause phrase in the two Plan groups added for this round; any `go vet` diagnostic; any host-identifying match under `assets/`; a named command that does not exist. Write set for this round: `assets/skills/flowforge-implement/SKILL.md`, `assets/skills/flowforge-review/SKILL.md`, and this ticket (Review rounds' Fix verification). No `*_test.go` may be edited: the twenty-two new clause phrases are the Plan test author's assertions, present in the worktree as a preset, and this round only makes them land in the two assets they name (`NOT_RUN`, `required environment`, `exact command`, `reason it cannot run`, `candidate commit SHA`, `all runnable prescribed checks`, `commit before static review`, `pending-verify`, `do not close until the real check passes` in both the lightweight and the full-mode sections of the implement asset; `reviewed commit SHA`, `separate base SHA`, `Fixed point: <commit SHA>`, `git diff <base>...<reviewed-commit>`, `git log <base>..<reviewed-commit>`, `reviewed-commit equals HEAD` in the review asset). A preset phrase that contradicts requirements rev1 / design rev1 §2.1, any command failure, or a red test is a `STATUS: BLOCKED` return to the main session — never bypassed, never a test edit.
+- **Exceptions carried:** the grep's expected exit `1` is recorded by hand in the quadruple shape; Commands 1–3 run through this repository's `flowforge verify --check`. Earlier `d06159f` and `28f6978` logs stay historical only: asset text and assertions change, so the published checks rerun at this fixed point. Change 6 is a `Fix:` item, so the `fix-change-sprawl` count stays within the five-`Fix:`-Change limit; no new scaffold and no change to the verification strategy.
+
+### Round 1 Fix 6 result
+
+**Changes completed:** 6. Changes 1–5 keep their original `bad5ca6` / `d06159f` quadruples as history; nothing in them was re-run or rewritten.
+
+**Commands run, in the published order.** Commands 2–4 were invoked as `./bin/flowforge verify <ticket> --changes 6 --artifact <path> --check -- <cmd>`; the Change's inline quadruple is restated by each run, so it shows the last one (`go vet`) and the first two runs are recorded here with their log pointers.
+
+The group ran at `head=28f6978` with this round's asset and test changes dirty in the worktree; the Fix commit records exactly those verified bytes (the worktree is clean at it), so the results below hold at the Fix commit itself.
+
+1. `make sync-assets` — exit `0` (`rm -rf internal/command/assets`; `cp -R assets internal/command/assets`), then
+   - cmd: `diff -rq assets internal/command/assets`
+   - exit: 0
+   - output: (no output) [head=28f6978] (log: .flowforge/verify-logs/real-world-probes-and-e2e-gates/03-probes-e2e-and-fixedpoint-assets-20261203-180103.log)
+   - artifact: assets/skills/flowforge-implement/SKILL.md
+2. Full package tests:
+   - cmd: `go test -count=1 ./internal/...`
+   - exit: 0
+   - output: `ok  flowforge/internal/command  4.357s`; 6 `ok` package lines, 0 `FAIL` lines (log: .flowforge/verify-logs/real-world-probes-and-e2e-gates/03-probes-e2e-and-fixedpoint-assets-20261203-180104.log) [head=28f6978]
+   - artifact: internal/command/assets_deploy_test.go
+3. Static analysis:
+   - cmd: `go vet ./cmd/... ./internal/...`
+   - exit: 0
+   - output: (no output) [head=28f6978] (log: .flowforge/verify-logs/real-world-probes-and-e2e-gates/03-probes-e2e-and-fixedpoint-assets-20261203-180115.log)
+   - artifact: assets/skills/flowforge-review/SKILL.md
+4. Zero host-information leak — hand-recorded, per the skill's exception, because the expected exit is `1`:
+   - cmd: `grep -rnE "MacBook|10\.11\.12\.20|/vol3/1000|362ff5b9|410de0de|/Users/" assets/`
+   - exit: 1 (expected — zero matches; measured as 0 bytes of output and 0 matching lines, never claimed as exit `0`)
+   - output: (no output) (log: .flowforge/verify-logs/real-world-probes-and-e2e-gates/03-probes-e2e-and-fixedpoint-assets-leakscan-r1fix6.log)
+   - artifact: assets/skills/flowforge-implement/SKILL.md
+
+**Clause landing.** The 22 phrases the round was chartered to satisfy now land where they belong. `assets/skills/flowforge-implement/SKILL.md` §3e (lightweight) and §4b (full mode) each carry a `**Restricted environment.**` paragraph: the inaccessible real check is recorded as `NOT_RUN` with its required environment, the exact command that finishes it later, the reason it cannot run here, and the candidate commit SHA; all runnable prescribed checks finish first, commit before static review, and Review — not the implementer — records `pending-verify` after static convergence, with `do not close until the real check passes` at a recorded fixed point; a check that actually ran and failed is never relabeled `NOT_RUN`. `assets/skills/flowforge-review/SKILL.md` §1 separates the reviewed commit SHA (the round's `Fixed point: <commit SHA>`) from a separate base SHA and pins `git diff <base>...<reviewed-commit>` with `git log <base>..<reviewed-commit>`, so reviewed-commit equals HEAD still yields the implementation scope instead of an empty diff; the non-implementation read-only WIP paragraph is unchanged.
+
+**Files modified:** `assets/skills/flowforge-implement/SKILL.md` (§3e restricted-environment exception; §4b full-mode restricted-environment route; one §5 sentence that a `pending-verify` ticket is not closed or archived there) and `assets/skills/flowforge-review/SKILL.md` (§1 reviewed-commit versus base scope). `internal/command/assets/` was regenerated by `make sync-assets` and stays `.gitignore`d.
+
+**Deviation disclosed for review:** the §5 sentence and the two §3e/§1 sentence splits go slightly beyond the minimal phrase insertion, because leaving §5's "make every acceptance item covered" and §3e's "every item already holds evidence" untouched would keep the same contradiction the round exists to remove. No responsibility, interface, or verification-strategy change; no `*_test.go` edited.
+
+**Write-set compliance:** All modifications within write set — the two named assets and this ticket; `internal/command/assets_deploy_test.go` is Plan's preset assertion set and is committed unedited in this round's Fix commit.
+
 ## Review rounds
 
 ### Round 0
@@ -225,3 +273,18 @@ The group's first three runs were invoked through `flowforge verify ... --change
 - Disposition: Fix Change 5 within the six approved managed assets and existing contract test; no design return or scope change.
 - Escalated to dual axes: no — returned to implementer.
 - Fix verification (Change 5 at `d06159f`): Plan test author adds assertions in `internal/command/assets_deploy_test.go` for independent branch/worktree on cross-proposal concurrent edits and pre-review committed SHA for implementation ticket, while preserving valid read-only review of unrelated WIP code. Implementer edits only `assets/skills/_shared/ARTIFACT-CONTRACT.md`, `assets/agents/issue-tracker.md`, `assets/skills/flowforge-implement/SKILL.md`, `assets/skills/flowforge-review/SKILL.md` and this ticket; then runs `make sync-assets` followed by one `diff -rq assets internal/command/assets` (exit 0), one `go test -count=1 ./internal/...` (all green), one `go vet ./cmd/... ./internal/...` (exit 0), and the ticket's zero-host-information `grep -rnE "MacBook|10\\.11\\.12\\.20|/vol3/1000|362ff5b9|410de0de|/Users/" assets/` (expected exit 1, empty output); save exact command/result/log pointers with `flowforge verify` where exit 0, hand-record the expected nonzero grep as a zero-match observation. Earlier logs at `d06159f` stay historical only: asset text and assertions change, so the published checks must rerun. No additional test scaffold or change to verification strategy. Any edit outside the approved Write set returns to Review before verification.
+
+### Round 0 (recheck at `28f6978`)
+
+- Gaps: none (missing 0 / partial 0 / contradicts 0 / unrequested 0). Cross-proposal concurrent edits now require isolated branch/worktree; implementation review requires a prior separate commit SHA. Independent WIP read-only review is scoped outside implementation closeout.
+- Disposition: none; old Changes 1–4 keep their original evidence and the amended assets/assertions have fresh full test, vet, sync and zero-leak results.
+- Escalated to dual axes: yes.
+
+### Round 1 (dual axis at `28f6978`)
+
+- Fixed point: `28f6978`; complete committed scope is `bad5ca6...d06159f` plus `d06159f...28f6978`, with separate base `bad5ca6`.
+- Standards: none; no hard breach or unsuppressed smell. The repeated handoff clauses have distinct audience/asset responsibility.
+- Spec: 2 [High] contradictions. (1) Implement §3e insists every acceptance item already has executable or reusable evidence before review, blocking the design's `NOT_RUN` → static review → `pending-verify` route when a real environment is unavailable. (2) Review §1 uses its `Fixed point` as `git diff <fixed-point>...HEAD` base, so a reviewed implementation SHA equal to HEAD yields an empty diff and stops review. Both reproduced by following the published instructions; 50 contract phrases do not establish the missing semantics.
+- Fix changes: Change 6 within Implement and Review managed assets plus existing Plan-authored test. No requirement/design revision or CLI signature change; the fix restores the stated pending-verify and commit-review strategy.
+- Deferred: none. Counts: 1 dual-axis invocation / 1 Fix batch / 0 recurrences. Round 2 is the final dual-axis convergence round.
+- Fix verification (Change 6 at `28f6978`): test author adds explicit contract assertions for limited-environment `NOT_RUN` static review handoff (including exact command/environment/reason and no early close) and separate `base` vs reviewed commit SHA in the Review diff/log commands. Implementer edits only `assets/skills/flowforge-implement/SKILL.md`, `assets/skills/flowforge-review/SKILL.md` and ticket, commits the Plan-authored test unedited. Re-run `make sync-assets`, `diff -rq assets internal/command/assets` (exit 0), `go test -count=1 ./internal/...` (exit 0), `go vet ./cmd/... ./internal/...` (exit 0), and host-leak grep (expected exit 1 with empty output) with real command/log/results; no new scaffold or modified verification strategy. Preserve original Changes 1–5 evidence as historical, while this new run verifies the current packaged asset text.

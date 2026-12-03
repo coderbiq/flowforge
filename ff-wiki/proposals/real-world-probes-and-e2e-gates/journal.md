@@ -34,5 +34,8 @@ flowforge:
     - {round: 4, action: round-open, reason: Ticket 03 managed asset contract repair, source: review, ts: "2026-12-03T09:41:46Z", by: flowforge-review}
     - {round: 4, stage: review, action: done, ts: "2026-12-03T09:41:46Z", by: flowforge-review}
     - {round: 4, action: round-close, source: review, ts: "2026-12-03T09:41:46Z", by: flowforge-review}
+    - {round: 5, action: round-open, reason: Ticket 03 dual-axis contract repair, source: review, ts: "2026-12-03T09:55:48Z", by: flowforge-review}
+    - {round: 5, stage: review, action: done, ts: "2026-12-03T09:55:48Z", by: flowforge-review}
+    - {round: 5, action: round-close, source: review, ts: "2026-12-03T09:55:48Z", by: flowforge-review}
 ---
 # Journal: real-world-probes-and-e2e-gates

@@ -918,6 +918,59 @@ func TestRealWorldProbesAndE2EGatesContracts(t *testing.T) {
 			}
 		})
 	}
+
+	// Round 1 Fix Change 6: both execution modes must hand off blocked real
+	// checks honestly. Scope each check to its mode so one mode cannot satisfy
+	// the other's contract.
+	implement := readSkillBody(t, "flowforge-implement/SKILL.md")
+	for _, mode := range []struct{ name, start, end string }{
+		{"lightweight mode", "### 3. Lightweight mode", "### 4. Full mode"},
+		{"full mode", "### 4. Full mode", "### 5. Publish the next frontier"},
+	} {
+		t.Run("restricted environment in "+mode.name, func(t *testing.T) {
+			_, section, found := strings.Cut(implement, mode.start)
+			if !found {
+				t.Fatalf("assets/skills/flowforge-implement/SKILL.md missing section %q", mode.start)
+			}
+			section, _, found = strings.Cut(section, mode.end)
+			if !found {
+				t.Fatalf("assets/skills/flowforge-implement/SKILL.md missing section boundary %q", mode.end)
+			}
+			for _, clause := range []struct{ phrase, rule string }{
+				{"NOT_RUN", "mark the inaccessible real check as not run rather than passed"},
+				{"required environment", "identify where the real check can run"},
+				{"exact command", "preserve the command for later real verification"},
+				{"reason it cannot run", "record why this environment blocks the check"},
+				{"candidate commit SHA", "identify the committed implementation sent for static review"},
+				{"all runnable prescribed checks", "complete available scheduled checks before handoff"},
+				{"commit before static review", "submit committed work for static review while real checks remain pending"},
+				{"pending-verify", "leave the intermediate-state decision to Review after static convergence"},
+				{"do not close until the real check passes", "prevent premature closeout"},
+			} {
+				if !strings.Contains(section, clause.phrase) {
+					t.Errorf("assets/skills/flowforge-implement/SKILL.md %s missing clause %q (%s)", mode.name, clause.phrase, clause.rule)
+				}
+			}
+		})
+	}
+
+	// Review must compare a committed implementation against a separate base
+	// even when the reviewed commit is HEAD.
+	t.Run("reviewed commit and diff base", func(t *testing.T) {
+		body := readSkillBody(t, "flowforge-review/SKILL.md")
+		for _, clause := range []struct{ phrase, rule string }{
+			{"reviewed commit SHA", "pin the implementation commit under review"},
+			{"separate base SHA", "choose a diff base distinct from the reviewed commit"},
+			{"Fixed point: <commit SHA>", "record the reviewed commit in the review round"},
+			{"git diff <base>...<reviewed-commit>", "capture the committed implementation diff from its base"},
+			{"git log <base>..<reviewed-commit>", "capture the same committed scope's history"},
+			{"reviewed-commit equals HEAD", "retain a nonempty scope when reviewing current HEAD"},
+		} {
+			if !strings.Contains(body, clause.phrase) {
+				t.Errorf("assets/skills/flowforge-review/SKILL.md missing clause %q (%s)", clause.phrase, clause.rule)
+			}
+		}
+	})
 }
 
 // TestConvergenceAndPlainCommsContracts locks the per-round non-blocking
