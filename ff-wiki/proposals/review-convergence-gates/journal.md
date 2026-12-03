@@ -7,6 +7,8 @@ flowforge:
     - {round: 1, stage: align, action: done, ts: "2026-12-03T02:57:20Z", by: flowforge-align, artifacts: [requirements.md]}
     - {round: 1, stage: design, action: done, ts: "2026-12-03T02:57:20Z", by: flowforge-solution-design, artifacts: [design.md]}
     - {round: 1, stage: plan, action: done, ts: "2026-12-03T03:00:21Z", by: flowforge-plan, artifacts: [issues/01-cli-convergence-and-bloat-gates.md, issues/02-convergence-rules-and-plain-comms-assets.md]}
+    - {round: 1, stage: review, action: done, ts: "2026-12-03T03:43:30Z", by: flowforge-review, artifacts: [issues/01-cli-convergence-and-bloat-gates.md]}
+    - {round: 1, action: round-close, source: review, ts: "2026-12-03T03:43:30Z", by: flowforge-review}
 ---
 # Journal: review-convergence-gates
 

@@ -12,7 +12,7 @@ flowforge:
 # 01: CLI 审查收敛上限、Fix 蔓延与证据膨胀诊断门禁
 
 **Blocked by:** None
-**Status:** open
+**Status:** closed
 **Mode:** lightweight
 
 ## Delivery
@@ -151,6 +151,17 @@ Not done by design: no `flowforge-review` invocation, no `## Completion evidence
 - **Reuse (not re-run)**: Done item 4's real-repo `check --full` and full `go test ./internal/...` from the group table above, per the Round 1 `Fix verification` reuse proposal — Change 5 touches one test fixture and one in-package helper call, so no shared interface, configuration or tool trust changed.
 - **Write-set compliance**: All modifications within the Change 5 write set (`internal/command/catalog_discovery_test.go`, `internal/tracker/catalog_convergence.go`) plus this ticket's own Change 5 checkbox/quadruple and this note. No other file touched; no commit, no `flowforge-review`, no `## Completion evidence`, no `**Status:**` change. The test-file write ran under the session grant for instance `d9746359-ca84-413e-a9c3-094b8fab9362` (`grant.status: valid`, `paths: ["internal/command/catalog_discovery_test.go"]`); the earlier `## Blocked evidence` section is left verbatim for the main session to annotate as resolved.
 
+## Completion evidence
+
+- **Delivered behavior** (fixed point `29ef24a`, branch `feat/review-convergence-gates`, base `main@362596d`):
+  - `internal/config`: new `ReviewConfig` (`max_rounds` / `max_fix_changes` / `max_artifact_bytes`, zero-value = shipped defaults 2 / 5 / 256 KiB) mounted as `Config.Review` and mirrored in `Save()`'s `fileConfig` (round-trip safe).
+  - `internal/tracker`: three diagnostics in `catalog_convergence.go` — `review-round-cap` (**gap**: non-terminal ticket with `roundCount > max_rounds`, or `>= max_rounds` with an unchecked `Fix:`; `### Round 0` never counts), `fix-change-sprawl` (**warning**: `> max_fix_changes` Fix Changes, checked or not), `verification-artifact-bloat` (**warning**: any regular file `> max_artifact_bytes` inside an active proposal; `closed/` skipped via `filepath.SkipDir`). Terminal tickets (`closed`/`resolved`/`wontfix`) are silent. The two ticket-level codes carry `Area: cli-convergence-gates` so an exact waiver `{diagnostic: review-round-cap, target: cli-convergence-gates}` releases the gate; `frontier`'s existing `classifyReady` routes the gap into `GAPS` (not `READY`, not `NEEDS REFINE`) with no change to `classifyReady`.
+  - `internal/command`: `discoverProposalCatalog` passes `cfg.Review.*` into `tracker.Options` — the single seam shared by `check` and `frontier`.
+- **Commands actually run and observed results**: all Done and verify items 1–4 executed at `ab5c85c` through `flowforge verify` (quadruples and `.flowforge/verify-logs/review-convergence-gates/*.log` under Changes 1–4); Fix Change 5 executed at `29ef24a` through `flowforge verify` (quadruple under Change 5). Real-repo `check --dir ff-wiki/proposals --full`: 270 warnings, byte-identical diagnostic lines to the `362596d` baseline, **zero** occurrences of the three new codes. Full regression at `29ef24a` (main session): `GOPROXY=https://goproxy.cn,direct go test -count=1 ./internal/...` → 6 packages ok / 0 FAIL; `go vet ./cmd/... ./internal/...` → clean; `golangci-lint run ./cmd/... ./internal/...` with a fresh cache → 46 findings, identical to the fresh-cache baseline at file+rule+message level (only line shifts in `config.go`). Live smoke on a synthetic proposal confirmed the gate fires for `needs-repair`/`claimed`/`ready-for-agent` and stays silent for `closed`/`wontfix`/`resolved`.
+- **Review axes and dispositions**: Round 0 converge audit — zero gaps (checklist a–k all PASS; one dismissal reason corrected in Round 1, conclusion unchanged). Round 1 — Standards axis: 0 hard violations, 4 Low judgement calls; Spec axis: 0 Critical/High/Medium, 2 Low. Dispositions: Spec (a) + Standards ① → Fix Change 5 (verified, discriminating counterexample observed); Spec (c) and Standards ②③④ → `Deferred` with recorded reasons (Round 1). Round 2 — both Round 1 items RESOLVED, no new findings, no recurrence. Zero blocking findings outstanding.
+- **Deviations and their handling**: (1) Ticket Verified contracts / design §1.2 assumed "Artifact + Code enters the waiver chain"; the real `applyWaiver` also requires `Area == waiver.target`. Main-session adjudication (journal, ticket Round 1): bind `Area` to the consumed design-area anchor `cli-convergence-gates` — the repository's existing convention for `Area` — so the requirement's "exact waiver release" holds; confirmed by both axes. (2) The `## Blocked evidence` section records a dispatch-handshake timing defect on the main session's side (test-author grant keyed to a child `instanceId` that only exists after start); resolved by issuing the grant in-session, grant revoked afterwards. Both are recorded, not waived silently.
+- **Implementation reference**: commits `ab5c85c` (Changes 1–4), `bf4f1a2` (Round 0/1 records + Fix Change 5), `29ef24a` (Fix Change 5 implementation) on `feat/review-convergence-gates`.
+
 ## Review rounds
 
 ### Round 0
@@ -174,6 +185,18 @@ Not done by design: no `flowforge-review` invocation, no `## Completion evidence
   - Standards ③ `convergenceNumber` rune arithmetic — Low, non-blocking: values in use are ≤6; swap to `strconv.Itoa` opportunistically.
   - Standards ④ `"cli-convergence-gates"` duplicated across packages — Low, non-blocking: the constant is unexported; exporting it widens the tracker package's public surface (an interface change), not worth it for one test literal.
 - Counts: review invocations 1 (Round 0 audit + 2 axes) / Fix batches dispatched 1 (pending) / recurrences 0
+
+### Round 2
+
+- Fixed point: `29ef24a` (Fix scope `bf4f1a2..29ef24a`: `internal/command/catalog_discovery_test.go`, `internal/tracker/catalog_convergence.go`, this ticket)
+- Fix verification: ran as published in Round 1 — `flowforge verify … --changes 5 --check -- env GOPROXY=https://goproxy.cn,direct go test -count=1 ./internal/command -run TestCatalogDiscovery` (exit 0, log `…-20261203-113731.log`); `go test -count=1 ./internal/tracker -run TestConvergence` (exit 0); `go vet ./internal/tracker ./internal/command` (exit 0). Main-session counterexample executed and observed: with the `opts.MaxFixChanges = cfg.Review.MaxFixChanges` passthrough severed, the test fails with `configured review.* thresholds must silence fix-change-sprawl` — the new assertion discriminates rather than being inert. Reuse confirmed by the reviewer: Done item 4's real-repo `check --full` and the full `go test ./internal/...` from the Implementation note still hold (Change 5 touched one test fixture and one in-package helper call only); the main session additionally re-ran the full suite at `29ef24a` (6 packages ok, 0 FAIL, vet clean, fresh-cache lint 46/46 identical to baseline).
+- Standards: none (Fix scope) — Standards ① from Round 1 is RESOLVED: `discoverProposalBloatDiagnostics` now uses the package `warning()` helper (`catalog_convergence.go:144-146`), field-for-field equivalent to the former literal (no `Area`, `Source.Path == path`); the two `Area: convergenceArea` diagnostics untouched.
+- Spec: none (Fix scope) — Spec (a) from Round 1 is RESOLVED: fixture carries six `Fix:` Changes, the shipped-defaults side asserts `fix-change-sprawl` is present and the `max_fix_changes: 8` side asserts it is absent, with the `review-round-cap` / `verification-artifact-bloat` two-way assertions preserved. No scope creep, no regression in neighbouring tests, `discoverProposalCatalog` untouched.
+- Fix changes: none
+- Design returns: none
+- Repair: none
+- Deferred: none added — the four Round 1 Deferred items did not recur and no Round 2 new Low appeared.
+- Counts: review invocations 2 (Round 0 + 2 axes; Round 2 re-review by the same Spec reviewer) / Fix batches dispatched 1 (executed, verified) / recurrences 0
 
 ---
 
