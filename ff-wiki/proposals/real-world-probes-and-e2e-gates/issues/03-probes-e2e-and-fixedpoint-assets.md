@@ -9,7 +9,7 @@ flowforge:
 
 # 03: 风险分级前置探针、真机验收门与固定点受管资产及契约测试
 
-**Blocked by:** 01, 02
+**Blocked by:** 01, 04
 **Status:** open
 **Mode:** lightweight
 

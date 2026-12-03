@@ -10,7 +10,7 @@ flowforge:
 # 02: `flowforge verify` 真实 Git 快照与 `Write set` 越界拦截
 
 **Blocked by:** None
-**Status:** open
+**Status:** needs-repair
 **Mode:** lightweight
 
 ## Delivery
@@ -204,3 +204,21 @@ All modifications within write set. Only `internal/verify/git_guard.go` and this
 - Disposition: Fix Change 5, same approved parser seam and write set; no design return.
 - Escalated to dual axes: no — returned to implementer.
 - Fix verification (Change 5 at `e0f045ae352b83a972039aeb18ef7ee94a2ca3be`): Plan authors the red `TestParseWriteSetVariants` unquoted `dir/{a.go,b.go}` counterexample in `internal/verify/verify_test.go`, preserving ordinary comma-separated bare paths. Implementer changes only `internal/verify/git_guard.go` and records the amended test, then executes the original ticket's `go test -count=1 ./internal/verify ./internal/command` (all green) and `go vet ./cmd/... ./internal/...` (exit 0) once each through `flowforge verify` against Change 5, retaining original Changes 1–4 quadruples under their prior fixed point. The previously run tests/vet from `e0f045a` are retained as historical proof but cannot substitute for these runs because parsing and assertions changed. Write set remains the ticket's original six paths; if CLI interfaces, observation method, config, or other files change, return to Review for a new verification entry rather than infer reuse.
+
+### Round 0 (recheck at `672dfff`)
+
+- Gaps: none (missing 0 / partial 0 / contradicts 0 / unrequested 0). Unquoted brace alternatives and comma-separated bare paths now pass the Plan-authored counterexample.
+- Disposition: none; the full `go test -count=1 ./internal/verify ./internal/command` and `go vet ./cmd/... ./internal/...` were rerun on the amended parser and assertions, with logs cited in the Fix 5 Implementation note.
+- Escalated to dual axes: yes.
+
+### Round 1
+
+- Fixed point: `672dfffa43bc200eb771ba438f2dfe03707ae6ae` (initial implementation `e0f045a`).
+- Fix verification: none on the original ticket while the substantive repair is pending; the new repair ticket owns its tests and real Git observations.
+- Standards: [Medium] hard — ordinary text `emitVerifyOutput` repeats the out-of-write-set path list on stdout although the ticket assigns violation details to stderr (`internal/command/verify.go:381`).
+- Spec: [High] `git status --porcelain -z -uall` errors return an empty `OutOfWriteSet` and may let `--check` check a Change (`internal/verify/git_guard.go:231`, `internal/command/verify.go:234`); [Medium] Unix raw filename `internal\\foo.go` normalizes to slash and falsely matches write set `internal/foo.go` (`internal/verify/git_guard.go:322`). A temporary corrupt-index Git repository independently confirmed `rev-parse --is-inside-work-tree` exit 0 while `git status --porcelain -z -uall` exited 128.
+- Fix changes: none on this ticket — the [High] failure and changed error propagation cross the downstream write-set acceptance boundary.
+- Design returns: decide the `InspectWorkspace` Git status error channel, fail-closed behavior and CLI exit outcome; publish a precise real Git counterexample verification strategy before implementing.
+- Repair: `04` in [04-verify-guard-repair.md](04-verify-guard-repair.md); this ticket is `needs-repair` until the repair receives independent review and proves the original acceptance terms.
+- Deferred: none; both [Medium] findings join the blocking repair.
+- Counts: 1 dual-axis invocation / 0 Fix batches dispatched / 0 recurrences.
