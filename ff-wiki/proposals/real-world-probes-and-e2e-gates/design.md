@@ -3,14 +3,14 @@ flowforge:
   schema: 1
   role: design
   id: real-world-probes-and-e2e-gates-design
-  revision: 1
+  revision: 2
   consumes:
     requirement:
       pending-verify-and-batch-req: 1
       probes-and-e2e-assets-req: 1
   areas:
     pending-verify-and-batch-design: {revision: 1, anchor: pending-verify-and-batch-design}
-    verify-writeset-guard-design: {revision: 1, anchor: verify-writeset-guard-design}
+    verify-writeset-guard-design: {revision: 2, anchor: verify-writeset-guard-design}
     probes-and-e2e-assets-design: {revision: 1, anchor: probes-and-e2e-assets-design}
 ---
 
@@ -21,7 +21,7 @@ flowforge:
 ## Standards clauses
 
 - `[Constraints]` must 保持未配置 `.flowforge/config.yaml` 的零值默认行为（`max_active_tickets` 默认 `6`），不得破坏已有配置字段的 `Load`/`Save` 往返 — [AGENTS.md](../../../AGENTS.md)
-- `[Constraints]` must 严守 stdout/stderr 分离与 16KB 输出预算：`frontier`/`verify` 结构化输出走 stdout，告警与越界原因走 stderr — [AGENTS.md](../../../AGENTS.md)
+- `[Constraints]` must 将 Git 工作区探测失败作为验收错误传播；`--allow-outside-writeset` 只放行已确认的越界路径，不能放行探测失败；文本越界详情只进 stderr，JSON 路径数组只进结构化 stdout — [AGENTS.md](../../../AGENTS.md#boundaries)
 - `[Constraints]` must not 在 `assets/` 中写入本机路径、主机名、内网 IP 或 Orca Repo ID；改动 `assets/` 后必须同步 `internal/command/assets/` 并通过 `go test ./internal/...` — [AGENTS.md](../../../AGENTS.md#boundaries)
 - `[Conventions]` must 复用 `internal/tracker`、`internal/verify`、`internal/command` 现有接缝（`discoverProposalCatalog`、`isGitWorkTree`/`gitOutput`、`ExitError`、`TestConvergenceAndPlainCommsContracts` 同构断言模式），不引入多余新子命令 — [standards.md](../../agents/standards.md)
 
@@ -77,11 +77,10 @@ flowforge:
     - 在 `## Constraints` 段落内匹配 `(?mi)^\s*-\s*Write\s+set\s*:\s*(.+)$`；
     - 仅在反引号外部截断尾部 `。`、`（`、`(` 注释；提取反引号内路径，无反引号时按 `,`、`、`、`;`、`；` 切分；
     - 展开简单花括号表达式 `dir/{a.go,b.go}`，规范化为 `/` 分隔并去除前导 `./`。
-  - `InspectWorkspace(projectRoot, ticketPath string) WorkspaceStatus`：
-    - 复用 `breaker.go` 的 `isGitWorkTree` 与 `gitOutput`；非 Git 目录返回 `InGitRepo: false`；
-    - `git rev-parse --short HEAD` 获取短提交 SHA（无提交仓库视为空串不报错）；
-    - `git status --porcelain -z -uall` 以 NUL 分隔解析全部变更与未跟踪文件（含重命名/复制源与目标路径），杜绝 Unicode 转义和目录折叠漏检；
-    - 票面无 `Write set:` 时 `OutOfWriteSet` 为空；有 `Write set:` 时自动豁免 `.flowforge/`、本票自身路径及本票所属提案目录（`<proposal>/`），其余脏文件逐一匹配精确路径、目录前缀（`dir/` 或 `dir`）或 `filepath.Match` 通配符，未命中者排序写入 `OutOfWriteSet`。
+  - `InspectWorkspace(projectRoot, ticketPath string) (WorkspaceStatus, error)`：`internal/verify` 独占 Git 探测、原始路径解析、票面读取和写集判定；`internal/command` 只消费完整快照或带阶段上下文的错误，不以空 `DirtyFiles`/`OutOfWriteSet` 表示失败。不改变公开 CLI 参数或签名。
+    - 明确非 Git 工作区才返回 `InGitRepo: false, nil`；已识别 Git 工作区后 `git status --porcelain -z -uall` 非零、票面读取失败、HEAD 采集失败（经确认的无提交仓库保留 `HeadSHA == ""`）均返回 error。必要时区分“非 Git”与 Git 探测本身异常，不能让 `isGitWorkTree` 的 bool 失败分支吞掉异常。失败时部分快照不得用于验收或 JSON 成功报告。
+    - 保留两次探测：前置完整快照成功后才能运行命令并给日志固定 HEAD；后置完整快照成功后才能计算越界和勾选。前置失败停止执行、不写本次验收证据，stderr 说明探测阶段与原因，退出既有用法/IO 错误码 `1`；后置失败保留真实命令日志，所选 Change 用 `Check: false` 重置/保持 `- [ ]` 并记录“工作区无法核验”的本次证据，stderr 说明探测阶段与原因，退出 `1`，不输出误导性成功 JSON。若写证据本身失败，也返回既有 IO 错误码 `1`。这类错误与已成功采集后算出的“确有越界”退出 `4` 不同；即使命令退出非零或带 `--allow-outside-writeset`，探测失败仍返回 `1`，命令失败及熔断统计保留自身真实结果。
+    - `git status -z` 给出未经 Git 引号转义的仓库相对路径：Unix 中原始 `\\` 是文件名字符，`internal\\foo.go` 不等于 `internal/foo.go`；匹配和豁免均不得把原始反斜杠改为 `/`。仅对声明的写集路径按宿主平台规则规范化目录分隔符（Windows 声明的 `\\` 可转 `/`，Unix 声明中的 `\\` 保留字面值），用 Git 的 `/` 分隔路径语义完成精确、目录与 glob 匹配；Windows Git 报出的 `/` 仍是目录分隔符。
 - **日志、摘要与退出码接缝（`internal/verify/runner.go`、`internal/command/exit_error.go`、`internal/command/verify.go`）**：
   - `exit_error.go` 新增 `exitCodeWriteSetViolation = 4`。
   - `verify.Options` 新增可选 `GitHead string`，`writeLog` 在日志头记录 `git_head: <sha>`（非空时）；新增 `FormatSummaryWithHead(raw, logRelPath, headSHA string, maxLen int) string`（保留原 `FormatSummary` 签名向后兼容），在有 `headSHA` 时输出 `<line> [head=<sha>] (log: <path>)`。
@@ -89,13 +88,13 @@ flowforge:
     - 新增布尔参数 `--allow-outside-writeset`（默认 `false`）；
     - `verifyOutput` 新增 `git_head`、`git_dirty`、`out_of_write_set` JSON 字段；
     - 执行前采集 `preWS.HeadSHA` 供日志头使用；命令执行后再次调用 `InspectWorkspace`（连同命令运行产生的越界副产物一并捕获）；
-    - 当 `len(ws.OutOfWriteSet) > 0 && !opts.AllowOutsideWriteSet` 时：强制 `effectiveCheck = false` 传给 `verify.WriteEvidence`（绝不勾选 `- [x]`），向 stderr 输出完整越界文件列表与 `--allow-outside-writeset` 说明；
-    - 退出码优先级：熔断触发 `3` > 命令失败 `2` > 写集越界 `4` > 成功 `0`。
+    - 当完整探测成功且 `len(ws.OutOfWriteSet) > 0 && !opts.AllowOutsideWriteSet` 时：强制 `effectiveCheck = false` 传给 `verify.WriteEvidence`（绝不勾选 `- [x]`），向 stderr 输出完整越界文件列表与 `--allow-outside-writeset` 说明；`--allow-outside-writeset` 仅对已确认的越界路径生效，对探测错误不起作用；
+    - 普通文本 `emitVerifyOutput` 仅给出越界数量等摘要，不重复具体路径；路径清单及逃生提示只由 stderr 的 `reportWriteSetViolation` 输出。`--json` 的 `out_of_write_set` 保持数组并只在 stdout 的结构化报告中呈现，stderr 仍可报告人类可读的越界原因；
+    - 完整探测成功后的退出码优先级：熔断触发 `3` > 命令失败 `2` > 写集越界 `4` > 成功 `0`；探测/IO 失败独立返回 `1`，不进入这条成功探测的优先级链。
 
 ### 备选方案权衡
 
-- **为何用独立退出码 `4` 而不是复用于 `1`（用法错误）或 `2`（命令失败）？**
-  - 用 `2` 会让调用方/熔断器误以为测试本身跑挂，甚至误触发同命令熔断；用 `1` 会和参数错误混为一谈。独立退出码 `4` 让人类和脚本一眼区分「命令绿了但工作区改越界」。
+- **为何把探测错误放在 `InspectWorkspace` 的 error 返回值，并复用退出码 `1`？** 调用方只需知道快照是否可信，Git 子进程和票面 IO 的复杂度留在探测模块；命令 `2`/熔断 `3`/已确认越界 `4` 各有既定含义。备选的 `WorkspaceStatus` 内增设 `Failed`/`Reason` 并复用 `4` 会让调用方猜测半成品字段且混淆“未知”与“已越界”；仅在 CLI 增加 `git status` 探测则重复解析和职责。错误 `1` 复用现有 IO 故障语义，不扩展公开 CLI。
 - **为何在 `Write set` 校验中自动豁免本票所属提案目录而非只豁免本票文件？**
   - 实施与验收过程中经常同步更新同提案下的 `journal.md` 或关联票面记录，自动豁免 `<proposal>/` 与 `.flowforge/` 既能精准拦住跨模块代码越界和跨提案脏树，又不制造误报摩擦。
 
@@ -137,5 +136,6 @@ flowforge:
 |---|---|---|---|
 | `pending-verify` 路由、`proposal close` 阻断、`status`/`frontier` 展示 | `internal/tracker` + `internal/command` 表格单测 | 编译真实 `flowforge` 二进制在临时提案库实跑 `frontier --json`、`status`、`proposal close` 验证 | Ticket 01 |
 | `plan.max_active_tickets` 往返 + `ticket-batch-sprawl` 跳过 `closed/` | `internal/config` + `internal/tracker` + `internal/command` 单测 | 真实 CLI 扫描全仓 `ff-wiki/proposals --full` 确认零误报 | Ticket 01 |
-| `flowforge verify` 写集解析（逗号/顿号/花括号/注释）、脏树拦截（exit 4）、`--allow-outside-writeset`、`[head=<sha>]` | `internal/verify` + `internal/command` 在 `t.TempDir()` 真实 `git init` 仓库端到端单测 | 真实 `git` 仓库中验证未跟踪越界文件阻断勾选、合集改动放行勾选与 JSON/日志头输出 | Ticket 02 |
+| `flowforge verify` 写集解析（逗号/顿号/花括号/注释）、脏树拦截（exit 4）、`--allow-outside-writeset`、`[head=<sha>]` | `internal/verify` + `internal/command` 在 `t.TempDir()` 真实 `git init` 仓库端到端单测 | 真实 `git` 仓库中验证未跟踪越界文件阻断勾选、合集改动放行勾选与 JSON/日志头输出 | Ticket 02；修复接缝 Ticket 04 |
+| Git 状态采集失败与 Unix 字面反斜杠、文本/JSON 输出隔离 | `internal/verify` 在真实临时 Git 仓库分别证明 Git 身份探测成功而损坏索引致 `git status --porcelain -z -uall` exit 128、原始 `internal\\foo.go` 不匹配 `internal/foo.go`；`internal/command` 通过前后两次探测失败、已勾选重置、override 不绕过、文本/JSON 双通道测试 | Ticket 04 用真实 CLI 二进制在临时 Git 仓库复现索引损坏 exit 1 且不执行命令/不勾选；修复索引后验证文本 exit 4 的越界路径只在 stderr、JSON stdout 数组完整；命令或测试改动、Git/平台行为差异使证明失效须复跑 | Ticket 04（本地与阶段实测均归其负责；复用票 02 的干净、越界与命令失败验证） |
 | 6 份 Skill/契约资产条款完整、锚点有效、无宿主泄露、嵌入式同步 | `TestRealWorldProbesAndE2EGatesContracts` + `TestPackagedSkillPointersResolve` | `make sync-assets && diff -rq assets internal/command/assets` + 全仓 `go test -count=1 ./internal/...` | Ticket 03 |
