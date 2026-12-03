@@ -159,6 +159,68 @@ func TestInspectWorkspaceGitWriteSetGuard(t *testing.T) {
 	}
 }
 
+func TestInspectWorkspaceTransientIdentityProbe(t *testing.T) {
+	requireShell(t)
+	requireGit(t)
+	gitPath, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	gitPath, err = filepath.Abs(gitPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	root := t.TempDir()
+	ticket := writeTicket(t, root, sampleTicket())
+	writeFile(t, filepath.Join(root, "internal/foo/foo.go"), "package foo\n")
+	git(t, root, "init", "-q")
+	git(t, root, "add", "-A")
+	git(t, root, "-c", "user.email=verify@example.com", "-c", "user.name=verify", "commit", "-q", "-m", "init")
+	writeFile(t, filepath.Join(root, "README.md"), "untracked outside Write set\n")
+
+	wrapperDir := t.TempDir()
+	probeMarker := filepath.Join(wrapperDir, "first-probe-failed")
+	probeLog := filepath.Join(wrapperDir, "probes")
+	wrapper := `#!/bin/sh
+if [ "$1" = "rev-parse" ] && [ "$2" = "--is-inside-work-tree" ]; then
+  if [ ! -e "$FLOWFORGE_TEST_GIT_MARKER" ]; then
+    : > "$FLOWFORGE_TEST_GIT_MARKER"
+    printf 'failed\n' >> "$FLOWFORGE_TEST_GIT_PROBES"
+    printf 'transient git identity failure\n' >&2
+    exit 128
+  fi
+  printf 'forwarded\n' >> "$FLOWFORGE_TEST_GIT_PROBES"
+fi
+exec "$FLOWFORGE_TEST_REAL_GIT" "$@"
+`
+	if err := os.WriteFile(filepath.Join(wrapperDir, "git"), []byte(wrapper), 0o755); err != nil {
+		t.Fatalf("creating Git wrapper: %v", err)
+	}
+	t.Setenv("FLOWFORGE_TEST_REAL_GIT", gitPath)
+	t.Setenv("FLOWFORGE_TEST_GIT_MARKER", probeMarker)
+	t.Setenv("FLOWFORGE_TEST_GIT_PROBES", probeLog)
+	t.Setenv("PATH", wrapperDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	status, inspectErr := InspectWorkspace(root, ticket)
+	if got := readFile(t, probeLog); got != "failed\nforwarded\n" {
+		t.Fatalf("identity probes = %q, want one failure followed by a real Git response", got)
+	}
+	if inspectErr != nil {
+		t.Fatalf("inspecting after transient identity failure: %v", inspectErr)
+	}
+	if !status.InGitRepo || !containsPath(status.DirtyFiles, "README.md") || !containsPath(status.OutOfWriteSet, "README.md") {
+		t.Errorf("recovered Git identity must inspect untracked outside file: %+v", status)
+	}
+
+	t.Run("confirmed non-Git directory", func(t *testing.T) {
+		nonGit, err := InspectWorkspace(t.TempDir(), ticket)
+		if err != nil || nonGit.InGitRepo {
+			t.Fatalf("confirmed non-Git directory = %+v, %v; want InGitRepo false, nil", nonGit, err)
+		}
+	})
+}
+
 func TestInspectWorkspaceCorruptIndexFailsClosed(t *testing.T) {
 	requireGit(t)
 	root := t.TempDir()

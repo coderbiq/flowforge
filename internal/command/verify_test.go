@@ -97,6 +97,64 @@ func (f verifyFixture) read(t *testing.T) string {
 	return string(data)
 }
 
+func TestVerifyMissingGitFailsClosed(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not available for repository setup")
+	}
+	shellPath, err := exec.LookPath("sh")
+	if err != nil {
+		t.Skip("POSIX shell required")
+	}
+	shellPath, err = filepath.Abs(shellPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Build outside the test repository before removing git from PATH; invoke
+	// both the CLI and its command by absolute path after PATH is restricted.
+	cliPath := filepath.Join(t.TempDir(), "flowforge")
+	build := exec.Command("go", "build", "-o", cliPath, "../../cmd/flowforge")
+	if out, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("building verify CLI: %v\n%s", err, out)
+	}
+
+	for _, override := range []bool{false, true} {
+		name := "without override"
+		if override {
+			name = "with override"
+		}
+		t.Run(name, func(t *testing.T) {
+			f := newVerifyFixture(t)
+			gitInit(t, f.root)
+			before := f.read(t)
+			args := []string{"verify", f.ticketRel, "--changes", "1", "--artifact", f.artifactRel, "--check"}
+			if override {
+				args = append(args, "--allow-outside-writeset")
+			}
+			args = append(args, "--", shellPath, "-c", ": > command-ran")
+			cmd := exec.Command(cliPath, args...)
+			cmd.Dir = f.root
+			cmd.Env = append(os.Environ(), "PATH="+t.TempDir())
+			var stdout, stderr bytes.Buffer
+			cmd.Stdout = &stdout
+			cmd.Stderr = &stderr
+			runErr := cmd.Run()
+			if exitErr, ok := runErr.(*exec.ExitError); !ok || exitErr.ExitCode() != 1 {
+				t.Errorf("missing Git CLI exit = %v, want exit 1 (stdout: %q stderr: %q)", runErr, stdout.String(), stderr.String())
+			}
+			if !strings.Contains(stderr.String(), "inspect") || !strings.Contains(stderr.String(), "git rev-parse") {
+				t.Errorf("stderr must identify Git identity probe failure: %q", stderr.String())
+			}
+			if _, statErr := os.Stat(filepath.Join(f.root, "command-ran")); !os.IsNotExist(statErr) {
+				t.Errorf("command must not run when Git cannot be probed: %v", statErr)
+			}
+			if got := f.read(t); got != before || !strings.Contains(got, "- [ ] 1. First thing.") {
+				t.Errorf("inspection failure must leave Change unchecked and ticket untouched:\n%s", got)
+			}
+		})
+	}
+}
+
 func TestVerifyWorkspaceInspectionFailure(t *testing.T) {
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git not available")

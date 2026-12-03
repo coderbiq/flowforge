@@ -281,39 +281,46 @@ func InspectWorkspace(projectRoot, ticketPath string) (WorkspaceStatus, error) {
 
 // probeGitWorkTree reports whether dir is inside a Git work tree. isGitWorkTree
 // answers the common case; when it says no, the identity probe is re-read with a
-// pinned locale so that "not a repository" stays a legitimate non-Git workspace
-// while a broken probe is reported instead of being swallowed by the bool.
+// pinned locale so that a single transient failure still yields the truth: a
+// retry that answers `true` confirms the work tree, a retry that answers
+// `fatal: not a git repository` confirms a legitimate non-Git workspace, and any
+// other probe failure is reported instead of being swallowed by the bool.
 func probeGitWorkTree(dir string) (bool, error) {
 	if isGitWorkTree(dir) {
 		return true, nil
 	}
-	return false, gitIdentityAnomaly(dir)
+	out, err := gitIdentityProbe(dir)
+	if err == nil {
+		return strings.TrimSpace(out) == "true", nil
+	}
+	if outsideAnyRepository(err) {
+		return false, nil
+	}
+	return false, fmt.Errorf("verify: inspecting workspace: git rev-parse --is-inside-work-tree: %w", err)
 }
 
-// gitIdentityAnomaly returns nil when dir is simply not inside a Git work tree,
-// and an error when the Git identity probe failed for any other reason.
-func gitIdentityAnomaly(dir string) error {
+// gitIdentityProbe re-reads the Git identity of dir with a pinned locale so the
+// caller reads Git's canonical English fatal message even in a localized
+// environment, and returns the probe's answer so a successful retry cannot be
+// mistaken for the first probe's bare `false`.
+func gitIdentityProbe(dir string) (string, error) {
 	cmd := exec.Command("git", "rev-parse", "--is-inside-work-tree")
 	cmd.Dir = dir
-	// LC_ALL/LANG are pinned so the classification below reads Git's canonical
-	// English fatal message even in a localized environment.
 	cmd.Env = append(os.Environ(), "LC_ALL=C", "LANG=C")
-	_, err := cmd.Output()
-	if err == nil || outsideAnyRepository(err) {
-		return nil
+	out, err := cmd.Output()
+	if err != nil {
+		return "", err
 	}
-	return fmt.Errorf("verify: inspecting workspace: git rev-parse --is-inside-work-tree: %w", err)
+	return string(out), nil
 }
 
 // outsideAnyRepository reports whether the failed identity probe only states
 // that dir is not inside a Git work tree: Git answers `fatal: not a git
-// repository ...` and a missing git executable cannot name a Git workspace
-// either (which keeps the historical permissive non-Git behavior). Every other
-// probe failure is an anomaly the caller must see.
+// repository ...`. Every other probe failure is an anomaly the caller must see,
+// including a missing git executable: a Git program that could not run at all
+// says nothing about the directory, so it can never confirm a non-Git workspace
+// that would let `--check` off the hook.
 func outsideAnyRepository(probeErr error) bool {
-	if _, lookErr := exec.LookPath("git"); lookErr != nil {
-		return true
-	}
 	var exitErr *exec.ExitError
 	if !errors.As(probeErr, &exitErr) {
 		return false

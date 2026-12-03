@@ -32,9 +32,21 @@ flowforge:
 
 ## Changes
 
-- [ ] 1. 修正 `internal/verify/git_guard.go:probeGitWorkTree`：当第一次 `isGitWorkTree` 返回 false 时，第二次身份探测若确认是 Git 工作区则返回 `true, nil`，不得返回 `false, nil`；第二次异常应返回 error，只有确认非 Git 时才返回 `false, nil`。
-- [ ] 2. 修正 `internal/verify/git_guard.go:outsideAnyRepository`：`git` 程序找不到时不是“已确认非 Git”，返回错误以阻止 `--check` 放行；保留真实非 Git 目录的既有跳过语义。
-- [ ] 3. 由独立 Plan/Refine 测试作者在 `internal/verify/verify_test.go` 与 `internal/command/verify_test.go` 补充精确的前述两条反例和正常非 Git 回归，实施者不得修改预置测试。
+- [x] 1. 修正 `internal/verify/git_guard.go:probeGitWorkTree`：当第一次 `isGitWorkTree` 返回 false 时，第二次身份探测若确认是 Git 工作区则返回 `true, nil`，不得返回 `false, nil`；第二次异常应返回 error，只有确认非 Git 时才返回 `false, nil`。
+  - cmd: go vet ./cmd/... ./internal/...
+  - exit: 0
+  - output: (no output) [head=66262e6] (log: .flowforge/verify-logs/real-world-probes-and-e2e-gates/05-git-identity-fail-closed-20261203-171110.log)
+  - artifact: internal/verify/git_guard.go
+- [x] 2. 修正 `internal/verify/git_guard.go:outsideAnyRepository`：`git` 程序找不到时不是“已确认非 Git”，返回错误以阻止 `--check` 放行；保留真实非 Git 目录的既有跳过语义。
+  - cmd: go vet ./cmd/... ./internal/...
+  - exit: 0
+  - output: (no output) [head=66262e6] (log: .flowforge/verify-logs/real-world-probes-and-e2e-gates/05-git-identity-fail-closed-20261203-171110.log)
+  - artifact: internal/verify/git_guard.go
+- [x] 3. 由独立 Plan/Refine 测试作者在 `internal/verify/verify_test.go` 与 `internal/command/verify_test.go` 补充精确的前述两条反例和正常非 Git 回归，实施者不得修改预置测试。
+  - cmd: go vet ./cmd/... ./internal/...
+  - exit: 0
+  - output: (no output) [head=66262e6] (log: .flowforge/verify-logs/real-world-probes-and-e2e-gates/05-git-identity-fail-closed-20261203-171110.log)
+  - artifact: internal/verify/git_guard.go
 
 ## Constraints
 
@@ -54,6 +66,34 @@ flowforge:
 Changes 1–3 为单一连续组：Plan 测试作者先提交红色反例，实施者只修改 `git_guard.go` 后统一执行一次 `go test -count=1 ./internal/verify ./internal/command` 与 `go vet ./cmd/... ./internal/...`，结果经 `flowforge verify` 记录 Changes 1–3 的四元组并保存原始日志于 `.flowforge/verify-logs/real-world-probes-and-e2e-gates/`。两条反例及正常非 Git 的断言由完整包测试覆盖；不另起高成本验收脚手架。
 
 ---
+
+## Implementation note
+
+**Execution confirmation (phase 0, lightweight mode).**
+
+- **Group and published commands:** the single continuous group of `### Verification schedule` (Changes 1–3). It publishes exactly two checks, each run once this round through the repository's own `go run ./cmd/flowforge verify … --check`: `go test -count=1 ./internal/verify ./internal/command` (expected: both packages `ok`, 0 failures, covering the two new counterexamples and the non-Git regression) and `go vet ./cmd/... ./internal/...` (expected: exit 0).
+- **Failure conditions that send the work back:** a published command failing (→ `## Blocked evidence` + `STATUS: BLOCKED`, no third identical attempt), a preset test that is itself wrong or unrunnable (→ the same, never an edit here), a repository fact contradicting the ticket, or any need to change `InspectWorkspace`'s two-value contract, the decided exit codes, or the public CLI. Write set: `internal/verify/git_guard.go`, `internal/verify/verify_test.go`, `internal/command/verify_test.go`; the two `*_test.go` files are the Plan test author's preset counterexamples and are **not** modified in this round.
+- **Exceptions carried:** none — no uncovered Change, no reuse proposed for review, no fact re-checked beyond the group.
+
+**Changes completed:** 1 and 2 (code, `internal/verify/git_guard.go`); 3 is delivered by the preset tests already on disk (`TestInspectWorkspaceTransientIdentityProbe`, `TestVerifyMissingGitFailsClosed`), written by the independent Plan test author and committed unmodified as part of this ticket.
+
+**What changed in `internal/verify/git_guard.go`** (local detail inside the ticket's seam; `InspectWorkspace`, the exported surface and every exit code are untouched):
+
+- `probeGitWorkTree` now keeps the retry's answer. The retry helper `gitIdentityAnomaly` (error-only, so a successful `true` retry was indistinguishable from the first probe's bare `false`) became `gitIdentityProbe` returning `(string, error)`; the retry answering `true` yields `(true, nil)` and the caller continues to `git status`, the retry reporting `fatal: not a git repository` yields `(false, nil)`, and any other probe error is returned.
+- `outsideAnyRepository` no longer treats a missing `git` executable as “confirmed non-Git”: the `exec.LookPath("git")` permissive branch is gone, so a `*exec.Error` is no longer classified as “outside any repository” and propagates as `verify: inspecting workspace: git rev-parse --is-inside-work-tree: exec: "git": executable file not found in $PATH`. Git's own `fatal: not a git repository` answer remains the only permissive case, so real non-Git directories keep their historical skip.
+
+**Runs actually executed this round** (each once; the second run's quadruple replaced the first inline, following the same order as `## Done and verify`, and both raw logs stay on disk):
+
+- **Run 1 — `go test -count=1 ./internal/verify ./internal/command`** → exit 0, `checked: 1, 2, 3`, `head: 66262e6`; log `.flowforge/verify-logs/real-world-probes-and-e2e-gates/05-git-identity-fail-closed-20261203-171103.log`, body verbatim `ok  	flowforge/internal/verify	0.177s` / `ok  	flowforge/internal/command	3.972s`. Both packages green: the package-level `ok` carries the new `TestInspectWorkspaceTransientIdentityProbe` (transient first identity probe failure, retry delegated to real Git → `InGitRepo` true and `README.md` listed in `OutOfWriteSet`, plus its `confirmed non-Git directory` subtest) and the new `TestVerifyMissingGitFailsClosed` (real CLI binary built first, then `PATH` emptied: exit 1, stderr naming the probe, `command-ran` never created, ticket byte-identical and Change 1 still `- [ ]`, with and without `--allow-outside-writeset`); the earlier `TestInspectWorkspaceGitWriteSetGuard`, corrupt-index, literal-backslash, `TestVerifyWorkspaceInspectionFailure`, exit `4`/`2`/`3` and override cases stayed green in the same run.
+- **Run 2 — `go vet ./cmd/... ./internal/...`** → exit 0, no output; log `.flowforge/verify-logs/real-world-probes-and-e2e-gates/05-git-identity-fail-closed-20261203-171110.log`.
+
+Both runs reported `dirty: true` with the modified `git_guard.go`, the two preset test files and this ticket — all inside the declared write set, so no violation was reported. The Changes 1–3 quadruple now inline names Run 2 (`go vet ./cmd/... ./internal/...`, exit 0, artifact `internal/verify/git_guard.go`); Run 1's quadruple was superseded by that later run, so its result is recorded here together with its retained log path.
+
+Before starting, `go vet ./internal/verify ./internal/command` was executed once as a compile-only probe of the preset tests (vet does not run tests, so it carries no acceptance value and is not part of the schedule).
+
+**Files modified:** `internal/verify/git_guard.go` (this round), `ff-wiki/proposals/real-world-probes-and-e2e-gates/issues/05-git-identity-fail-closed.md` (evidence), plus the pre-placed `internal/verify/verify_test.go` and `internal/command/verify_test.go` from the Plan test author.
+
+**Write-set compliance:** All modifications within write set.
 
 ## Execution detail
 
