@@ -1,0 +1,11 @@
+---
+flowforge:
+  schema: 1
+  role: journal
+  id: real-world-probes-and-e2e-gates-journal
+  events:
+    - {round: 1, stage: align, action: done, ts: "2026-12-03T07:01:18Z", by: flowforge-align, artifacts: [requirements.md]}
+    - {round: 1, stage: design, action: done, ts: "2026-12-03T07:01:18Z", by: flowforge-solution-design, artifacts: [design.md]}
+    - {round: 1, stage: plan, action: done, ts: "2026-12-03T07:08:19Z", by: flowforge-plan, artifacts: [issues/01-pending-verify-and-batch-sprawl.md, issues/02-verify-git-snapshot-and-writeset-guard.md, issues/03-probes-e2e-and-fixedpoint-assets.md]}
+---
+# Journal: real-world-probes-and-e2e-gates
