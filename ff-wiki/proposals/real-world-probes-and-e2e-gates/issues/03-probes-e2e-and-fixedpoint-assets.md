@@ -10,7 +10,7 @@ flowforge:
 # 03: 风险分级前置探针、真机验收门与固定点受管资产及契约测试
 
 **Blocked by:** 01, 05
-**Status:** open
+**Status:** closed
 **Mode:** lightweight
 
 ## Delivery
@@ -288,3 +288,19 @@ The group ran at `head=28f6978` with this round's asset and test changes dirty i
 - Fix changes: Change 6 within Implement and Review managed assets plus existing Plan-authored test. No requirement/design revision or CLI signature change; the fix restores the stated pending-verify and commit-review strategy.
 - Deferred: none. Counts: 1 dual-axis invocation / 1 Fix batch / 0 recurrences. Round 2 is the final dual-axis convergence round.
 - Fix verification (Change 6 at `28f6978`): test author adds explicit contract assertions for limited-environment `NOT_RUN` static review handoff (including exact command/environment/reason and no early close) and separate `base` vs reviewed commit SHA in the Review diff/log commands. Implementer edits only `assets/skills/flowforge-implement/SKILL.md`, `assets/skills/flowforge-review/SKILL.md` and ticket, commits the Plan-authored test unedited. Re-run `make sync-assets`, `diff -rq assets internal/command/assets` (exit 0), `go test -count=1 ./internal/...` (exit 0), `go vet ./cmd/... ./internal/...` (exit 0), and host-leak grep (expected exit 1 with empty output) with real command/log/results; no new scaffold or modified verification strategy. Preserve original Changes 1–5 evidence as historical, while this new run verifies the current packaged asset text.
+
+### Round 2 (final dual axis at `85e6c00`)
+
+- Fixed point: `85e6c00` (reviewed commit); separate base `bad5ca6`. Cumulative committed scope is the original `bad5ca6...d06159f` delivery plus Fix 5 `d06159f...28f6978` and Fix 6 `28f6978...85e6c00`.
+- Standards: none; no hard breach and no unsuppressed smell. Host-identifying strings stay absent from `assets/` (independent recheck: zero matches).
+- Spec: none; the two Round 1 [High] contradictions are resolved. Restricted-environment `NOT_RUN` checks now reach static review, commit-before-review and `pending-verify` in both lightweight and full modes, with failed runs never relabeled; Review separates the reviewed commit SHA from the base SHA (`git diff <base>...<reviewed-commit>`), so a reviewed commit equal to `HEAD` keeps a non-empty scope. Non-implementation read-only WIP scope is unchanged.
+- Fix changes: none; Change 6 landed at `85e6c00`.
+- Deferred: 2 [Low] ticket-text inaccuracies in the Fix 5/6 Implementation notes (the `22` phrase count on lines 228/260 vs. 15 distinct phrases/24 assertions; the Fix 5 note calling Change 5 a delivery item while the Changes list marks it `Fix:`). Neither affects an acceptance clause, the write set, or packaged asset behavior; recorded here instead of a third Fix batch.
+- Counts: 2 dual-axis invocations / 1 Fix batch (Change 6) / 0 recurrences. No third dual-axis round is opened: Round 2 found no blocking finding.
+
+## Completion evidence
+
+- Delivered at `d06159f`, repaired by Fix 5 `28f6978` and Fix 6 `85e6c00`: the six managed assets now carry the design rev 1 clauses — `external-runtime`/`internal-only` runtime boundary with real-constraint probes and `flowforge-prototype` before Plan, a named end-to-end acceptance ticket, progressive waves (`plan.max_active_tickets` default 6), `pending-verify` entry/exit, the write-set guard (exit `4`, `--allow-outside-writeset`, `[head=<sha>]`), commit-before-review with a separate base SHA, cross-proposal branch/worktree isolation, and the restricted-environment `NOT_RUN` route in both Implement modes. `TestRealWorldProbesAndE2EGatesContracts` (Plan-authored, implementer-committed unedited) pins these clauses per owning file.
+- Checks actually run: Fix 6 group at `28f6978` working bytes, committed as `85e6c00` — `make sync-assets` + `diff -rq assets internal/command/assets` exit 0 (log `…-20261203-180103.log`); `go test -count=1 ./internal/...` exit 0, 6 `ok` packages, 0 `FAIL` (log `…-180104.log`); `go vet ./cmd/... ./internal/...` exit 0 (log `…-180115.log`); host-leak `grep -rnE "MacBook|10\\.11\\.12\\.20|/vol3/1000|362ff5b9|410de0de|/Users/" assets/` exit 1 with empty output, recorded by hand (log `…-leakscan-r1fix6.log`), and re-run with zero matches by two independent reviewers. Earlier groups at `bad5ca6` and `d06159f` stay historical. `flowforge check --strict --full` at `85e6c00`: 5 issues checked, zero diagnostics.
+- Review: Round 0 found 2 gaps (missing cross-proposal isolation; review permitted a pre-commit working-tree snapshot) → Fix 5; recheck zero. Round 1 dual axis: Standards none, Spec 2 [High] (restricted-environment flow unreachable; reviewed commit reused as diff base) → Fix 6. Round 0 recheck zero. Round 2 dual axis: Standards none, Spec none; 2 [Low] ticket-text notes deferred above. No open blocking finding.
+- Deviations: Fix 5/6 edited adjacent sentences beyond minimal phrase insertion to remove the same contradiction; recorded in the Implementation notes and accepted by both axes as within the Write set with no responsibility, interface, or verification-strategy change.
