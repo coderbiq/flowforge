@@ -41,6 +41,14 @@ A `[Low]` finding follows the round: Round 1 may carry it in the same `Fix:` bat
 
 A capable agent may own the full turn (implement, review, evidence, close) in one session. See the shared contract's `Execution and review loop` section for details.
 
+## Intermediate state, waves, and commit boundary
+
+- **`pending-verify`:** a ticket whose implementation and both static review axes converged but whose dynamic real-environment check has not run. It is non-executable — never dispatched to an implementer, and its settled static review is exempt from `review-round-cap` and `fix-change-sprawl` — and non-terminal: dependents stay blocked, and `flowforge proposal close` refuses the proposal while naming it. Entering it requires the frozen static review, the environment the deferred check needs, the exact command that finishes it, and the commit SHA of the static fixed point; it returns to `closed` only after that check passes.
+- **Progressive waves:** a proposal drafts one wave at a time, and the first wave is a minimal end-to-end slice proved in a real environment. `plan.max_active_tickets` in `.flowforge/config.yaml` (default `6`) sets the unfinished-ticket budget per proposal; `flowforge check` emits the `ticket-batch-sprawl` warning above it, which suggests slicing into waves and never blocks `frontier`. `closed/` archives are never counted.
+- **Commit boundary:** work lands as a separate commit before review, and each `- Fixed point:` line names a specific commit SHA, never a long-lived dirty worktree mixing proposals.
+
+`flowforge verify` inspects the workspace twice: it records the short `HEAD` as `[head=<sha>]` in the evidence summary and log header, and compares dirty paths with the ticket's `Write set:`. A confirmed path outside the write set keeps the Change `- [ ]`, is listed on stderr, and ends with exit code `4`; `--allow-outside-writeset` records the run anyway for a deliberate override and never covers a failed probe.
+
 ## Proposal journal
 
 A proposal may carry `journal.md` at its root (beside `requirements.md`): `frontmatter {schema: 1, role: journal, id: <proposal>-journal}` with an `events:` list. It is a log-only role — no DAG edge, no `consumes`, not executable.

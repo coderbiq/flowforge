@@ -24,6 +24,8 @@ For committed scope, capture `git diff <fixed-point>...HEAD` and `git log <fixed
 
 Confirm the fixed point resolves and the complete scoped diff is non-empty. A bad ref, omitted untracked file, or empty scope fails here.
 
+The `- Fixed point:` line in Review rounds names a specific commit SHA. A long-lived uncommitted worktree spanning proposals is not a fixed point: a working-tree scope is reviewable only as a complete captured snapshot with its untracked files listed, and it still has to become a commit before closeout.
+
 Resolve invocation ownership before reviewing: which session owns the round decides who may write artifacts.
 
 | Invocation | Review responsibility | Completion evidence and `closed` owner |
@@ -191,6 +193,8 @@ For a separate review after a lightweight implementation, the main session that 
 - implementation reference such as commit, diff, or changed artifact.
 
 Then set `**Status:** closed` in the ticket. Run `flowforge check` and `flowforge frontier` to publish the next frontier.
+
+**Restricted environment: `pending-verify` before a false close.** When the static review converges — zero blocking findings on both axes — but a dynamic check an acceptance item needs cannot run in this environment, record that check as `NOT_RUN` and set `**Status:** pending-verify` instead of `closed`. The state is legal only when the ticket carries all three facts: the environment the deferred check needs, the exact command that finishes it, and the SHA of the commit this static review covered. `pending-verify` is non-executable and non-terminal, so dependents stay blocked and `flowforge proposal close` refuses the proposal; the ticket returns to `closed` only after that real check passes at a recorded fixed point, and an unresolved static finding is never deferred this way.
 
 ### 7. Return
 

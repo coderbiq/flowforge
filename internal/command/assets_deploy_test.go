@@ -786,6 +786,93 @@ func markdownHasAnchor(body, wanted string) bool {
 	return false
 }
 
+// TestRealWorldProbesAndE2EGatesContracts pins each independently owned
+// clause in the six managed assets. A phrase in a different asset cannot
+// satisfy the contract for the file that owns it.
+func TestRealWorldProbesAndE2EGatesContracts(t *testing.T) {
+	for _, tc := range []struct {
+		path    string
+		clauses []struct{ phrase, rule string }
+	}{
+		{"skills/flowforge-solution-design/SKILL.md", []struct{ phrase, rule string }{
+			{"Runtime boundary", "declare the runtime boundary"},
+			{"external-runtime", "classify external runtime work"},
+			{"internal-only", "exempt internal-only work with a reason"},
+			{"real command", "probe a real constraint before Plan"},
+			{"before Plan", "run the probe before tickets are planned"},
+			{"mock", "forbid a mock in place of that probe"},
+			{"high uncertainty", "limit prototype escalation to uncertain work"},
+			{"flowforge-prototype", "prototype high-uncertainty changes"},
+			{"end-to-end", "plan real end-to-end acceptance"},
+		}},
+		{"skills/flowforge-plan/SKILL.md", []struct{ phrase, rule string }{
+			{"Progressive waves", "split large work into progressive waves"},
+			{"first wave", "verify the first minimal end-to-end slice"},
+			{"minimal end-to-end", "make the first wave an end-to-end slice"},
+			{"ticket-batch-sprawl", "align the active-ticket budget with the diagnostic"},
+			{"default `6`", "default to at most six active tickets"},
+			{"external-runtime", "require real acceptance for external runtime work"},
+			{"real environment", "name a real-environment acceptance command"},
+		}},
+		{"skills/flowforge-implement/SKILL.md", []struct{ phrase, rule string }{
+			{"exit code `4`", "block on a verified write-set violation"},
+			{"--allow-outside-writeset", "document the explicit override"},
+			{"[head=<sha>]", "tie verify evidence to a committed HEAD"},
+			{"separate commit", "persist an independent commit before review"},
+			{"before review", "commit the change set before handing it to review"},
+		}},
+		{"skills/flowforge-review/SKILL.md", []struct{ phrase, rule string }{
+			{"pending-verify", "enter the restricted-environment intermediate state"},
+			{"NOT_RUN", "distinguish unrun dynamic checks from static convergence"},
+			{"static review", "require clean static review before entering pending-verify"},
+			{"exact command", "record the deferred real-environment command"},
+			{"environment", "record the environment required for follow-up"},
+			{"real check passes", "close only after the deferred real check passes"},
+			{"Fixed point: <commit SHA>", "name the exact commit SHA in review rounds"},
+		}},
+		{"skills/_shared/ARTIFACT-CONTRACT.md", []struct{ phrase, rule string }{
+			{"pending-verify", "define the intermediate state"},
+			{"non-executable", "keep pending verification out of dispatch"},
+			{"non-terminal", "block dependent tickets and proposal close"},
+			{"proposal close", "block proposal archive until dynamic verification passes"},
+			{"exact command", "record how to finish real verification"},
+			{"commit SHA", "require a committed fixed point"},
+			{"ticket-batch-sprawl", "describe the progressive-wave diagnostic"},
+			{"plan.max_active_tickets", "name the active-ticket budget setting"},
+			{"exit code `4`", "describe verify's write-set failure"},
+			{"--allow-outside-writeset", "describe the explicit override"},
+			{"[head=<sha>]", "anchor verification evidence to HEAD"},
+		}},
+		{"agents/issue-tracker.md", []struct{ phrase, rule string }{
+			{"pending-verify", "show the intermediate state in tracker guidance"},
+			{"non-executable", "keep pending verification out of dispatch"},
+			{"non-terminal", "block dependent tickets and proposal close"},
+			{"proposal close", "block proposal archive until dynamic verification passes"},
+			{"exact command", "record how to finish real verification"},
+			{"commit SHA", "require an explicit fixed point"},
+			{"ticket-batch-sprawl", "explain the progressive-wave warning"},
+			{"plan.max_active_tickets", "name the configurable active-ticket limit"},
+			{"exit code `4`", "list verify's write-set failure"},
+			{"--allow-outside-writeset", "list the explicit override"},
+			{"[head=<sha>]", "show the verification HEAD marker"},
+		}},
+	} {
+		t.Run(tc.path, func(t *testing.T) {
+			var body string
+			if strings.HasPrefix(tc.path, "skills/") {
+				body = readSkillBody(t, strings.TrimPrefix(tc.path, "skills/"))
+			} else {
+				body = readFileString(t, filepath.Join("..", "..", "assets", filepath.FromSlash(tc.path)))
+			}
+			for _, clause := range tc.clauses {
+				if !strings.Contains(body, clause.phrase) {
+					t.Errorf("assets/%s missing clause %q (%s)", tc.path, clause.phrase, clause.rule)
+				}
+			}
+		})
+	}
+}
+
 // TestConvergenceAndPlainCommsContracts locks the per-round non-blocking
 // `[Low]` convergence rules, the anti-verification-bloat red line, and the
 // two-layer human-facing communication rule shipped in assets/.

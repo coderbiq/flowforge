@@ -36,10 +36,26 @@ flowforge:
 
 ## Changes
 
-- [ ] 1. 更新 `assets/skills/flowforge-solution-design/SKILL.md` 与 `assets/skills/flowforge-plan/SKILL.md`：在 Solution Design 写入 `Runtime boundary`（`external-runtime` vs `internal-only`）声明、开工前真实约束前置探针（禁 mock 替代 + 高不确定触发 `flowforge-prototype`）与端到端真机验收策略；在 Plan 写入渐进式分波切票预算（默认活跃票 `≤ 6`，对齐 `ticket-batch-sprawl`，先验通第 1 波端到端最小骨架）与 `external-runtime` 真机验收项要求。
-- [ ] 2. 更新 `assets/skills/_shared/ARTIFACT-CONTRACT.md` 与 `assets/agents/issue-tracker.md`：补充 `pending-verify` 合法中间态定义（非可执行、非终态、阻断下游硬依赖与 `proposal close`、需记录待验环境/精确命令/静态固定点 SHA）、`ticket-batch-sprawl` 诊断与 `plan.max_active_tickets` 配置、明确 commit 固定点约束及 `flowforge verify` 写集越界拦截（退出码 `4`、`--allow-outside-writeset`、`[head=<sha>]`）。
-- [ ] 3. 更新 `assets/skills/flowforge-implement/SKILL.md` 与 `assets/skills/flowforge-review/SKILL.md`：在 Implement 补充 `flowforge verify` 退出码 `4` 写集越界阻断与送审前落盘独立 commit 要求；在 Review 明确 `Fixed point:` 须为具体 commit SHA（禁止拿长期未提交脏工作区充数），并补充受限环境静态双轴审查零阻塞缺陷但动态真机 `NOT_RUN` 时置 `**Status:** pending-verify` 的合法流转。
-- [ ] 4. 在 `internal/command/assets_deploy_test.go` 新增 `TestRealWorldProbesAndE2EGatesContracts` 锁定上述 6 份资产的核心条款；执行 `make sync-assets` 同步嵌入式资产并跑通全量测试与零宿主泄露核验。
+- [x] 1. 更新 `assets/skills/flowforge-solution-design/SKILL.md` 与 `assets/skills/flowforge-plan/SKILL.md`：在 Solution Design 写入 `Runtime boundary`（`external-runtime` vs `internal-only`）声明、开工前真实约束前置探针（禁 mock 替代 + 高不确定触发 `flowforge-prototype`）与端到端真机验收策略；在 Plan 写入渐进式分波切票预算（默认活跃票 `≤ 6`，对齐 `ticket-batch-sprawl`，先验通第 1 波端到端最小骨架）与 `external-runtime` 真机验收项要求。
+  - cmd: go vet ./cmd/... ./internal/...
+  - exit: 0
+  - output: (no output) [head=bad5ca6] (log: .flowforge/verify-logs/real-world-probes-and-e2e-gates/03-probes-e2e-and-fixedpoint-assets-20261203-173628.log)
+  - artifact: assets/skills/flowforge-review/SKILL.md
+- [x] 2. 更新 `assets/skills/_shared/ARTIFACT-CONTRACT.md` 与 `assets/agents/issue-tracker.md`：补充 `pending-verify` 合法中间态定义（非可执行、非终态、阻断下游硬依赖与 `proposal close`、需记录待验环境/精确命令/静态固定点 SHA）、`ticket-batch-sprawl` 诊断与 `plan.max_active_tickets` 配置、明确 commit 固定点约束及 `flowforge verify` 写集越界拦截（退出码 `4`、`--allow-outside-writeset`、`[head=<sha>]`）。
+  - cmd: go vet ./cmd/... ./internal/...
+  - exit: 0
+  - output: (no output) [head=bad5ca6] (log: .flowforge/verify-logs/real-world-probes-and-e2e-gates/03-probes-e2e-and-fixedpoint-assets-20261203-173628.log)
+  - artifact: assets/skills/flowforge-review/SKILL.md
+- [x] 3. 更新 `assets/skills/flowforge-implement/SKILL.md` 与 `assets/skills/flowforge-review/SKILL.md`：在 Implement 补充 `flowforge verify` 退出码 `4` 写集越界阻断与送审前落盘独立 commit 要求；在 Review 明确 `Fixed point:` 须为具体 commit SHA（禁止拿长期未提交脏工作区充数），并补充受限环境静态双轴审查零阻塞缺陷但动态真机 `NOT_RUN` 时置 `**Status:** pending-verify` 的合法流转。
+  - cmd: go vet ./cmd/... ./internal/...
+  - exit: 0
+  - output: (no output) [head=bad5ca6] (log: .flowforge/verify-logs/real-world-probes-and-e2e-gates/03-probes-e2e-and-fixedpoint-assets-20261203-173628.log)
+  - artifact: assets/skills/flowforge-review/SKILL.md
+- [x] 4. 在 `internal/command/assets_deploy_test.go` 新增 `TestRealWorldProbesAndE2EGatesContracts` 锁定上述 6 份资产的核心条款；执行 `make sync-assets` 同步嵌入式资产并跑通全量测试与零宿主泄露核验。
+  - cmd: go vet ./cmd/... ./internal/...
+  - exit: 0
+  - output: (no output) [head=bad5ca6] (log: .flowforge/verify-logs/real-world-probes-and-e2e-gates/03-probes-e2e-and-fixedpoint-assets-20261203-173628.log)
+  - artifact: assets/skills/flowforge-review/SKILL.md
 
 ## Constraints
 
@@ -97,3 +113,49 @@ flowforge:
 
 - must 复用 `TestConvergenceAndPlainCommsContracts` 同构条款断言风格，写英文精简条款以匹配现有 `assets/skills/` 风格，并保持所有 Skill 章节紧凑不注水 — [standards.md](../../../agents/standards.md)
 - 修改 `assets/` 后若需 `flowforge verify` 校验，`internal/command/assets/` 处于 `.gitignore` 不会触发写集越界。
+
+## Implementation note
+
+### Phase 0 execution confirmation
+
+- **Group:** the single continuous group of `### Verification schedule` (Changes 1–4). Published commands and expected results: `make sync-assets` then `diff -rq assets internal/command/assets` (exit 0, no differences); `go test -count=1 ./internal/...` (all packages pass); `go vet ./cmd/... ./internal/...` (exit 0); zero-leak `grep -rnE 'MacBook|10\.11\.12\.20|/vol3/1000|362ff5b9|410de0de|/Users/' assets/` (no matches, exit 1 — a success observed as zero matches, never as exit 0).
+- **Failure conditions that send the work back:** any difference between `assets/` and `internal/command/assets/`; any failing package or clause in `TestRealWorldProbesAndE2EGatesContracts` / `TestPackagedSkillPointersResolve` / `TestConvergenceAndPlainCommsContracts` / `TestCostAwareContinuousDeliveryContracts`; any `go vet` diagnostic; any host-identifying match under `assets/`; a schedule command that does not exist. Write set: the six asset files under `assets/` plus `internal/command/assets_deploy_test.go` (Constraints, `Write set:`). The pre-authored test in the workspace is Plan's, not mine: this round may not modify any `*_test.go`, and a test that contradicts the authorities is a `STATUS: BLOCKED` return to the main session.
+- **Exceptions carried:** `grep` is expected to exit `1`; because `flowforge verify --check` would leave the Change unchecked on that exit, its real result and log are recorded by hand in the same quadruple shape (Commands 1–3 run through `flowforge verify`). `TestRealWorldProbesAndE2EGatesContracts` was authored by Plan before this round; this round only runs it.
+- **Ordering note:** the six asset edits below were made before this confirmation was written to the ticket; no acceptance command had run at that point, and the group then ran once, in the order the schedule states.
+
+### Result
+
+**Changes completed:** 1, 2, 3, 4 — all four, as the single continuous group of the schedule. None left unchecked.
+
+**Commands run, in the schedule's order, once each at fixed point `bad5ca6`.**
+
+The group's first three runs were invoked through `flowforge verify ... --changes 1,2,3,4 --check -- <cmd>`; each exited `0`, so all four Changes were checked off. Because `verify` restates a Change on every run that names it, the quadruple visible on each Change is the third run (`go vet`); the first two runs are recorded here with the log pointer that holds their complete output.
+
+1. Embedded-asset sync (`make sync-assets` ran first; exit `0`):
+   - cmd: `diff -rq assets internal/command/assets`
+   - exit: 0
+   - output: (no output) [head=bad5ca6] (log: .flowforge/verify-logs/real-world-probes-and-e2e-gates/03-probes-e2e-and-fixedpoint-assets-20261203-173610.log)
+   - artifact: assets/skills/flowforge-solution-design/SKILL.md
+2. Full package tests:
+   - cmd: `go test -count=1 ./internal/...`
+   - exit: 0
+   - output: `ok  flowforge/internal/command  4.430s`; 6 `ok` package lines, 0 `FAIL` lines (log: .flowforge/verify-logs/real-world-probes-and-e2e-gates/03-probes-e2e-and-fixedpoint-assets-20261203-173614.log) [head=bad5ca6]
+   - artifact: internal/command/assets_deploy_test.go
+3. Static analysis:
+   - cmd: `go vet ./cmd/... ./internal/...`
+   - exit: 0
+   - output: (no output) [head=bad5ca6] (log: .flowforge/verify-logs/real-world-probes-and-e2e-gates/03-probes-e2e-and-fixedpoint-assets-20261203-173628.log)
+   - artifact: assets/skills/flowforge-review/SKILL.md
+4. Zero host-information leak — recorded by hand, per the skill's exception, because the expected exit is `1` and `verify --check` would leave the Change unchecked on a non-zero exit:
+   - cmd: `grep -rnE "MacBook|10\.11\.12\.20|/vol3/1000|362ff5b9|410de0de|/Users/" assets/`
+   - exit: 1 (expected — zero matches, empty output; a success observed as "no matches", never claimed as exit 0)
+   - output: (no output, 0 bytes of match text) (log: .flowforge/verify-logs/real-world-probes-and-e2e-gates/03-probes-e2e-and-fixedpoint-assets-leakscan-20261203-093634.log)
+   - artifact: assets/skills/_shared/ARTIFACT-CONTRACT.md
+
+`TestRealWorldProbesAndE2EGatesContracts` is Plan's pre-authored test in the workspace; this round ran it (inside the passing `flowforge/internal/command` package) and edited no `*_test.go` file. Its 50 clause phrases were confirmed present in their owning files before the group ran: solution-design 9, plan 7, implement 5, review 7, ARTIFACT-CONTRACT 11, issue-tracker 11.
+
+**Files modified:** `assets/skills/flowforge-solution-design/SKILL.md` (Runtime boundary classification plus the `external-runtime` probe/prototype gates), `assets/skills/flowforge-plan/SKILL.md` (Progressive waves and the `external-runtime` acceptance requirement), `assets/skills/flowforge-implement/SKILL.md` (write-set guard: exit `4`, `--allow-outside-writeset`, `[head=<sha>]`; separate commit before review), `assets/skills/flowforge-review/SKILL.md` (commit-SHA fixed point; `pending-verify` with `NOT_RUN`), `assets/skills/_shared/ARTIFACT-CONTRACT.md` (new `Ticket lifecycle guards` section), `assets/agents/issue-tracker.md` (new `Intermediate state, waves, and commit boundary` section). `internal/command/assets/` was regenerated by `make sync-assets` and stays `.gitignore`d. `internal/command/assets_deploy_test.go` is Plan's pre-authored change, staged into the implementation commit unedited.
+
+**Write-set compliance:** All modifications within write set — six asset files plus the ticket itself; no `*_test.go` was edited, and root `AGENTS.md`, root `.gitignore`, `ff-wiki/proposals/closed/`, and every other tracked file are untouched.
+
+**Not done here (by contract):** no review, no `**Status:**` change, no Completion evidence, no journal write, no proposal close, no push. `bin/flowforge` was built only to run the repo's current `verify` (the installed CLI predates the write-set guard).

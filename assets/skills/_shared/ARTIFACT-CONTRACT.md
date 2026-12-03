@@ -104,6 +104,29 @@ Short mechanical records — a Review round line, a journal event, a disposition
 
 Review records its review event and round completion in the proposal journal for mutating reviews. A completed review round is distinct from a closed ticket: it carries findings and dispositions, and the owning session still decides closeout. The loop above applies when implement and review are separate sessions with asymmetric capability.
 
+## Ticket lifecycle guards
+
+Three guards keep a ticket's state and its evidence tied to real work: a legal intermediate state, a per-proposal wave budget, and a commit-anchored write set.
+
+### The pending-verify state
+
+`pending-verify` is the legal intermediate state of a ticket whose implementation and both static review axes have converged with zero blocking findings, while a dynamic real-environment check its Done and verify item needs has not run yet. It is non-executable and non-terminal by definition; the four clauses below make both facts checkable.
+
+- **Entry:** the round reports no `[Critical]`/`[High]`/`[Medium]` finding, and the ticket records the environment the deferred check needs, the exact command that finishes it, and the commit SHA of the static fixed point. A missing static review or a deferred blocking finding never enters it.
+- **Non-executable:** no frontier dispatch, coordinate queue, or agent hand-off selects it, and the convergence diagnostics (`review-round-cap`, `fix-change-sprawl`) skip it because its static review is already settled.
+- **Non-terminal:** a dependent ticket stays blocked, and `flowforge proposal close <slug>` refuses the proposal and names the ticket as `(pending-verify)`.
+- **Exit:** the deferred real check passes at a recorded fixed point and the round records it; the ticket then closes normally. Waiving that check is an authority decision on the acceptance item, never a state a ticket reaches on its own.
+
+### Progressive waves and ticket-batch-sprawl
+
+A proposal drafts one wave at a time: the first wave is a minimal end-to-end slice proved in a real environment, and later waves are written only from what that slice proved. `plan.max_active_tickets` in `.flowforge/config.yaml` (default `6`; zero falls back to that default) sets the per-proposal budget of unfinished tickets. `flowforge check` emits the `ticket-batch-sprawl` warning for an active proposal above the budget: it suggests slicing the work into waves, never blocks `frontier`, and never counts a `closed/` archive.
+
+### Commits, fixed points, and the write-set guard
+
+Review consumes a commit, not a worktree: an implementation lands as a separate commit before review, and every `- Fixed point:` line names a specific commit SHA. A long-lived dirty worktree spanning proposals is not a fixed point — a working-tree scope is reviewable only as a complete captured snapshot with its untracked files listed, and it still becomes a commit before closeout.
+
+`flowforge verify` turns that rule into a check. In a Git repository it records the short `HEAD` in the log header and appends `[head=<sha>]` to the evidence summary, so a quadruple names the baseline it was taken on. It also compares `git status --porcelain -z -uall` against the ticket's `Write set:`, exempting `.flowforge/`, the ticket, and its proposal directory. A confirmed path outside the write set is a violation: even an exit-`0` run with `--check` keeps the Change `- [ ]`, the paths are listed on stderr, and the run ends with exit code `4` — distinct from `1` usage/IO error, `2` verification command failure, and `3` breaker tripped. `--allow-outside-writeset` records the run anyway for a deliberate, human-confirmed override and still reports the paths for audit; it never covers a failed workspace probe, which exits `1`.
+
 ## Verification ownership and reuse
 
 **Verification stays inside the published entry.** A round verifies against the ticket's `Done and verify`, its `Verification schedule`, and its governing `Fix verification` — never a self-invented extension. An extra verification scaffold, a hundred-item comparator, or a large offline evidence dump needs the requirement or design authority to approve it first. Raw command output belongs in `.flowforge/verify-logs/` through `flowforge verify`; an active proposal file above 256 KiB raises the CLI `verification-artifact-bloat` warning, and more than five `Fix:` Changes on one ticket raise `fix-change-sprawl`.
