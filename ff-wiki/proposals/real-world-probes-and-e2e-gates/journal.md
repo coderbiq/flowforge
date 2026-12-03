@@ -17,5 +17,8 @@ flowforge:
     - {round: 1, action: round-close, source: review, ts: "2026-12-03T08:15:46Z", by: flowforge-review}
     - {round: 1, stage: review, action: done, ts: "2026-12-03T08:27:10Z", by: flowforge-review}
     - {round: 1, action: round-close, source: review, ts: "2026-12-03T08:27:10Z", by: flowforge-review}
+    - {round: 2, action: round-open, reason: Ticket 02 guard repair design and execution refinement, source: review, ts: "2026-12-03T08:48:53Z", by: flowforge-review}
+    - {round: 2, stage: design, action: done, ts: "2026-12-03T08:48:53Z", by: flowforge-solution-design}
+    - {round: 2, stage: plan, action: done, ts: "2026-12-03T08:48:53Z", by: flowforge-refine-ticket}
 ---
 # Journal: real-world-probes-and-e2e-gates

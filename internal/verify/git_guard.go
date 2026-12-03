@@ -1,10 +1,14 @@
 package verify
 
 import (
+	"errors"
+	"fmt"
 	"os"
+	"os/exec"
 	"path"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"sort"
 	"strings"
 )
@@ -189,8 +193,16 @@ func expandBraces(value string) []string {
 // normalizeWriteSetPath renders a declared path in the same shape Git reports
 // working-tree paths: slash separated, without a leading `./`, and with a
 // meaningful trailing `/` preserved so a directory entry stays a directory.
+//
+// Only a *declared* path is platform-normalized: on Windows a ticket author may
+// write `internal\foo.go` for a directory separator, so the `\` → `/` fold
+// belongs there. On Unix `\` is an ordinary filename character and the raw
+// value is kept (verify-writeset-guard-design revision 3).
 func normalizeWriteSetPath(value string) string {
-	value = strings.TrimSpace(strings.ReplaceAll(value, "\\", "/"))
+	value = strings.TrimSpace(value)
+	if runtime.GOOS == "windows" {
+		value = strings.ReplaceAll(value, "\\", "/")
+	}
 	if value == "" {
 		return ""
 	}
@@ -212,33 +224,45 @@ func normalizeWriteSetPath(value string) string {
 // exempt because running `flowforge verify` legitimately touches them. A
 // non-Git directory and a ticket without a `Write set:` both report an empty
 // OutOfWriteSet, so nothing that worked before starts failing now.
-func InspectWorkspace(projectRoot, ticketPath string) WorkspaceStatus {
+//
+// Only a complete snapshot is fit for acceptance: once projectRoot is known to
+// be a Git work tree, a failed `git status`, HEAD read or ticket read returns an
+// error instead of an empty DirtyFiles/OutOfWriteSet list, because an unknown
+// tree must never look like a clean one (verify-writeset-guard-design rev 3).
+func InspectWorkspace(projectRoot, ticketPath string) (WorkspaceStatus, error) {
 	status := WorkspaceStatus{
 		DirtyFiles:    []string{},
 		WriteSet:      []string{},
 		OutOfWriteSet: []string{},
 	}
-	if !isGitWorkTree(projectRoot) {
-		return status
+	inGitRepo, err := probeGitWorkTree(projectRoot)
+	if err != nil {
+		return WorkspaceStatus{}, err
+	}
+	if !inGitRepo {
+		return status, nil
 	}
 	status.InGitRepo = true
-	if head, err := gitOutput(projectRoot, "rev-parse", "--short", "HEAD"); err == nil {
-		status.HeadSHA = strings.TrimSpace(head)
+
+	head, err := headCommit(projectRoot)
+	if err != nil {
+		return WorkspaceStatus{}, err
 	}
+	status.HeadSHA = head
 
 	raw, err := gitOutput(projectRoot, "status", "--porcelain", "-z", "-uall")
 	if err != nil {
-		return status
+		return WorkspaceStatus{}, fmt.Errorf("verify: inspecting workspace: git status --porcelain -z -uall: %w", err)
 	}
 	status.DirtyFiles = parsePorcelainZ(raw)
 
 	content, err := os.ReadFile(ticketPath)
 	if err != nil {
-		return status
+		return WorkspaceStatus{}, fmt.Errorf("verify: inspecting workspace: reading ticket %s: %w", ticketPath, err)
 	}
 	status.WriteSet = ParseWriteSet(string(content))
 	if len(status.WriteSet) == 0 {
-		return status
+		return status, nil
 	}
 
 	exempt := writeSetExemptions(projectRoot, ticketPath)
@@ -252,7 +276,76 @@ func InspectWorkspace(projectRoot, ticketPath string) WorkspaceStatus {
 		status.OutOfWriteSet = append(status.OutOfWriteSet, file)
 	}
 	sort.Strings(status.OutOfWriteSet)
-	return status
+	return status, nil
+}
+
+// probeGitWorkTree reports whether dir is inside a Git work tree. isGitWorkTree
+// answers the common case; when it says no, the identity probe is re-read with a
+// pinned locale so that "not a repository" stays a legitimate non-Git workspace
+// while a broken probe is reported instead of being swallowed by the bool.
+func probeGitWorkTree(dir string) (bool, error) {
+	if isGitWorkTree(dir) {
+		return true, nil
+	}
+	return false, gitIdentityAnomaly(dir)
+}
+
+// gitIdentityAnomaly returns nil when dir is simply not inside a Git work tree,
+// and an error when the Git identity probe failed for any other reason.
+func gitIdentityAnomaly(dir string) error {
+	cmd := exec.Command("git", "rev-parse", "--is-inside-work-tree")
+	cmd.Dir = dir
+	// LC_ALL/LANG are pinned so the classification below reads Git's canonical
+	// English fatal message even in a localized environment.
+	cmd.Env = append(os.Environ(), "LC_ALL=C", "LANG=C")
+	_, err := cmd.Output()
+	if err == nil || outsideAnyRepository(err) {
+		return nil
+	}
+	return fmt.Errorf("verify: inspecting workspace: git rev-parse --is-inside-work-tree: %w", err)
+}
+
+// outsideAnyRepository reports whether the failed identity probe only states
+// that dir is not inside a Git work tree: Git answers `fatal: not a git
+// repository ...` and a missing git executable cannot name a Git workspace
+// either (which keeps the historical permissive non-Git behavior). Every other
+// probe failure is an anomaly the caller must see.
+func outsideAnyRepository(probeErr error) bool {
+	if _, lookErr := exec.LookPath("git"); lookErr != nil {
+		return true
+	}
+	var exitErr *exec.ExitError
+	if !errors.As(probeErr, &exitErr) {
+		return false
+	}
+	message := strings.ToLower(string(exitErr.Stderr))
+	return strings.Contains(message, "not a git repository") || strings.Contains(message, "not a git work tree")
+}
+
+// headCommit returns the short HEAD hash, or "" for a repository that has no
+// commit yet. Any other failure is returned instead of being folded into "": a
+// silent empty HEAD would lose the fixed point the run must record.
+func headCommit(projectRoot string) (string, error) {
+	out, err := gitOutput(projectRoot, "rev-parse", "--short", "HEAD")
+	if err == nil {
+		return strings.TrimSpace(out), nil
+	}
+	if hasUnbornHead(projectRoot) {
+		return "", nil
+	}
+	return "", fmt.Errorf("verify: inspecting workspace: git rev-parse --short HEAD: %w", err)
+}
+
+// hasUnbornHead reports whether HEAD symbolically points at a branch with no
+// commit yet: `rev-parse --verify HEAD` then fails while `symbolic-ref HEAD`
+// still resolves. That is the only HEAD failure a fresh `git init` legitimately
+// produces; anything else stays an error.
+func hasUnbornHead(projectRoot string) bool {
+	if _, err := gitOutput(projectRoot, "rev-parse", "--verify", "--quiet", "HEAD"); err == nil {
+		return false
+	}
+	out, err := gitOutput(projectRoot, "symbolic-ref", "--quiet", "HEAD")
+	return err == nil && strings.TrimSpace(out) != ""
 }
 
 // parsePorcelainZ turns `git status --porcelain -z` output into the list of
@@ -334,7 +427,10 @@ func isExemptFromWriteSet(file string, exemptions []string) bool {
 // path: an exact path, a directory (`dir/` or `dir`) containing it, or a glob
 // such as `internal/other/*.go`.
 func matchWriteSetPattern(file string, writeSet []string) bool {
-	file = strings.TrimPrefix(strings.ReplaceAll(file, "\\", "/"), "./")
+	// file is Git's raw `-z` path: it is already `/` separated and its other
+	// bytes are filename characters, so a raw `\` on Unix must never be
+	// rewritten into a directory separator here.
+	file = strings.TrimPrefix(file, "./")
 	for _, pattern := range writeSet {
 		if file == pattern {
 			return true

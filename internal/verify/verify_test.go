@@ -50,7 +50,10 @@ func TestInspectWorkspaceGitWriteSetGuard(t *testing.T) {
 	git(t, root, "add", "-A")
 	git(t, root, "-c", "user.email=verify@example.com", "-c", "user.name=verify", "commit", "-q", "-m", "init")
 
-	clean := InspectWorkspace(root, ticket)
+	clean, err := InspectWorkspace(root, ticket)
+	if err != nil {
+		t.Fatalf("inspecting clean Git workspace: %v", err)
+	}
 	if !clean.InGitRepo || clean.HeadSHA == "" || len(clean.DirtyFiles) != 0 || len(clean.OutOfWriteSet) != 0 {
 		t.Fatalf("clean Git workspace = %+v", clean)
 	}
@@ -61,7 +64,10 @@ func TestInspectWorkspaceGitWriteSetGuard(t *testing.T) {
 	writeFile(t, filepath.Join(root, "internal/foo/foo.go"), "package foo\n// changed\n")
 	writeFile(t, filepath.Join(root, "ff-wiki/proposals/demo/journal.md"), "journal\n")
 	writeFile(t, filepath.Join(root, ".flowforge/verify-logs/demo/run.log"), "log\n")
-	allowed := InspectWorkspace(root, ticket)
+	allowed, err := InspectWorkspace(root, ticket)
+	if err != nil {
+		t.Fatalf("inspecting allowed changes: %v", err)
+	}
 	if !allowed.InGitRepo || allowed.HeadSHA != clean.HeadSHA || len(allowed.OutOfWriteSet) != 0 {
 		t.Fatalf("allowed changes must not violate the Write set: %+v", allowed)
 	}
@@ -78,7 +84,10 @@ func TestInspectWorkspaceGitWriteSetGuard(t *testing.T) {
 	if !strings.Contains(string(renameBytes), "R  internal/新 name.go\x00internal/旧 name.go\x00") {
 		t.Fatalf("Git must emit an R -z record for this fixture, got %q", renameBytes)
 	}
-	violating := InspectWorkspace(root, ticket)
+	violating, err := InspectWorkspace(root, ticket)
+	if err != nil {
+		t.Fatalf("inspecting violating changes: %v", err)
+	}
 	for _, path := range []string{"README.md", "internal/other/leak.go", "internal/旧 name.go", "internal/新 name.go"} {
 		if !containsPath(violating.DirtyFiles, path) || !containsPath(violating.OutOfWriteSet, path) {
 			t.Fatalf("R -z and untracked file %q must be inspected, got %+v", path, violating)
@@ -92,7 +101,10 @@ func TestInspectWorkspaceGitWriteSetGuard(t *testing.T) {
 	}
 
 	writeFile(t, ticket, strings.Replace(sampleTicket(), "`internal/foo/`", "`internal/foo/`, `README.md`, `internal/other/*.go`", 1))
-	matched := InspectWorkspace(root, ticket)
+	matched, err := InspectWorkspace(root, ticket)
+	if err != nil {
+		t.Fatalf("inspecting matched changes: %v", err)
+	}
 	if containsPath(matched.OutOfWriteSet, "README.md") || containsPath(matched.OutOfWriteSet, "internal/other/leak.go") ||
 		!containsPath(matched.OutOfWriteSet, "internal/旧 name.go") || !containsPath(matched.OutOfWriteSet, "internal/新 name.go") {
 		t.Fatalf("exact path, directory and glob patterns must match their dirty files: %+v", matched)
@@ -100,11 +112,19 @@ func TestInspectWorkspaceGitWriteSetGuard(t *testing.T) {
 
 	withoutWriteSet := strings.Replace(sampleTicket(), "- Write set: `internal/foo/`", "- must preserve behavior", 1)
 	writeFile(t, ticket, withoutWriteSet)
-	if got := InspectWorkspace(root, ticket); !got.InGitRepo || len(got.OutOfWriteSet) != 0 {
-		t.Fatalf("ticket without Write set must not block: %+v", got)
+	without, err := InspectWorkspace(root, ticket)
+	if err != nil {
+		t.Fatalf("inspecting ticket without Write set: %v", err)
 	}
-	if got := InspectWorkspace(t.TempDir(), ticket); got.InGitRepo || len(got.OutOfWriteSet) != 0 {
-		t.Fatalf("non-Git workspace must not block: %+v", got)
+	if !without.InGitRepo || len(without.OutOfWriteSet) != 0 {
+		t.Fatalf("ticket without Write set must not block: %+v", without)
+	}
+	outside, err := InspectWorkspace(t.TempDir(), ticket)
+	if err != nil {
+		t.Fatalf("inspecting non-Git workspace: %v", err)
+	}
+	if outside.InGitRepo || len(outside.OutOfWriteSet) != 0 {
+		t.Fatalf("non-Git workspace must not block: %+v", outside)
 	}
 
 	// Make Git report a staged copy. The source is in the Write set, while
@@ -129,10 +149,62 @@ func TestInspectWorkspaceGitWriteSetGuard(t *testing.T) {
 	if !strings.Contains(string(statusBytes), "C  internal/copied.go\x00internal/foo/source.go\x00") {
 		t.Fatalf("Git must emit a C -z record for this fixture, got %q", statusBytes)
 	}
-	copyStatus := InspectWorkspace(copyRoot, copyTicket)
+	copyStatus, err := InspectWorkspace(copyRoot, copyTicket)
+	if err != nil {
+		t.Fatalf("inspecting staged copy: %v", err)
+	}
 	if !containsPath(copyStatus.DirtyFiles, "internal/foo/source.go") || !containsPath(copyStatus.DirtyFiles, "internal/copied.go") ||
 		!containsPath(copyStatus.OutOfWriteSet, "internal/copied.go") || containsPath(copyStatus.OutOfWriteSet, "internal/foo/source.go") {
 		t.Fatalf("C -z must inspect source and target with the Write set: %+v", copyStatus)
+	}
+}
+
+func TestInspectWorkspaceCorruptIndexFailsClosed(t *testing.T) {
+	requireGit(t)
+	root := t.TempDir()
+	ticket := writeTicket(t, root, sampleTicket())
+	writeFile(t, filepath.Join(root, "internal/foo/foo.go"), "package foo\n")
+	git(t, root, "init", "-q")
+	git(t, root, "add", "-A")
+	git(t, root, "-c", "user.email=verify@example.com", "-c", "user.name=verify", "commit", "-q", "-m", "init")
+	git(t, root, "rev-parse", "--is-inside-work-tree")
+	writeFile(t, filepath.Join(root, ".git/index"), "broken-index\n")
+
+	cmd := exec.Command("git", "-c", "commit.gpgsign=false", "status", "--porcelain", "-z", "-uall")
+	cmd.Dir = root
+	output, statusErr := cmd.CombinedOutput()
+	if exitErr, ok := statusErr.(*exec.ExitError); !ok || exitErr.ExitCode() != 128 {
+		t.Fatalf("corrupt index must make git status exit 128, got %v (%q)", statusErr, output)
+	}
+	status, err := InspectWorkspace(root, ticket)
+	if err == nil {
+		t.Fatalf("corrupt Git index must return an inspection error, got %+v", status)
+	}
+	if !strings.Contains(err.Error(), "git status") {
+		t.Fatalf("inspection error must identify failed git status: %v", err)
+	}
+}
+
+func TestInspectWorkspaceLiteralBackslashOnUnix(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("a literal backslash is a Unix filename character")
+	}
+	requireGit(t)
+	root := t.TempDir()
+	ticket := writeTicket(t, root, strings.Replace(sampleTicket(), "`internal/foo/`", "`internal/foo.go`", 1))
+	writeFile(t, filepath.Join(root, "internal/foo.go"), "package internal\n")
+	git(t, root, "init", "-q")
+	git(t, root, "add", "-A")
+	git(t, root, "-c", "user.email=verify@example.com", "-c", "user.name=verify", "commit", "-q", "-m", "init")
+
+	literal := `internal\foo.go`
+	writeFile(t, filepath.Join(root, literal), "package internal\n")
+	status, err := InspectWorkspace(root, ticket)
+	if err != nil {
+		t.Fatalf("inspecting literal backslash: %v", err)
+	}
+	if !containsPath(status.DirtyFiles, literal) || !containsPath(status.OutOfWriteSet, literal) {
+		t.Fatalf("literal backslash must remain outside internal/foo.go Write set: %+v", status)
 	}
 }
 

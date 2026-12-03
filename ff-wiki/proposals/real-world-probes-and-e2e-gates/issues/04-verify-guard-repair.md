@@ -33,10 +33,26 @@ flowforge:
 
 ## Changes
 
-- [ ] 1. 依据修订设计，在 `internal/verify/git_guard.go` 与 `internal/command/verify.go` 实现 Git 状态读取失败时禁止 `--check` 勾选及清晰错误返回（禁止空脏文件列表当成功）。
-- [ ] 2. 在 `internal/verify/git_guard.go` 匹配 Git 原始 `-z` 路径时保持 Unix 反斜杠为普通文件名字符，避免 `internal\\foo.go` 命中 `internal/foo.go` 写集。
-- [ ] 3. 在 `internal/command/verify.go:emitVerifyOutput` 将普通文本越界路径清单留在 stderr，保留 JSON 模式的 `out_of_write_set` stdout 字段。
-- [ ] 4. 在上述两份预置测试文件中由 Plan/Refine 测试作者增加临时 Git 仓库端到端反例，执行修订设计发布的验证计划与完成证据。
+- [x] 1. 依据修订设计，在 `internal/verify/git_guard.go` 与 `internal/command/verify.go` 实现 Git 状态读取失败时禁止 `--check` 勾选及清晰错误返回（禁止空脏文件列表当成功）。
+  - cmd: bash -eu -o pipefail /tmp/ticket04-real-git.sh
+  - exit: 0
+  - output: - [ ] 1. Verify. [head=186c86a] (log: .flowforge/verify-logs/real-world-probes-and-e2e-gates/04-verify-guard-repair-20261203-165542.log)
+  - artifact: internal/verify/git_guard.go
+- [x] 2. 在 `internal/verify/git_guard.go` 匹配 Git 原始 `-z` 路径时保持 Unix 反斜杠为普通文件名字符，避免 `internal\\foo.go` 命中 `internal/foo.go` 写集。
+  - cmd: bash -eu -o pipefail /tmp/ticket04-real-git.sh
+  - exit: 0
+  - output: - [ ] 1. Verify. [head=186c86a] (log: .flowforge/verify-logs/real-world-probes-and-e2e-gates/04-verify-guard-repair-20261203-165542.log)
+  - artifact: internal/verify/git_guard.go
+- [x] 3. 在 `internal/command/verify.go:emitVerifyOutput` 将普通文本越界路径清单留在 stderr，保留 JSON 模式的 `out_of_write_set` stdout 字段。
+  - cmd: bash -eu -o pipefail /tmp/ticket04-real-git.sh
+  - exit: 0
+  - output: - [ ] 1. Verify. [head=186c86a] (log: .flowforge/verify-logs/real-world-probes-and-e2e-gates/04-verify-guard-repair-20261203-165542.log)
+  - artifact: internal/verify/git_guard.go
+- [x] 4. 在上述两份预置测试文件中由 Plan/Refine 测试作者增加临时 Git 仓库端到端反例，执行修订设计发布的验证计划与完成证据。
+  - cmd: bash -eu -o pipefail /tmp/ticket04-real-git.sh
+  - exit: 0
+  - output: - [ ] 1. Verify. [head=186c86a] (log: .flowforge/verify-logs/real-world-probes-and-e2e-gates/04-verify-guard-repair-20261203-165542.log)
+  - artifact: internal/verify/git_guard.go
 
 ## Constraints
 
@@ -104,6 +120,56 @@ flowforge:
 本票 Changes 1–4 组成单一连续实现组：按序完成代码（Changes 1–3）与预置测试（Change 4）后，统一执行本票 Done and verify 已发布命令各一次——`go test -count=1 -run 'TestInspectWorkspace(CorruptIndexFailsClosed|LiteralBackslashOnUnix)$' ./internal/verify`（命名用例通过、0 失败）；`go test -count=1 -run 'TestVerify(WorkspaceInspectionFailure|OutsidePathsOutputChannels)$' ./internal/command`（命名用例通过、0 失败）；`go test -count=1 ./internal/verify ./internal/command`（两包全部通过、0 失败）；`go vet ./cmd/... ./internal/...`（exit 0）；上方真实二进制 + 真实 Git 验收脚本（`bash -eu -o pipefail`，脚本 exit 0）。组内不产生任何中间验收运行，全部通过后一次勾选 Change 1–4，结果经 `flowforge verify` 写入四元组并存盘于 `.flowforge/verify-logs/real-world-probes-and-e2e-gates/`。
 
 ---
+
+## Implementation note
+
+### Execution confirmation (Phase 0, lightweight)
+
+- **Group executed this round:** the single implementation group of `### Verification schedule` — Changes 1–3 (code) with Change 4's preset tests already on disk, then exactly one run each of the five published checks, every run recorded through the real `flowforge verify` CLI under Changes 1–4:
+  1. `go test -count=1 -run 'TestInspectWorkspace(CorruptIndexFailsClosed|LiteralBackslashOnUnix)$' ./internal/verify` (expected: named cases pass, 0 failures);
+  2. `go test -count=1 -run 'TestVerify(WorkspaceInspectionFailure|OutsidePathsOutputChannels)$' ./internal/command` (same);
+  3. `go test -count=1 ./internal/verify ./internal/command` (both packages `ok`);
+  4. `go vet ./cmd/... ./internal/...` (exit 0);
+  5. the `Done and verify` real-binary + real-Git script, extracted from this ticket (de-indented) to `/tmp/ticket04-real-git.sh` and passed as a file argv so `verify` hands it to `bash` without re-quoting (script exit 0).
+- **Failure conditions that send the work back:** a `## Constraints` invariant broken (exit priority `3 > 2 > 4 > 0`; `--allow-outside-writeset` only forgiving a *confirmed* violation, never an inspection failure; JSON `out_of_write_set` array kept on stdout; text stdout free of out-of-write-set paths); a schedule group that does not match this fixed point; a named command that does not exist; a reading that contradicts design `verify-writeset-guard-design` revision 3 — that last one returns `STATUS: BLOCKED`, it is never improvised.
+- **Write set (only files this round may modify):** `internal/verify/git_guard.go`, `internal/command/verify.go`, `internal/verify/verify_test.go`, `internal/command/verify_test.go` — this round edits only the two source files and carries the two preset test files into the commit unchanged.
+- **Preset tests this round may not modify:** `internal/verify/verify_test.go` and `internal/command/verify_test.go` (no test-author grant). Their added counterexamples and the two-value `InspectWorkspace` call sites were left byte-identical; no assertion was edited around.
+- **Exceptions carried:** none — no uncovered Change, no reuse proposed for review, no fact re-checked beyond the contracts cited in `### Execution detail`.
+
+### Changes completed
+
+- Changes 1, 2, 3, 4 — all completed; none left unchecked.
+- `internal/verify/git_guard.go`: `InspectWorkspace(projectRoot, ticketPath) (WorkspaceStatus, error)`. The identity probe is `probeGitWorkTree` + `gitIdentityAnomaly` + `outsideAnyRepository`: `probeGitWorkTree` still asks the shared `isGitWorkTree` seam first, and only when that bool says "no" re-reads the same probe with `LC_ALL=C`/`LANG=C` so a genuine `fatal: not a git repository` (or a missing `git` executable) stays the non-Git `InGitRepo:false, nil` path while any other probe anomaly returns an error — the bool can no longer swallow it. `headCommit`/`hasUnbornHead` return `HeadSHA == ""` only for a confirmed commit-less repository (`rev-parse --verify HEAD` fails while `symbolic-ref HEAD` still resolves) and an error otherwise. `git status --porcelain -z -uall` and the ticket read now return `WorkspaceStatus{}, err` instead of an empty dirty list. `normalizeWriteSetPath` folds `\`→`/` only on Windows (a declared path), and `matchWriteSetPattern` no longer rewrites Git's raw `-z` path, so a literal `internal\foo.go` file stays outside the `internal/foo.go` Write set on Unix.
+- `internal/command/verify.go`: the pre-run inspection failure returns the existing IO/usage code `1` naming the phase and cause before the command runs and before any evidence or log is written; `--allow-outside-writeset` does not apply. The post-run inspection failure keeps the command log, records `Check: false` evidence naming the retained log ("workspace inspection failed after the command ran; this run cannot be verified"), leaves the selected Changes `- [ ]`, lets the breaker keep the command's own real result, names phase and cause on stderr, and returns `1` without emitting a green JSON report. `emitVerifyOutput` text mode now prints `outside: N file(s)` only; the path list stays on stderr via `reportWriteSetViolation`, while `--json` keeps the `out_of_write_set` array on stdout. The success-probe exit priority `3 > 2 > 4 > 0` and the CLI signature are untouched.
+
+### Verification runs (one execution per command of the schedule group, via the real CLI)
+
+Each command ran once, in the schedule order, at fixed point `186c86a` (dirty tree), through
+
+`flowforge verify <this ticket> --changes 1,2,3,4 --artifact <write-set file> --check -- <cmd>`
+
+- **Run 1 — `go test -count=1 -run 'TestInspectWorkspace(CorruptIndexFailsClosed|LiteralBackslashOnUnix)$' ./internal/verify`** → exit 0, `checked: 1, 2, 3, 4`, `head: 186c86a`; log body `ok  \tflowforge/internal/verify\t0.030s`; log `.flowforge/verify-logs/real-world-probes-and-e2e-gates/04-verify-guard-repair-20261203-165525.log`.
+- **Run 2 — `go test -count=1 -run 'TestVerify(WorkspaceInspectionFailure|OutsidePathsOutputChannels)$' ./internal/command`** → exit 0, `checked: 1, 2, 3, 4`; log body `ok  \tflowforge/internal/command\t0.111s`; log `…-20261203-165529.log`.
+- **Run 3 — `go test -count=1 ./internal/verify ./internal/command`** → exit 0; log body `ok  \tflowforge/internal/verify\t0.136s` / `ok  \tflowforge/internal/command\t3.357s`; log `…-20261203-165533.log`. The pre-existing `TestInspectWorkspaceGitWriteSetGuard` (clean repo, rename/copy `-z` records, glob Write set, non-Git directory), `TestVerifyWriteSetViolationBlocksCheckAndExitsFour` (`2` before `4`, previous check reset), `TestVerifyAllowOutsideWriteSetOverride`, `TestVerifyGitHeadRecordedInSummaryLogAndJSON`, the breaker tests and the clean-repo acceptance tests all stayed green.
+- **Run 4 — `go vet ./cmd/... ./internal/...`** → exit 0, no output; log `…-20261203-165539.log`.
+- **Run 5 — `bash -eu -o pipefail /tmp/ticket04-real-git.sh`** → exit 0; log `.flowforge/verify-logs/real-world-probes-and-e2e-gates/04-verify-guard-repair-20261203-165542.log`. The log carries the script's real output, in order: `Error: verify: cannot inspect the working tree before running 'sh -c touch command-ran': verify: inspecting workspace: git status --porcelain -z -uall: exit status 128` (corrupt index → exit 1, `command-ran` never created, Change stayed `- [ ]`), the retained `- [ ] 1. Verify.` match after the run, the stderr violation line `  - README.md`, and the JSON stdout line `{"ticket":"ff-wiki/proposals/demo/issues/01.md",…,"git_dirty":true,"out_of_write_set":["README.md"]}` (exit 4, array intact on stdout).
+
+The quadruple under Changes 1–4 is the one Run 5 wrote, because every run covers the same four Changes and each run re-states them from its own result; Runs 1–4 are preserved verbatim above and in their logs. None of the runs reported a Write set violation against this repository (`dirty: true`, no `outside:` line, no `reportWriteSetViolation` output).
+
+**Superseded first pass.** The same five commands were first run at this same commit before the last source edit (identity probe extracted behind the existing `isGitWorkTree` seam, which the `Conventions` line requires; logs `…-165330` … `…-165400`). All five passed there too, but that content is not what ships, so the pass recorded above is the governing one and the first-pass quadruples were replaced by it. No command was retried after a failure: both passes were green on their first attempt.
+
+### Facts re-checked (not acceptance runs)
+
+- `go test -list '<same -run patterns>'` on both packages listed exactly `TestInspectWorkspaceCorruptIndexFailsClosed`, `TestInspectWorkspaceLiteralBackslashOnUnix`, `TestVerifyWorkspaceInspectionFailure`, `TestVerifyOutsidePathsOutputChannels` — confirming Runs 1–2 were not vacuous.
+- In a scratch directory, `git rev-parse --is-inside-work-tree` with `LC_ALL=C` answers `fatal: not a git repository (or any of the parent directories): .git` at exit 128, and a fresh `git init` shows `rev-parse --short HEAD` exit 128 / `rev-parse --verify --quiet HEAD` exit 1 / `symbolic-ref --quiet HEAD` exit 0 — the two classifications `outsideAnyRepository` and `hasUnbornHead` rely on.
+
+### Files modified
+
+`internal/verify/git_guard.go`, `internal/command/verify.go` (implementation); `internal/verify/verify_test.go`, `internal/command/verify_test.go` (Plan author's preset tests, committed unchanged); this ticket and `ff-wiki/proposals/real-world-probes-and-e2e-gates/journal.md` (appended by the main session's journal record, not hand-edited here).
+
+### Write-set compliance
+
+All modifications within write set. No file outside the declared four paths was edited by this round; the two preset `*_test.go` files were carried into the commit byte-identical, and `journal.md` was only staged as the main session left it.
 
 ## Execution detail
 

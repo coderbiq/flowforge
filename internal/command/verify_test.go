@@ -97,6 +97,142 @@ func (f verifyFixture) read(t *testing.T) string {
 	return string(data)
 }
 
+func TestVerifyWorkspaceInspectionFailure(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not available")
+	}
+	for _, override := range []bool{false, true} {
+		name := "before command"
+		if override {
+			name = "before command with override"
+		}
+		t.Run(name, func(t *testing.T) {
+			f := newVerifyFixture(t)
+			gitInit(t, f.root)
+			writeCommandFile(t, filepath.Join(f.root, ".git/index"), "broken-index\n")
+			before := f.read(t)
+			args := []string{f.ticketRel, "--changes", "1", "--artifact", f.artifactRel, "--check"}
+			if override {
+				args = append(args, "--allow-outside-writeset")
+			}
+			args = append(args, "--json", "--", "sh", "-c", "touch command-ran")
+			stdout, stderr, err := f.execute(t, args...)
+			if got := ExitCode(err); got != 1 {
+				t.Fatalf("pre-run inspection ExitCode = %d, want 1 (stdout: %q stderr: %q err: %v)", got, stdout, stderr, err)
+			}
+			if _, statErr := os.Stat(filepath.Join(f.root, "command-ran")); !os.IsNotExist(statErr) {
+				t.Fatalf("command must not run after pre-run inspection failure: %v", statErr)
+			}
+			if got := f.read(t); got != before {
+				t.Fatalf("pre-run failure must leave ticket and Change untouched:\n%s", got)
+			}
+			logs, globErr := filepath.Glob(filepath.Join(f.root, ".flowforge/verify-logs/demo/*.log"))
+			if globErr != nil || len(logs) != 0 {
+				t.Fatalf("pre-run failure must not write command logs: %v (%v)", logs, globErr)
+			}
+			if !strings.Contains(stderr, "git status") {
+				t.Fatalf("pre-run stderr must identify failed git status: %q (err: %v)", stderr, err)
+			}
+		})
+	}
+
+	t.Run("after command resets previous check", func(t *testing.T) {
+		f := newVerifyFixture(t)
+		gitInit(t, f.root)
+		_, stderr, err := f.execute(t, f.ticketRel, "--changes", "1", "--artifact", f.artifactRel,
+			"--check", "--", "sh", "-c", "echo first-pass")
+		if err != nil {
+			t.Fatalf("initial successful check: %v (stderr: %s)", err, stderr)
+		}
+		if !strings.Contains(f.read(t), "- [x] 1. First thing.") {
+			t.Fatal("fixture must start with Change 1 checked")
+		}
+		beforeLogs, globErr := filepath.Glob(filepath.Join(f.root, ".flowforge/verify-logs/demo/*.log"))
+		if globErr != nil || len(beforeLogs) != 1 {
+			t.Fatalf("initial verification must leave one command log: %v (%v)", beforeLogs, globErr)
+		}
+		stdout, stderr, err := f.execute(t, f.ticketRel, "--changes", "1", "--artifact", f.artifactRel,
+			"--check", "--allow-outside-writeset", "--json", "--", "sh", "-c", "printf 'broken-index\\n' > .git/index; echo command-finished")
+		if got := ExitCode(err); got != 1 {
+			t.Fatalf("post-run inspection ExitCode = %d, want 1 (stdout: %q stderr: %q err: %v)", got, stdout, stderr, err)
+		}
+		logs, globErr := filepath.Glob(filepath.Join(f.root, ".flowforge/verify-logs/demo/*.log"))
+		if globErr != nil || len(logs) != 2 {
+			t.Fatalf("post-run failure must preserve command log: %v (%v)", logs, globErr)
+		}
+		var postLog string
+		for _, logPath := range logs {
+			body, readErr := os.ReadFile(logPath)
+			if readErr != nil {
+				t.Fatalf("reading command log %s: %v", logPath, readErr)
+			}
+			if strings.Contains(string(body), "command-finished") {
+				postLog = logPath
+			}
+		}
+		if postLog == "" {
+			t.Fatalf("post-run log must contain command output: %v", logs)
+		}
+		body := f.read(t)
+		if !strings.Contains(body, "- [ ] 1. First thing.") || strings.Contains(body, "- [x] 1. First thing.") {
+			t.Fatalf("post-run inspection failure must reset the previous check:\n%s", body)
+		}
+		if !strings.Contains(body, filepath.Base(postLog)) ||
+			!strings.Contains(strings.ToLower(body), "inspect") && !strings.Contains(body, "无法核验") {
+			t.Fatalf("post-run failure must record inspection failure and retained log in ticket evidence:\n%s", body)
+		}
+		if !strings.Contains(stderr, "git status") {
+			t.Fatalf("post-run stderr must identify failed git status: %q (err: %v)", stderr, err)
+		}
+	})
+}
+
+func TestVerifyOutsidePathsOutputChannels(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not available")
+	}
+	for _, tc := range []struct {
+		name string
+		json bool
+	}{
+		{name: "text"},
+		{name: "JSON", json: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newVerifyFixture(t)
+			gitInit(t, f.root)
+			writeCommandFile(t, filepath.Join(f.root, "README.md"), "outside\n")
+			args := []string{f.ticketRel, "--changes", "1", "--artifact", f.artifactRel, "--check"}
+			if tc.json {
+				args = append(args, "--json")
+			}
+			args = append(args, "--", "sh", "-c", "echo ok")
+			stdout, stderr, err := f.execute(t, args...)
+			if got := ExitCode(err); got != 4 {
+				t.Fatalf("outside Write set ExitCode = %d, want 4 (stdout: %q stderr: %q)", got, stdout, stderr)
+			}
+			if !strings.Contains(stderr, "README.md") {
+				t.Fatalf("stderr must list outside path: %q", stderr)
+			}
+			if tc.json {
+				var payload map[string]any
+				if err := json.Unmarshal([]byte(stdout), &payload); err != nil {
+					t.Fatalf("JSON stdout: %v (%q)", err, stdout)
+				}
+				paths, ok := payload["out_of_write_set"].([]any)
+				if !ok || !containsJSONPath(paths, "README.md") {
+					t.Fatalf("JSON stdout must retain out_of_write_set path: %v", payload["out_of_write_set"])
+				}
+			} else if strings.Contains(stdout, "README.md") {
+				t.Fatalf("text stdout must not list outside path: %q", stdout)
+			}
+			if !strings.Contains(f.read(t), "- [ ] 1. First thing.") {
+				t.Fatalf("outside Write set must keep Change unchecked:\n%s", f.read(t))
+			}
+		})
+	}
+}
+
 func TestVerifyWriteSetViolationBlocksCheckAndExitsFour(t *testing.T) {
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git not available")

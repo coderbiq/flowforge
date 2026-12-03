@@ -184,8 +184,14 @@ func runVerify(cmd *cobra.Command, opts verifyRunOptions) error {
 
 	// Snapshot the fixed point before anything runs: the recorded HEAD must be
 	// the commit the verification command started from, not one this run might
-	// create.
-	preWorkspace := verify.InspectWorkspace(projectRoot, ticketPath)
+	// create. A failed inspection means the working tree is unknown, so the run
+	// stops before the command executes and before any evidence is written;
+	// --allow-outside-writeset only ever overrides a *confirmed* violation.
+	preWorkspace, inspectErr := verify.InspectWorkspace(projectRoot, ticketPath)
+	if inspectErr != nil {
+		return newExitError(exitCodeUsage,
+			"verify: cannot inspect the working tree before running `%s`: %v", commandLine, inspectErr)
+	}
 	result.GitHead = preWorkspace.HeadSHA
 
 	breaker, err := verify.LoadBreaker(projectRoot)
@@ -225,8 +231,42 @@ func runVerify(cmd *cobra.Command, opts verifyRunOptions) error {
 	result.Summary = verify.FormatSummaryWithHead(run.Output, run.LogPath, preWorkspace.HeadSHA, verify.MaxSummaryLen)
 
 	// Re-inspect after the run so files the command itself created are caught
-	// too, then decide whether this run may check anything off.
-	workspace := verify.InspectWorkspace(projectRoot, ticketPath)
+	// too, then decide whether this run may check anything off. A failed
+	// post-run inspection cannot be guessed at: the command log is kept and its
+	// own result still feeds the breaker, but the selected Changes are reset to
+	// `- [ ]` with an explicit "cannot verify" note instead of a green report.
+	workspace, inspectErr := verify.InspectWorkspace(projectRoot, ticketPath)
+	if inspectErr != nil {
+		failureNote := fmt.Sprintf("workspace inspection failed after the command ran; this run cannot be verified: %v (log: %s)", inspectErr, run.LogPath)
+		if _, writeErr := verify.WriteEvidence(verify.WriteRequest{
+			TicketPath:  ticketPath,
+			ProjectRoot: projectRoot,
+			Numbers:     numbers,
+			Evidence: verify.Evidence{
+				Command:  run.Command,
+				ExitCode: run.ExitCode,
+				Output:   failureNote,
+				Artifact: opts.Artifact,
+			},
+			Check: false,
+		}); writeErr != nil {
+			return newExitError(exitCodeUsage, "%v", writeErr)
+		}
+		if run.ExitCode == 0 {
+			breaker.RecordSuccess(key)
+		} else {
+			// The command's own result stays real: only the Write set verdict is
+			// unknowable, not whether the command passed.
+			breaker.RecordFailure(key, verify.TreeFingerprint(projectRoot), run.LogPath, run.ExitCode, threshold)
+		}
+		if saveErr := breaker.Save(); saveErr != nil {
+			return newExitError(exitCodeUsage, "%v", saveErr)
+		}
+		_, _ = fmt.Fprintf(cmd.ErrOrStderr(),
+			"verify: working tree not verifiable after `%s` exited %d: %v\nverify: Change(s) %s stay unchecked; the command log is kept at %s\n",
+			commandLine, run.ExitCode, inspectErr, verify.FormatChangeNumbers(numbers), run.LogPath)
+		return newExitError(exitCodeUsage, "verify: cannot inspect the working tree after the run: %v", inspectErr)
+	}
 	result.GitDirty = len(workspace.DirtyFiles) > 0
 	result.OutOfWriteSet = workspace.OutOfWriteSet
 	writeSetViolation := len(workspace.OutOfWriteSet) > 0 && !opts.AllowOutsideWriteSet
@@ -377,8 +417,11 @@ func emitVerifyOutput(cmd *cobra.Command, out *verifyOutput, asJSON bool) {
 	if out.GitDirty {
 		cmd.Printf("  dirty:   true\n")
 	}
-	if len(out.OutOfWriteSet) > 0 {
-		cmd.Printf("  outside: %s\n", strings.Join(out.OutOfWriteSet, ", "))
+	if n := len(out.OutOfWriteSet); n > 0 {
+		// Text mode reports the count only: the item-level paths belong to
+		// stderr (reportWriteSetViolation), while --json keeps the structured
+		// out_of_write_set array on stdout for machine readers.
+		cmd.Printf("  outside: %d file(s)\n", n)
 	}
 	if out.Log != "" {
 		cmd.Printf("  log:     %s\n", out.Log)
