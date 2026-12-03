@@ -79,8 +79,8 @@ flowforge:
 
 ## Constraints
 
-- must 保持未配置 `.flowforge/config.yaml` 的零值默认行为（`max_active_tickets` 默认 `6`），不得破坏已有配置字段的 `Load`/`Save` 往返 — [AGENTS.md](../../../../AGENTS.md)
-- must 严守 stdout/stderr 分离与 16KB 输出预算：`frontier` 结构化输出走 stdout，诊断告警走 stderr — [AGENTS.md](../../../../AGENTS.md)
+- must 保持未配置 `.flowforge/config.yaml` 的零值默认行为（`max_active_tickets` 默认 `6`），不得破坏已有配置字段的 `Load`/`Save` 往返 — [AGENTS.md](../../../../../../AGENTS.md)
+- must 严守 stdout/stderr 分离与 16KB 输出预算：`frontier` 结构化输出走 stdout，诊断告警走 stderr — [AGENTS.md](../../../../../../AGENTS.md)
 - must 不修改历史归档目录 `ff-wiki/proposals/closed/` 与已有其他提案
 - Write set: `internal/tracker/model.go`, `internal/tracker/dag.go`, `internal/tracker/dag_test.go`, `internal/tracker/catalog.go`, `internal/tracker/catalog_evidence.go`, `internal/tracker/catalog_convergence.go`, `internal/tracker/catalog_convergence_test.go`, `internal/config/config.go`, `internal/config/config_test.go`, `internal/command/catalog_discovery.go`, `internal/command/catalog_discovery_test.go`, `internal/command/frontier.go`, `internal/command/frontier_test.go`, `internal/command/status.go`, `internal/command/proposal_test.go`
 
@@ -138,7 +138,7 @@ flowforge:
 
 ### Conventions
 
-- must 复用 `internal/tracker`、`internal/config`、`internal/command` 现有接缝（`discoverProposalCatalog`、`hasPathSegment`、`warning`、`ticketRefs`），不引入多余子命令 — [standards.md](../../../agents/standards.md)
+- must 复用 `internal/tracker`、`internal/config`、`internal/command` 现有接缝（`discoverProposalCatalog`、`hasPathSegment`、`warning`、`ticketRefs`），不引入多余子命令 — [standards.md](../../../../../agents/standards.md)
 - 所有测试使用 `t.TempDir()`，不在真实工作区残留临时文件。
 
 ---

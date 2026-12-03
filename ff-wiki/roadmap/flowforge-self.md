@@ -46,7 +46,7 @@ flowforge:
     → [cli-deterministic-verification](../proposals/closed/2026/cli-deterministic-verification/README.md)
   - **真实约束前置探针与端到端可用性验收**: 防止局部 mock 全绿但真机不可用或路线跑偏，引入渐进式拆票、真实约束前置核查与跨 proposal 真机验收门
     补齐「流程合规不等于做对产品」的短板，涵盖大需求渐进拆票、受限环境静态过审合法中间态，以及减少跨 proposal 未提交脏树混杂的提交边界约束。
-    → [real-world-probes-and-e2e-gates](../proposals/real-world-probes-and-e2e-gates/README.md)
+    → [real-world-probes-and-e2e-gates](../proposals/closed/2026/real-world-probes-and-e2e-gates/README.md)
   - **长周期需求管理探索（Roadmap × Wayfinder 协同与知识回流）**: 保留 `wayfinder` 并与 `roadmap` 协同探索长周期需求管理模式，补齐方向归档与长期知识沉淀闭环
     两者代表不同阶段对长周期模糊需求的解法，后续在真实长周期项目中一起演进（如探索 `roadmap` 管跨 proposal 意图树、`wayfinder` 帮高迷雾节点清雾拍板的分工衔接），同时补齐方向归档与 proposal 关闭后向项目词汇表、ADR 与规范回流长期约束的闭环。
 

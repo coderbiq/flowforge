@@ -1,6 +1,6 @@
 # Real-World Probes and E2E Gates
 
-> 孵化自路线图节点 [真实约束前置探针与端到端可用性验收](../../roadmap/flowforge-self.md#flowforge-self-map)
+> 孵化自路线图节点 [真实约束前置探针与端到端可用性验收](../../../../roadmap/flowforge-self.md#flowforge-self-map)
 
 聚焦单提案内「防 mock 全绿但真机不可用」与「防一次性大批量切票/脏树混杂」四件套：
 

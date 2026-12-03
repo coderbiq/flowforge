@@ -20,10 +20,10 @@ flowforge:
 
 ## Standards clauses
 
-- `[Constraints]` must 保持未配置 `.flowforge/config.yaml` 的零值默认行为（`max_active_tickets` 默认 `6`），不得破坏已有配置字段的 `Load`/`Save` 往返 — [AGENTS.md](../../../AGENTS.md)
-- `[Constraints]` must 将 Git 工作区探测失败作为验收错误传播；`--allow-outside-writeset` 只放行已确认的越界路径，不能放行探测失败；文本越界详情只进 stderr，JSON 路径数组只进结构化 stdout — [AGENTS.md](../../../AGENTS.md#boundaries)
-- `[Constraints]` must not 在 `assets/` 中写入本机路径、主机名、内网 IP 或 Orca Repo ID；改动 `assets/` 后必须同步 `internal/command/assets/` 并通过 `go test ./internal/...` — [AGENTS.md](../../../AGENTS.md#boundaries)
-- `[Conventions]` must 复用 `internal/tracker`、`internal/verify`、`internal/command` 现有接缝（`discoverProposalCatalog`、`isGitWorkTree`/`gitOutput`、`ExitError`、`TestConvergenceAndPlainCommsContracts` 同构断言模式），不引入多余新子命令 — [standards.md](../../agents/standards.md)
+- `[Constraints]` must 保持未配置 `.flowforge/config.yaml` 的零值默认行为（`max_active_tickets` 默认 `6`），不得破坏已有配置字段的 `Load`/`Save` 往返 — [AGENTS.md](../../../../../AGENTS.md)
+- `[Constraints]` must 将 Git 工作区探测失败作为验收错误传播；`--allow-outside-writeset` 只放行已确认的越界路径，不能放行探测失败；文本越界详情只进 stderr，JSON 路径数组只进结构化 stdout — [AGENTS.md](../../../../../AGENTS.md#boundaries)
+- `[Constraints]` must not 在 `assets/` 中写入本机路径、主机名、内网 IP 或 Orca Repo ID；改动 `assets/` 后必须同步 `internal/command/assets/` 并通过 `go test ./internal/...` — [AGENTS.md](../../../../../AGENTS.md#boundaries)
+- `[Conventions]` must 复用 `internal/tracker`、`internal/verify`、`internal/command` 现有接缝（`discoverProposalCatalog`、`isGitWorkTree`/`gitOutput`、`ExitError`、`TestConvergenceAndPlainCommsContracts` 同构断言模式），不引入多余新子命令 — [standards.md](../../../../agents/standards.md)
 
 ---
 

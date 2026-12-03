@@ -209,7 +209,7 @@ All modifications within write set. No file outside the declared four paths was 
 
 ### Conventions
 
-- must 复用 `internal/verify` 与 `internal/command` 现有接缝（`isGitWorkTree`/`gitOutput`、`ExitError`、`gitInit`、`newVerifyFixture`、`requireGit`），不引入新的顶层子命令 — [standards.md](../../../agents/standards.md)
+- must 复用 `internal/verify` 与 `internal/command` 现有接缝（`isGitWorkTree`/`gitOutput`、`ExitError`、`gitInit`、`newVerifyFixture`、`requireGit`），不引入新的顶层子命令 — [standards.md](../../../../../agents/standards.md)
 - 测试夹具使用 `t.TempDir()`、真实 `git`，commit 一律 `-c commit.gpgsign=false`；`requireGit`（`internal/verify/verify_test.go:837`）与 `gitInit`（`internal/command/verify_test.go:638`）已内置该约定。
 - `git status --porcelain -z -uall` 解析须显式处理 `R`/`C` 双 NUL 路径（`internal/verify/git_guard.go:258 parsePorcelainZ`），避免偏移错位。
 

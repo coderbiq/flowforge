@@ -69,7 +69,7 @@ flowforge:
 
 ## Constraints
 
-- must not 在 `assets/` 中写入本机路径、主机名、内网 IP 或 Orca Repo ID；改动 `assets/` 后必须同步 `internal/command/assets/` 并通过 `go test ./internal/...` — [AGENTS.md](../../../../AGENTS.md#boundaries)
+- must not 在 `assets/` 中写入本机路径、主机名、内网 IP 或 Orca Repo ID；改动 `assets/` 后必须同步 `internal/command/assets/` 并通过 `go test ./internal/...` — [AGENTS.md](../../../../../../AGENTS.md#boundaries)
 - must 保持 `TestCostAwareContinuousDeliveryContracts`、`TestPackagedSkillPointersResolve`、`TestConvergenceAndPlainCommsContracts` 全部现有断言通过，不破坏任何 Skill 内部相对链接与锚点
 - must 不修改仓库根 `AGENTS.md`（留待 MacBook 合入重建后由 `flowforge init` 自动同步）与 `ff-wiki/proposals/closed/`
 - Write set: `assets/skills/flowforge-solution-design/SKILL.md`, `assets/skills/flowforge-plan/SKILL.md`, `assets/skills/flowforge-implement/SKILL.md`, `assets/skills/flowforge-review/SKILL.md`, `assets/skills/_shared/ARTIFACT-CONTRACT.md`, `assets/agents/issue-tracker.md`, `internal/command/assets_deploy_test.go`
@@ -121,7 +121,7 @@ flowforge:
 
 ### Conventions
 
-- must 复用 `TestConvergenceAndPlainCommsContracts` 同构条款断言风格，写英文精简条款以匹配现有 `assets/skills/` 风格，并保持所有 Skill 章节紧凑不注水 — [standards.md](../../../agents/standards.md)
+- must 复用 `TestConvergenceAndPlainCommsContracts` 同构条款断言风格，写英文精简条款以匹配现有 `assets/skills/` 风格，并保持所有 Skill 章节紧凑不注水 — [standards.md](../../../../../agents/standards.md)
 - 修改 `assets/` 后若需 `flowforge verify` 校验，`internal/command/assets/` 处于 `.gitignore` 不会触发写集越界。
 
 ## Implementation note

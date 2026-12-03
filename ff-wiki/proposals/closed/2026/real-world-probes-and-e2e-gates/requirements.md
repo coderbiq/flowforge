@@ -13,7 +13,7 @@ flowforge:
 
 ## 问题与实证
 
-近期下游实战复盘（见 [2026-10-26-flowforge-problem-and-approach.md](../../research/2026-10-26-flowforge-problem-and-approach.md)、[2026-11-05-giis-execution-root-causes.md](../../research/2026-11-05-giis-execution-root-causes.md)、[2026-11-05-plan-verification-handoff-causal-analysis.md](../../research/2026-11-05-plan-verification-handoff-causal-analysis.md) 及跨机 PI 会话审计）集中暴露了四类「流程全绿但未做对产品」的问题：
+近期下游实战复盘（见 [2026-10-26-flowforge-problem-and-approach.md](../../../../research/2026-10-26-flowforge-problem-and-approach.md)、[2026-11-05-giis-execution-root-causes.md](../../../../research/2026-11-05-giis-execution-root-causes.md)、[2026-11-05-plan-verification-handoff-causal-analysis.md](../../../../research/2026-11-05-plan-verification-handoff-causal-analysis.md) 及跨机 PI 会话审计）集中暴露了四类「流程全绿但未做对产品」的问题：
 
 1. **Mock 全绿、真机崩盘**：局部单测与夹具测试 100% 通过，但真机一启动即断流、启动崩溃或采集失效，根因在于开工前未对真实表结构/外部依赖/服务入口做实测探针，且收口允许全靠 mock 宣告交付。
 2. **受限环境无合法中间态**：在内网或受限开发机上，8 张票双轴静态审查均 0 问题，却因当前环境无法运行真机/集成验证而只能全挂 `open`，既不能关票归档，又反复出现在待执行队列里干扰调度。
@@ -33,7 +33,7 @@ flowforge:
 
 ## 适用项目规范（Align 识别结果）
 
-已核查本仓规范指南 [standards.md](../../agents/standards.md) 及仓库根 [AGENTS.md](../../../AGENTS.md)：
+已核查本仓规范指南 [standards.md](../../../../agents/standards.md) 及仓库根 [AGENTS.md](../../../../../AGENTS.md)：
 - CLI 变更不得破坏现有未配置仓库的零值默认行为、stdout/stderr 分离及 16KB Agent 输出预算；
 - 涉及票据状态机扩展与 `verify` 退出码扩展已获用户显式确认；
 - 受管资产 `assets/` 严禁写入本机主机名、内网 IP、本仓绝对路径或 Orca Repo ID；改动 `assets/` 必须同步 `internal/command/assets/` 并通过全量 `go test ./internal/...`。

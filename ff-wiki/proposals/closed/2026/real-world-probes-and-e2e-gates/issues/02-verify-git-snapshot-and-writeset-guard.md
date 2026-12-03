@@ -65,7 +65,7 @@ flowforge:
 
 ## Constraints
 
-- must 严守 stdout/stderr 分离：`verify --json` 与常规输出走 stdout，越界拦截详情与提示走 stderr — [AGENTS.md](../../../../AGENTS.md)
+- must 严守 stdout/stderr 分离：`verify --json` 与常规输出走 stdout，越界拦截详情与提示走 stderr — [AGENTS.md](../../../../../../AGENTS.md)
 - must 保持非 Git 目录、无 `Write set:` 票面以及既有 `verify_test.go` 用例（含 `TestVerifyBreakerRecoversAfterWorkingTreeChange`）行为 100% 兼容
 - must 在 `git` 测试辅助中使用 `-c commit.gpgsign=false`，禁止依赖宿主机全局 git 签名配置
 - Write set: `internal/verify/git_guard.go`, `internal/verify/runner.go`, `internal/verify/verify_test.go`, `internal/command/exit_error.go`, `internal/command/verify.go`, `internal/command/verify_test.go`
@@ -118,7 +118,7 @@ flowforge:
 
 ### Conventions
 
-- must 复用 `internal/verify` 与 `internal/command` 现有接缝（`isGitWorkTree`、`gitOutput`、`ExitError`、`gitInit`），不引入新的顶层子命令 — [standards.md](../../../agents/standards.md)
+- must 复用 `internal/verify` 与 `internal/command` 现有接缝（`isGitWorkTree`、`gitOutput`、`ExitError`、`gitInit`），不引入新的顶层子命令 — [standards.md](../../../../../agents/standards.md)
 - `git status --porcelain -z -uall` 解析必须显式处理 `R`/`C` 双 NUL 路径，避免偏移错位。
 
 ---
