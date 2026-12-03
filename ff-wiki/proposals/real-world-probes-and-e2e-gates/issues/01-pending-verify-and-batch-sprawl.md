@@ -66,6 +66,11 @@ flowforge:
   - exit: 0
   - output: ok flowforge/internal/command 3.040s (log: .flowforge/verify-logs/real-world-probes-and-e2e-gates/01-pending-verify-and-batch-sprawl-20261203-152639.log)
   - artifact: internal/tracker/catalog_convergence_test.go
+- [x] 6. Fix: 为 Change 5 的真 CLI 验收补齐可复核证据：编译 `cmd/flowforge` 为临时二进制，在临时提案库分别执行 `frontier --json`、`status` 与预期拒绝的 `proposal close`；将精确命令、预期/实际退出码和关键输出记录到本票 Implementation note，完整原始输出存入 `.flowforge/verify-logs/real-world-probes-and-e2e-gates/`，并引用编译时固定提交 `8e8aab1`。不改源码、预置测试或验收语义。
+  - cmd: /tmp/flowforge-ticket01-e2e/flowforge status --dir /tmp/flowforge-ticket01-e2e/proposals
+  - exit: 0
+  - output: ⛔ #02 fixture downstream ticket (open) (log: .flowforge/verify-logs/real-world-probes-and-e2e-gates/01-pending-verify-and-batch-sprawl-20261203-153455.log)
+  - artifact: ff-wiki/proposals/real-world-probes-and-e2e-gates/issues/01-pending-verify-and-batch-sprawl.md
 
 ## Constraints
 
@@ -182,3 +187,48 @@ Scenarios 2 and 4 are covered only by the unit tests that Change 5 could not wri
 - **Files in the delivered change set** (round 2 added no code edit; round 1's implementation is retained as-is): `internal/tracker/model.go`, `internal/tracker/dag.go`, `internal/tracker/catalog.go`, `internal/tracker/catalog_evidence.go`, `internal/tracker/catalog_convergence.go`, `internal/config/config.go`, `internal/command/catalog_discovery.go`, `internal/command/frontier.go`, `internal/command/status.go` + the six Change 5 test files + this ticket.
 - **Write-set compliance**: All modifications within write set — `git status --porcelain` lists exactly the 15 `Write set:` files plus this ticket; `.flowforge/verify-logs/real-world-probes-and-e2e-gates/` is gitignored.
 - **Deliberately not done in this session**: no review, no `**Status:**` change, no Completion evidence, no push — they belong to the reviewing session and the main round.
+
+### Round 0 fix result (Fix Change 6, fixed point `8e8aab1`)
+
+#### Fix-round confirmation
+
+- **Effective verification entry**: this round's `Fix verification` published in `## Review rounds` → `### Round 0` (it governs Fix Change 6 and outranks the schedule for this Change). Its four commands were executed once each at fixed point `8e8aab1` (`git rev-parse HEAD` = `8e8aab1e4c420c2c10afe446b631217ae34634c0`, clean worktree for all tracked source/test/config files), against the throwaway proposal library it prescribes:
+  1. `go build -trimpath -o /tmp/flowforge-ticket01-e2e/flowforge ./cmd/flowforge`
+  2. `/tmp/flowforge-ticket01-e2e/flowforge frontier --dir /tmp/flowforge-ticket01-e2e/proposals --feature alpha --json` — must carry `pending_verify` and ticket 02 blocked
+  3. `/tmp/flowforge-ticket01-e2e/flowforge status --dir /tmp/flowforge-ticket01-e2e/proposals` — must carry `Pending Verify: 1`
+  4. `/tmp/flowforge-ticket01-e2e/flowforge proposal close alpha --dir /tmp/flowforge-ticket01-e2e/proposals` — must exit non-zero and name `pending-verify`
+- **Failure conditions that send the work back**: (a) a real-CLI observation that does not match its stated expectation, or a `proposal close` that is reported as exit 0 (it must stay non-zero); (b) any need to edit source, `*_test.go`, configuration or a tool to make the observation pass; (c) a fixture that does not reproduce `pending-verify` + downstream block; (d) any file written outside this ticket, this proposal's journal, and the gitignored `.flowforge/verify-logs/`.
+- **Write set / test permission**: this round edits no file from the `## Constraints` `Write set:` — all of it was already delivered and committed in `8e8aab1`; the only writes are this ticket's Implementation note, this proposal's journal record, and logs/fixture copies under the gitignored `.flowforge/verify-logs/real-world-probes-and-e2e-gates/`.
+- **Reuse proposed, not re-run**: because no source, test, config, dependency, tool or runtime changed this round, the earlier three schedule checks are proposed for review to reuse at the same fixed point — `go test -count=1 ./internal/config ./internal/tracker ./internal/command` (log `…-20261203-152639.log`), `go vet ./cmd/... ./internal/...` (log `…-20261203-152629.log`), `go run ./cmd/flowforge check --dir ff-wiki/proposals --full` (log `…-20261203-152631.log`). This round did not re-run them.
+
+#### Fixture (archived verbatim alongside the raw output)
+
+`/tmp/flowforge-ticket01-e2e/proposals/alpha/issues/01-p.md` (`**Status:** pending-verify`, `**Blocked by:** None`) and `/tmp/flowforge-ticket01-e2e/proposals/alpha/issues/02-q.md` (`**Status:** open`, `**Blocked by:** 01`), both with `flowforge: {schema: 1, role: ticket}` frontmatter. Exact bytes copied to `.flowforge/verify-logs/real-world-probes-and-e2e-gates/fix6-fixture-alpha-01-p.md` and `…-alpha-02-q.md`. No `.flowforge/config.yaml` exists in the fixture root, so the shipped `DefaultMaxActiveTickets = 6` default applies.
+
+#### Real-CLI runs — each command executed exactly once through `flowforge verify --changes 6`
+
+| # | command (child argv as executed) | child exit | `flowforge verify` exit | key result (verbatim) | raw log |
+|---|---|---|---|---|---|
+| 1 | `go build -trimpath -o /tmp/flowforge-ticket01-e2e/flowforge ./cmd/flowforge` | 0 | 0 | `(no output)` — binary built (14,499,342 bytes) | `.flowforge/verify-logs/real-world-probes-and-e2e-gates/01-pending-verify-and-batch-sprawl-20261203-153435.log` |
+| 2 | `/tmp/flowforge-ticket01-e2e/flowforge frontier --dir /tmp/flowforge-ticket01-e2e/proposals --feature alpha --json` | 0 | 0 | `"pending_verify":[{"id":"01","feature":"alpha","file_path":"/tmp/flowforge-ticket01-e2e/proposals/alpha/issues/01-p.md"}]` and `"blocked":[{"id":"02","feature":"alpha","title":"fixture downstream ticket","waiting_on":["01"]}]` | `.flowforge/verify-logs/real-world-probes-and-e2e-gates/01-pending-verify-and-batch-sprawl-20261203-153439.log` |
+| 3 | `/tmp/flowforge-ticket01-e2e/flowforge proposal close alpha --dir /tmp/flowforge-ticket01-e2e/proposals` | **1** (expected) | 2 (verify maps a failed child to 2) | `Error: proposal "alpha" has 2 non-terminal ticket(s): issues/01-p.md (pending-verify), issues/02-q.md (open)` | `.flowforge/verify-logs/real-world-probes-and-e2e-gates/01-pending-verify-and-batch-sprawl-20261203-153450.log` |
+| 4 | `/tmp/flowforge-ticket01-e2e/flowforge status --dir /tmp/flowforge-ticket01-e2e/proposals` | 0 | 0 (`checked: 6`) | `Frontier Ready: 0 \| In Progress: 0 \| Blocked: 1 \| Pending Verify: 1` / `⏸ #01 fixture pending-verify ticket (pending-verify)` / `⛔ #02 fixture downstream ticket (open)` | `.flowforge/verify-logs/real-world-probes-and-e2e-gates/01-pending-verify-and-batch-sprawl-20261203-153455.log` |
+
+- **Run 3 is genuinely non-zero and is recorded as such**: child exit `1`, message naming `(pending-verify)`; `/tmp/flowforge-ticket01-e2e/proposals/alpha` was still in place afterwards (no `closed/<year>/alpha` was created). `flowforge verify` cannot leave a non-zero run checked off, so runs 3 and 4 were ordered close-then-status: the expected-rejection run never carried `--check`, and no command was re-run. Its evidence quadruple, restated by hand because run 4's `--check` restated Change 6 (verify re-states a named Change on every run):
+  - cmd: /tmp/flowforge-ticket01-e2e/flowforge proposal close alpha --dir /tmp/flowforge-ticket01-e2e/proposals
+  - exit: 1
+  - output: Error: proposal "alpha" has 2 non-terminal ticket(s): issues/01-p.md (pending-verify), issues/02-q.md (open) (log: .flowforge/verify-logs/real-world-probes-and-e2e-gates/01-pending-verify-and-batch-sprawl-20261203-153450.log)
+  - artifact: ff-wiki/proposals/real-world-probes-and-e2e-gates/issues/01-pending-verify-and-batch-sprawl.md
+- **Change 6 evidence quadruple** (written by run 4, the only `--check` run) is attached under Change 6 in `## Changes`.
+- **Fixture noise, not a delivery finding**: run 2's JSON also reports `"gap:execution-contract-incomplete":1` for `/tmp/…/alpha/issues/02-q.md` — the throwaway downstream ticket carries no `Write set:`/`Execution detail`, so the catalog flags its contract; it lives outside the repository and does not concern this ticket's delivery.
+- **Files modified this round**: this ticket (Fix Change 6 checkbox + evidence quadruple + this note) and this proposal's journal (the Round 0 review record). **Write-set compliance**: All modifications within write set — no `## Constraints` `Write set:` file changed this round (`git status --porcelain` shows only the ticket and journal from `ff-wiki/`), and `.flowforge/verify-logs/real-world-probes-and-e2e-gates/` is gitignored.
+- **Deliberately not done**: no review, no ticket close, no `**Status:**` change, no Completion evidence, no push, and no `proposal close` outside the `/tmp` fixture.
+
+## Review rounds
+
+### Round 0
+
+- Gaps: 1 partial (Change 5 的二进制 CLI 真机验收仅有不可复核的临时 smoke 描述；其余 Changes、三条发布检查及对应原始日志均已核对)。
+- Disposition: Fix Change 6 补充真实 CLI 输出与命令记录，不改验收方法或代码；Review owns this evidence repair.
+- Escalated to dual axes: no — returned to implementer.
+- Fix verification (for Change 6 at `8e8aab1`): 构造 `/tmp/flowforge-ticket01-e2e/proposals/alpha/issues/01-p.md`（`**Status:** pending-verify`，`**Blocked by:** None`）和同目录 `02-q.md`（`**Status:** open`，`**Blocked by:** 01`），完整夹具内容随原始输出留档；从仓库根执行 `go build -trimpath -o /tmp/flowforge-ticket01-e2e/flowforge ./cmd/flowforge`，然后用真实二进制执行 `/tmp/flowforge-ticket01-e2e/flowforge frontier --dir /tmp/flowforge-ticket01-e2e/proposals --feature alpha --json`（须有 `pending_verify` 且 02 阻塞）、`/tmp/flowforge-ticket01-e2e/flowforge status --dir /tmp/flowforge-ticket01-e2e/proposals`（须有 `Pending Verify: 1`）、`/tmp/flowforge-ticket01-e2e/flowforge proposal close alpha --dir /tmp/flowforge-ticket01-e2e/proposals`（须非零并指明 `pending-verify`）；命令、退出码、原始输出及夹具内容落盘至 `.flowforge/verify-logs/real-world-probes-and-e2e-gates/`，票面引用日志。该三命令即设计 §验证策略已指定的二进制验收观察法，不修改其验收标准；`proposal close` 的预期非零必须如实记录，不得伪造为零。早前 `8e8aab1` 的 `go vet`、`go run ./cmd/flowforge check --dir ff-wiki/proposals --full`、`go test -count=1 ./internal/config ./internal/tracker ./internal/command` 证据分别见 Implementation note Round 2 的三份原始日志；本 Fix 只增加文档证据、不修改源码、测试、配置或运行环境，原三条结果在相同代码固定点上提议复用，交给复审核准。若实际修复扩大到源码、测试、配置、依赖、验收命令或运行环境，原三条检查需重新运行并更新 Fix verification，不能仅凭复用关票。
