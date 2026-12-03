@@ -283,15 +283,27 @@ func InspectWorkspace(projectRoot, ticketPath string) (WorkspaceStatus, error) {
 // answers the common case; when it says no, the identity probe is re-read with a
 // pinned locale so that a single transient failure still yields the truth: a
 // retry that answers `true` confirms the work tree, a retry that answers
+// `false` confirms a workspace that is not a work tree, a retry that answers
 // `fatal: not a git repository` confirms a legitimate non-Git workspace, and any
-// other probe failure is reported instead of being swallowed by the bool.
+// other answer or probe failure is reported instead of being swallowed by the
+// bool. Only those three answers are evidence about the directory; an empty or
+// unrecognized successful answer says nothing and must never be read as a
+// confirmed non-Git workspace that would let the write-set guard off the hook.
 func probeGitWorkTree(dir string) (bool, error) {
 	if isGitWorkTree(dir) {
 		return true, nil
 	}
 	out, err := gitIdentityProbe(dir)
 	if err == nil {
-		return strings.TrimSpace(out) == "true", nil
+		answer := strings.TrimSpace(out)
+		switch answer {
+		case "true":
+			return true, nil
+		case "false":
+			return false, nil
+		default:
+			return false, fmt.Errorf("verify: inspecting workspace: git rev-parse --is-inside-work-tree: unrecognized identity answer %q", answer)
+		}
 	}
 	if outsideAnyRepository(err) {
 		return false, nil

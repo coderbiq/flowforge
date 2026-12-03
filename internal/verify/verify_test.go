@@ -190,6 +190,17 @@ if [ "$1" = "rev-parse" ] && [ "$2" = "--is-inside-work-tree" ]; then
     printf 'transient git identity failure\n' >&2
     exit 128
   fi
+  case "$FLOWFORGE_TEST_GIT_RETRY" in
+    empty)
+      printf 'empty\n' >> "$FLOWFORGE_TEST_GIT_PROBES"
+      exit 0
+      ;;
+    unrecognized)
+      printf 'unrecognized\n' >> "$FLOWFORGE_TEST_GIT_PROBES"
+      printf 'unexpected identity\n'
+      exit 0
+      ;;
+  esac
   printf 'forwarded\n' >> "$FLOWFORGE_TEST_GIT_PROBES"
 fi
 exec "$FLOWFORGE_TEST_REAL_GIT" "$@"
@@ -200,6 +211,7 @@ exec "$FLOWFORGE_TEST_REAL_GIT" "$@"
 	t.Setenv("FLOWFORGE_TEST_REAL_GIT", gitPath)
 	t.Setenv("FLOWFORGE_TEST_GIT_MARKER", probeMarker)
 	t.Setenv("FLOWFORGE_TEST_GIT_PROBES", probeLog)
+	t.Setenv("FLOWFORGE_TEST_GIT_RETRY", "")
 	t.Setenv("PATH", wrapperDir+string(os.PathListSeparator)+os.Getenv("PATH"))
 
 	status, inspectErr := InspectWorkspace(root, ticket)
@@ -211,6 +223,29 @@ exec "$FLOWFORGE_TEST_REAL_GIT" "$@"
 	}
 	if !status.InGitRepo || !containsPath(status.DirtyFiles, "README.md") || !containsPath(status.OutOfWriteSet, "README.md") {
 		t.Errorf("recovered Git identity must inspect untracked outside file: %+v", status)
+	}
+
+	for _, tc := range []struct {
+		name, retry string
+	}{
+		{name: "empty successful retry", retry: "empty"},
+		{name: "unrecognized successful retry", retry: "unrecognized"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			probeDir := t.TempDir()
+			probeLog := filepath.Join(probeDir, "probes")
+			t.Setenv("FLOWFORGE_TEST_GIT_MARKER", filepath.Join(probeDir, "first-probe-failed"))
+			t.Setenv("FLOWFORGE_TEST_GIT_PROBES", probeLog)
+			t.Setenv("FLOWFORGE_TEST_GIT_RETRY", tc.retry)
+
+			status, err := InspectWorkspace(root, ticket)
+			if got := readFile(t, probeLog); got != "failed\n"+tc.retry+"\n" {
+				t.Fatalf("identity probes = %q, want initial failure then %s successful retry", got, tc.retry)
+			}
+			if err == nil {
+				t.Fatalf("%s identity response must return an inspection error, got %+v", tc.retry, status)
+			}
+		})
 	}
 
 	t.Run("confirmed non-Git directory", func(t *testing.T) {
