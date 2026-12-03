@@ -13,7 +13,7 @@ flowforge:
 
 **Repair of:** 04
 **Blocked by:** None
-**Status:** open
+**Status:** closed
 **Mode:** lightweight
 
 ## Delivery
@@ -80,6 +80,24 @@ Changes 1–3 为单一连续组：Plan 测试作者先提交红色反例，实�
 - Disposition: Fix Change 4 on the same parser/identity seam; no interface or acceptance change.
 - Escalated to dual axes: no — returned to implementer.
 - Fix verification (Change 4 at `b0d6f28`): Plan author adds a deterministic wrapper case to `TestInspectWorkspaceTransientIdentityProbe` for first identity failure then exit-0 empty/malformed stdout; it must return error. Keep the existing true-retry, genuine non-Git and missing-Git CLI cases. Implementer only modifies `internal/verify/git_guard.go` and this ticket, then runs once each of `go test -count=1 ./internal/verify ./internal/command` and `go vet ./cmd/... ./internal/...` through `flowforge verify --changes 4`; keep original Changes1–3 quadruples attributed to their original runs. Source/assertions changed, so no reuse substitutes for those two full published checks. Any diff outside this seam and the existing test write set returns to Review before executing.
+
+### Round 0 (recheck at `cdd67a4`)
+
+- Gaps: none (missing 0 / partial 0 / contradicts 0 / unrequested 0). The successful retry recognizes exactly `true` or `false`, empty/invalid answers return an error; missing Git and real non-Git behavior are covered by the same full package run.
+- Disposition: none; Changes 1–3 retain historical evidence while the latest full package test and vet logs cover the current code and assertions.
+- Escalated to dual axes: yes.
+
+### Round 1
+
+- Fixed point: `cdd67a4` (original identity repair `b0d6f28`, Fix Change 4 `cdd67a4`).
+- Fix verification: none; the two published full checks ran on the final parser and assertions.
+- Standards: none. The identity retry uses the existing Git seam and test fixtures use temporary repositories and unsigned commits.
+- Spec: none. Retry `true` continues Git status, explicit `false` or a genuine not-a-repository result permits non-Git skip, empty/unknown success or missing Git program errors; the failure cannot check off a Change.
+- Fix changes: none this round; Round 0 Fix Change 4 was verified independently.
+- Design returns: none.
+- Repair: none; this ticket closes repair finding for ticket 04.
+- Deferred: none.
+- Counts: 1 dual-axis invocation / 1 Round-0 Fix batch / 0 recurrences.
 
 ## Implementation note
 
@@ -154,3 +172,9 @@ Both runs reported `dirty: true` with the modified `git_guard.go`, the preset `i
 ### Conventions
 
 - must 复用 `isGitWorkTree`/`gitOutput` 和 `newVerifyFixture`/`gitInit`；无需新子命令。包装 Git 的临时脚本只在 `t.TempDir()` 中创建，不放入仓库或受管资产。
+
+## Completion evidence
+
+- Delivered at `cdd67a4`: Git identity retry accepts only `true`/`false`; empty or unrecognized success and unavailable Git return an inspection error instead of falsely confirming non-Git. Real non-Git directories continue to skip Git write-set checking. No CLI interface or exit-code change.
+- Actual commands on the final source and preset tests: `go test -count=1 ./internal/verify ./internal/command` exit 0 (both packages pass, log `.flowforge/verify-logs/real-world-probes-and-e2e-gates/05-git-identity-fail-closed-20261203-171816.log`); `go vet ./cmd/... ./internal/...` exit 0 (log `05-git-identity-fail-closed-20261203-171825.log`). Original evidence at `b0d6f28` remains attributed to that fixed point.
+- Independent review: first Round 0 found one partial gap in malformed identity responses; Fix 4 corrected it and the fresh Round 0 recheck found zero gaps. Standards and Spec axes at `cdd67a4` each found zero blocking or deferred findings. Original ticket 04's two High findings are addressed by this repair and its independent review.
