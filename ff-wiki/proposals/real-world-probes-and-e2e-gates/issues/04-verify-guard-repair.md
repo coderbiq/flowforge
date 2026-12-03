@@ -14,6 +14,7 @@ flowforge:
 **Repair of:** 02
 **Blocked by:** None
 **Status:** open
+**Mode:** lightweight
 
 ## Delivery
 
@@ -94,9 +95,50 @@ flowforge:
 
   Expected: 脚本 exit 0；损坏索引仅 stderr 报探测错误且命令未运行，文本越界返回 `4` 且 `README.md` 只出现在 stderr，JSON stdout 保留数组，Change 始终未勾选。`rg` 输出为实际匹配行。此处真实 Git/CLI 是本票局部验收，改动探测/输出路径或 Git 平台行为后须重新运行，不能只复用票 02 的历史结果。
 
+### Verification schedule
+
+本票 Changes 1–4 组成单一连续实现组：按序完成代码（Changes 1–3）与预置测试（Change 4）后，统一执行本票 Done and verify 已发布命令各一次——`go test -count=1 -run 'TestInspectWorkspace(CorruptIndexFailsClosed|LiteralBackslashOnUnix)$' ./internal/verify`（命名用例通过、0 失败）；`go test -count=1 -run 'TestVerify(WorkspaceInspectionFailure|OutsidePathsOutputChannels)$' ./internal/command`（命名用例通过、0 失败）；`go test -count=1 ./internal/verify ./internal/command`（两包全部通过、0 失败）；`go vet ./cmd/... ./internal/...`（exit 0）；上方真实二进制 + 真实 Git 验收脚本（`bash -eu -o pipefail`，脚本 exit 0）。组内不产生任何中间验收运行，全部通过后一次勾选 Change 1–4，结果经 `flowforge verify` 写入四元组并存盘于 `.flowforge/verify-logs/real-world-probes-and-e2e-gates/`。
 
 ---
 
-## Blocked evidence
+## Execution detail
 
-- 票 02 Round 1 证实 `InspectWorkspace` 将 `git status` 失败当空脏文件状态（`internal/verify/git_guard.go:231`）；设计责任方已在 [revision 2](../design.md#verify-writeset-guard-design) 决定 `(WorkspaceStatus, error)`、失败关闭及退出码 `1`。本票后续仍需 Plan/Refine 完成 Execution detail（`execution-contract-incomplete`），才可实施。
+### Verified contracts
+
+- `internal/verify/git_guard.go:215` — `InspectWorkspace(projectRoot, ticketPath string) WorkspaceStatus` 目前单值返回；design rev 2 决定改为 `(WorkspaceStatus, error)`，仅完整探测可供验收，失败不得以空 `DirtyFiles`/`OutOfWriteSet` 伪装成功。
+- `internal/verify/git_guard.go:221-231` — 票 02 Round 1 证实的缺陷：`git status --porcelain -z -uall` 失败当前在 `:231` 静默 `return status`（空 `DirtyFiles`），损坏索引临时仓库实测 `git rev-parse --is-inside-work-tree` exit 0 而 `git status --porcelain -z -uall` exit 128；正确行为是返回 error（`return WorkspaceStatus{}, err`）。
+- `internal/verify/git_guard.go:228-237` — `rev-parse --short HEAD` 与 `os.ReadFile(ticketPath)` 失败当前同样静默吞掉；design rev 2 要求已识别 Git 仓库的 HEAD/票面读取失败返回 error，仅「无提交仓库」保留 `HeadSHA == ""`；非 Git 工作区仍 `InGitRepo: false, nil`。
+- `internal/verify/git_guard.go:193,337` — `normalizeWriteSetPath` 与 `matchWriteSetPattern` 均 `strings.ReplaceAll(..., "\\", "/")`，把 Unix 原始反斜杠改写为 `/`，使 `internal\\foo.go` 命中 `internal/foo.go` 写集；design rev 2 要求 Unix 反斜杠保留为文件名字符，仅声明写集路径按宿主平台规则规范化目录分隔符，Git 报出路径以 `/` 为分隔符匹配。
+- `internal/command/verify.go:188,229` — `runVerify` 两处 `InspectWorkspace` 调用点：前置（`:188`）失败须不运行命令、不写证据、stderr 报探测阶段与原因并退出既有 IO/用法码 `1`；后置（`:229`）失败须保留命令日志、以 `Check: false` 保持/重置 `- [ ]`、记录「工作区无法核验」证据、退出 `1`。
+- `internal/command/verify.go:380-381` — 普通文本 `emitVerifyOutput` 目前在 stdout 打印 `outside: <paths>`；design rev 2 要求文本越界路径清单仅进 stderr（`reportWriteSetViolation`，`internal/command/verify.go:318-327`），stdout 只给摘要，JSON `out_of_write_set` 数组保持 stdout。
+- `internal/command/exit_error.go:9-28` — 退出码常量 `exitCodeOK=0`/`exitCodeUsage=1`/`exitCodeCommandFailed=2`/`exitCodeBreakerTripped=3`/`exitCodeWriteSetViolation=4`；探测/IO 失败复用 `1`，成功探测优先级 `3 > 2 > 4 > 0` 不变，`--allow-outside-writeset` 只放行已确认越界、对探测错误无效。
+- 公开 CLI 签名不变：`flowforge verify <ticket> --changes <spec> --artifact <rel> [--check] [--reset-breaker] [--max-failures N] [--allow-outside-writeset] [--json] -- <cmd...>`（`internal/command/verify.go:69`），本次只改内部返回与输出通道。
+- `internal/verify/verify_test.go:53,64,81,95,103,106,132` — 既有 `TestInspectWorkspaceGitWriteSetGuard` 8 处单值 `InspectWorkspace` 调用，签名改为 `(WorkspaceStatus, error)` 后须同步改为两值接收（断言语义不变）。
+
+### Execution scenarios
+
+- 成功：干净真实 Git 仓库中完成全部 Changes 后，`flowforge verify` 依次运行上方五个验收命令全部通过，退出 `0`，Change 1–4 勾选 `- [x]`，日志头含 `git_head: <sha>`。
+- 失败（前置探测）：真实 `git init` 仓库中写坏 `.git/index`（`git status --porcelain -z -uall` exit 128）后，`flowforge verify <ticket> --changes 1 --artifact <rel> --check --allow-outside-writeset --json -- sh -c 'touch command-ran'` 必须 exit `1`、不创建 `command-ran`、stderr 报 `git status` 探测错误、票面 Change 保持 `- [ ]`，override 不放行探测失败（对应 `TestVerifyWorkspaceInspectionFailure` 前置分支）。
+- 失败（后置探测）：命令本身成功但命令运行后损坏索引使后置 `InspectWorkspace` 失败 → exit `1`、保留命令日志、原已勾选 Change 重置/保持 `- [ ]`、stderr 说明阶段与原因（对应 `TestVerifyWorkspaceInspectionFailure` 后置分支）。
+- 失败（文本/JSON 通道）：写集外 `README.md` 时文本模式 exit `4`、stdout 无 `README.md` 路径、stderr 有；JSON 模式 exit `4`、stdout `"out_of_write_set":["README.md"]` 数组保留（对应 `TestVerifyOutsidePathsOutputChannels`）。
+- 失败（Unix 字面反斜杠）：`runtime.GOOS != "windows"` 下真实文件 `internal\\foo.go` 对写集 `internal/foo.go` 被列为越界（不命中）；Windows 跳过该 Unix 专属夹具（对应 `TestInspectWorkspaceLiteralBackslashOnUnix`）。
+
+### Expected tests
+
+- `internal/verify/verify_test.go`：`TestInspectWorkspaceCorruptIndexFailsClosed`、`TestInspectWorkspaceLiteralBackslashOnUnix` — 覆盖 Changes 1/2 与 Done「前置失败关闭」「Unix 反斜杠字面」。
+- `internal/command/verify_test.go`：`TestVerifyWorkspaceInspectionFailure`、`TestVerifyOutsidePathsOutputChannels` — 覆盖 Changes 1/3 与 Done「失败关闭」「文本/JSON 通道分离」。
+- `go test -count=1 -run 'TestInspectWorkspace(CorruptIndexFailsClosed|LiteralBackslashOnUnix)$' ./internal/verify` — 命名用例通过、0 失败。
+- `go test -count=1 -run 'TestVerify(WorkspaceInspectionFailure|OutsidePathsOutputChannels)$' ./internal/command` — 命名用例通过、0 失败。
+- `go test -count=1 ./internal/verify ./internal/command` — 两包全部通过、0 失败（含既有 `TestInspectWorkspaceGitWriteSetGuard`、`TestVerifyWriteSetViolationBlocksCheckAndExitsFour` 等回归）。
+- `go vet ./cmd/... ./internal/...` — exit 0。
+- 真实二进制 + 真实 Git 验收脚本（上方 Done and verify 代码块）— 脚本 exit 0。
+
+### Generated artifacts
+
+- 无代码生成产物；运行期 `.flowforge/verify-logs/real-world-probes-and-e2e-gates/` 日志由 `flowforge verify` 写入（不入库）。
+
+### Conventions
+
+- must 复用 `internal/verify` 与 `internal/command` 现有接缝（`isGitWorkTree`/`gitOutput`、`ExitError`、`gitInit`、`newVerifyFixture`、`requireGit`），不引入新的顶层子命令 — [standards.md](../../../agents/standards.md)
+- 测试夹具使用 `t.TempDir()`、真实 `git`，commit 一律 `-c commit.gpgsign=false`；`requireGit`（`internal/verify/verify_test.go:837`）与 `gitInit`（`internal/command/verify_test.go:638`）已内置该约定。
+- `git status --porcelain -z -uall` 解析须显式处理 `R`/`C` 双 NUL 路径（`internal/verify/git_guard.go:258 parsePorcelainZ`），避免偏移错位。
