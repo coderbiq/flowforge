@@ -3,14 +3,14 @@ flowforge:
   schema: 1
   role: design
   id: real-world-probes-and-e2e-gates-design
-  revision: 2
+  revision: 3
   consumes:
     requirement:
       pending-verify-and-batch-req: 1
       probes-and-e2e-assets-req: 1
   areas:
     pending-verify-and-batch-design: {revision: 1, anchor: pending-verify-and-batch-design}
-    verify-writeset-guard-design: {revision: 2, anchor: verify-writeset-guard-design}
+    verify-writeset-guard-design: {revision: 3, anchor: verify-writeset-guard-design}
     probes-and-e2e-assets-design: {revision: 1, anchor: probes-and-e2e-assets-design}
 ---
 
@@ -137,5 +137,7 @@ flowforge:
 | `pending-verify` 路由、`proposal close` 阻断、`status`/`frontier` 展示 | `internal/tracker` + `internal/command` 表格单测 | 编译真实 `flowforge` 二进制在临时提案库实跑 `frontier --json`、`status`、`proposal close` 验证 | Ticket 01 |
 | `plan.max_active_tickets` 往返 + `ticket-batch-sprawl` 跳过 `closed/` | `internal/config` + `internal/tracker` + `internal/command` 单测 | 真实 CLI 扫描全仓 `ff-wiki/proposals --full` 确认零误报 | Ticket 01 |
 | `flowforge verify` 写集解析（逗号/顿号/花括号/注释）、脏树拦截（exit 4）、`--allow-outside-writeset`、`[head=<sha>]` | `internal/verify` + `internal/command` 在 `t.TempDir()` 真实 `git init` 仓库端到端单测 | 真实 `git` 仓库中验证未跟踪越界文件阻断勾选、合集改动放行勾选与 JSON/日志头输出 | Ticket 02；修复接缝 Ticket 04 |
-| Git 状态采集失败与 Unix 字面反斜杠、文本/JSON 输出隔离 | `internal/verify` 在真实临时 Git 仓库分别证明 Git 身份探测成功而损坏索引致 `git status --porcelain -z -uall` exit 128、原始 `internal\\foo.go` 不匹配 `internal/foo.go`；`internal/command` 通过前后两次探测失败、已勾选重置、override 不绕过、文本/JSON 双通道测试 | Ticket 04 用真实 CLI 二进制在临时 Git 仓库复现索引损坏 exit 1 且不执行命令/不勾选；修复索引后验证文本 exit 4 的越界路径只在 stderr、JSON stdout 数组完整；命令或测试改动、Git/平台行为差异使证明失效须复跑 | Ticket 04（本地与阶段实测均归其负责；复用票 02 的干净、越界与命令失败验证） |
+| Git 状态采集失败与 Unix 字面反斜杠、文本/JSON 输出隔离 | `internal/verify` 在真实临时 Git 仓库分别证明 Git 身份探测成功而损坏索引致 `git status --porcelain -z -uall` exit 128、原始 `internal\\foo.go` 不匹配 `internal/foo.go`；`internal/command` 通过前后两次探测失败、已勾选重置、override 不绕过、文本/JSON 双通道测试 | Ticket 04 用真实 CLI 二进制在临时 Git 仓库复现索引损坏 exit 1 且不执行命令/不勾选；仅在该临时仓库删除损坏的 `.git/index` 后 `git reset --mixed HEAD` 重建索引，并以 `git status --porcelain -z -uall` exit 0 确认恢复，再验证文本 exit 4 的越界路径只在 stderr、JSON stdout 数组完整；命令或测试改动、Git/平台行为差异使证明失效须复跑 | Ticket 04（本地与阶段实测均归其负责；复用票 02 的干净、越界与命令失败验证） |
+
+**验证方法勘误（verify-writeset-guard-design revision 3）：** 在独立临时 Git 仓库中提交夹具文件后将 `.git/index` 写为 `broken-index`，实测 `git status --porcelain -z -uall` exit 128，直接 `git reset --mixed HEAD` 也 exit 128；因此先前票 04 脚本的直接 reset 会使 `bash -eu` 提前终止，无法验收后续文本/JSON 通道。只在该临时仓库内删除损坏的 `.git/index`，随后 `git reset --mixed HEAD` exit 0、`git status --porcelain -z -uall` exit 0 且索引已重建。票 04 的真实 CLI 验收采用此恢复顺序；完整验收仍由票 04 实施时执行，错误语义、退出码和各验收项不变。
 | 6 份 Skill/契约资产条款完整、锚点有效、无宿主泄露、嵌入式同步 | `TestRealWorldProbesAndE2EGatesContracts` + `TestPackagedSkillPointersResolve` | `make sync-assets && diff -rq assets internal/command/assets` + 全仓 `go test -count=1 ./internal/...` | Ticket 03 |

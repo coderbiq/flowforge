@@ -3,10 +3,10 @@ flowforge:
   schema: 1
   role: ticket
   id: 04
-  revision: 2
+  revision: 3
   consumes:
     design:
-      verify-writeset-guard-design: 2
+      verify-writeset-guard-design: 3
 ---
 
 # 04: `flowforge verify` 写集拦截失败关闭与路径隔离修复
@@ -22,7 +22,7 @@ flowforge:
 
 ## Design context
 
-消费 [写集越界校验设计 revision 2](../design.md#verify-writeset-guard-design)。`internal/verify.InspectWorkspace(projectRoot, ticketPath)` 返回 `(WorkspaceStatus, error)`：仅完整探测可供验收；已识别 Git 仓库的状态/票面/HEAD 读取失败返回 error，非 Git 正常跳过，未提交仓库允许空 HEAD。`internal/command.runVerify` 前置失败不运行命令或写本次证据，后置失败保留命令日志但重置/保持所选 Change 未勾选并写明无法核验；均以现有 IO/用法码 `1` 和 stderr 原因结束，不把未知脏树伪装为已确认越界 `4`。既有成功探测优先级 `3 > 2 > 4 > 0` 不变；override 只放行已确认越界。Unix 原始反斜杠保留为文件名字符，文本越界路径只在 stderr，JSON stdout 保留结构化数组。修复只触及本票写集，不改变公开 CLI 参数/签名。
+消费 [写集越界校验设计 revision 3](../design.md#verify-writeset-guard-design)。`internal/verify.InspectWorkspace(projectRoot, ticketPath)` 返回 `(WorkspaceStatus, error)`：仅完整探测可供验收；已识别 Git 仓库的状态/票面/HEAD 读取失败返回 error，非 Git 正常跳过，未提交仓库允许空 HEAD。`internal/command.runVerify` 前置失败不运行命令或写本次证据，后置失败保留命令日志但重置/保持所选 Change 未勾选并写明无法核验；均以现有 IO/用法码 `1` 和 stderr 原因结束，不把未知脏树伪装为已确认越界 `4`。既有成功探测优先级 `3 > 2 > 4 > 0` 不变；override 只放行已确认越界。Unix 原始反斜杠保留为文件名字符，文本越界路径只在 stderr，JSON stdout 保留结构化数组。修复只触及本票写集，不改变公开 CLI 参数/签名。
 
 ## Touch points
 
@@ -82,7 +82,11 @@ flowforge:
   test ! -e command-ran
   rg -F -- 'git status' "$stage/probe.err"
   rg -F -- '- [ ] 1. Verify.' ff-wiki/proposals/demo/issues/01.md
+  test "$PWD" = "$tmp"
+  rm -- "$tmp/.git/index"
   git reset --mixed HEAD >/dev/null
+  git status --porcelain -z -uall > "$stage/recovered-status.out" 2> "$stage/recovered-status.err"
+  test -f "$tmp/.git/index"
   printf 'outside\n' > README.md
   if "$stage/flowforge" verify ff-wiki/proposals/demo/issues/01.md --changes 1 --artifact internal/foo/foo.go --check -- sh -c 'echo ok' > "$stage/text.out" 2> "$stage/text.err"; then exit 1; else test "$?" -eq 4; fi
   ! rg -F README.md "$stage/text.out"
@@ -93,7 +97,7 @@ flowforge:
   SH
   ```
 
-  Expected: 脚本 exit 0；损坏索引仅 stderr 报探测错误且命令未运行，文本越界返回 `4` 且 `README.md` 只出现在 stderr，JSON stdout 保留数组，Change 始终未勾选。`rg` 输出为实际匹配行。此处真实 Git/CLI 是本票局部验收，改动探测/输出路径或 Git 平台行为后须重新运行，不能只复用票 02 的历史结果。
+  Expected: 脚本 exit 0；损坏索引仅 stderr 报探测错误且命令未运行，仅在本脚本的临时 Git 仓库内删除损坏索引并重建后 `git status` exit 0，文本越界返回 `4` 且 `README.md` 只出现在 stderr，JSON stdout 保留数组，Change 始终未勾选。`rg` 输出为实际匹配行。此前直接 `git reset --mixed HEAD` 在损坏索引上 exit 128，令 `bash -eu` 提前结束；临时 Git 夹具中删除 `.git/index` 后 reset exit 0、后续 status exit 0。此处真实 Git/CLI 是本票局部验收，改动探测/输出路径或 Git 平台行为后须重新运行，不能只复用票 02 的历史结果。
 
 ### Verification schedule
 
@@ -105,12 +109,12 @@ flowforge:
 
 ### Verified contracts
 
-- `internal/verify/git_guard.go:215` — `InspectWorkspace(projectRoot, ticketPath string) WorkspaceStatus` 目前单值返回；design rev 2 决定改为 `(WorkspaceStatus, error)`，仅完整探测可供验收，失败不得以空 `DirtyFiles`/`OutOfWriteSet` 伪装成功。
+- `internal/verify/git_guard.go:215` — `InspectWorkspace(projectRoot, ticketPath string) WorkspaceStatus` 目前单值返回；design rev 3 决定改为 `(WorkspaceStatus, error)`，仅完整探测可供验收，失败不得以空 `DirtyFiles`/`OutOfWriteSet` 伪装成功。
 - `internal/verify/git_guard.go:221-231` — 票 02 Round 1 证实的缺陷：`git status --porcelain -z -uall` 失败当前在 `:231` 静默 `return status`（空 `DirtyFiles`），损坏索引临时仓库实测 `git rev-parse --is-inside-work-tree` exit 0 而 `git status --porcelain -z -uall` exit 128；正确行为是返回 error（`return WorkspaceStatus{}, err`）。
-- `internal/verify/git_guard.go:228-237` — `rev-parse --short HEAD` 与 `os.ReadFile(ticketPath)` 失败当前同样静默吞掉；design rev 2 要求已识别 Git 仓库的 HEAD/票面读取失败返回 error，仅「无提交仓库」保留 `HeadSHA == ""`；非 Git 工作区仍 `InGitRepo: false, nil`。
-- `internal/verify/git_guard.go:193,337` — `normalizeWriteSetPath` 与 `matchWriteSetPattern` 均 `strings.ReplaceAll(..., "\\", "/")`，把 Unix 原始反斜杠改写为 `/`，使 `internal\\foo.go` 命中 `internal/foo.go` 写集；design rev 2 要求 Unix 反斜杠保留为文件名字符，仅声明写集路径按宿主平台规则规范化目录分隔符，Git 报出路径以 `/` 为分隔符匹配。
+- `internal/verify/git_guard.go:228-237` — `rev-parse --short HEAD` 与 `os.ReadFile(ticketPath)` 失败当前同样静默吞掉；design rev 3 要求已识别 Git 仓库的 HEAD/票面读取失败返回 error，仅「无提交仓库」保留 `HeadSHA == ""`；非 Git 工作区仍 `InGitRepo: false, nil`。
+- `internal/verify/git_guard.go:193,337` — `normalizeWriteSetPath` 与 `matchWriteSetPattern` 均 `strings.ReplaceAll(..., "\\", "/")`，把 Unix 原始反斜杠改写为 `/`，使 `internal\\foo.go` 命中 `internal/foo.go` 写集；design rev 3 要求 Unix 反斜杠保留为文件名字符，仅声明写集路径按宿主平台规则规范化目录分隔符，Git 报出路径以 `/` 为分隔符匹配。
 - `internal/command/verify.go:188,229` — `runVerify` 两处 `InspectWorkspace` 调用点：前置（`:188`）失败须不运行命令、不写证据、stderr 报探测阶段与原因并退出既有 IO/用法码 `1`；后置（`:229`）失败须保留命令日志、以 `Check: false` 保持/重置 `- [ ]`、记录「工作区无法核验」证据、退出 `1`。
-- `internal/command/verify.go:380-381` — 普通文本 `emitVerifyOutput` 目前在 stdout 打印 `outside: <paths>`；design rev 2 要求文本越界路径清单仅进 stderr（`reportWriteSetViolation`，`internal/command/verify.go:318-327`），stdout 只给摘要，JSON `out_of_write_set` 数组保持 stdout。
+- `internal/command/verify.go:380-381` — 普通文本 `emitVerifyOutput` 目前在 stdout 打印 `outside: <paths>`；design rev 3 要求文本越界路径清单仅进 stderr（`reportWriteSetViolation`，`internal/command/verify.go:318-327`），stdout 只给摘要，JSON `out_of_write_set` 数组保持 stdout。
 - `internal/command/exit_error.go:9-28` — 退出码常量 `exitCodeOK=0`/`exitCodeUsage=1`/`exitCodeCommandFailed=2`/`exitCodeBreakerTripped=3`/`exitCodeWriteSetViolation=4`；探测/IO 失败复用 `1`，成功探测优先级 `3 > 2 > 4 > 0` 不变，`--allow-outside-writeset` 只放行已确认越界、对探测错误无效。
 - 公开 CLI 签名不变：`flowforge verify <ticket> --changes <spec> --artifact <rel> [--check] [--reset-breaker] [--max-failures N] [--allow-outside-writeset] [--json] -- <cmd...>`（`internal/command/verify.go:69`），本次只改内部返回与输出通道。
 - `internal/verify/verify_test.go:53,64,81,95,103,106,132` — 既有 `TestInspectWorkspaceGitWriteSetGuard` 8 处单值 `InspectWorkspace` 调用，签名改为 `(WorkspaceStatus, error)` 后须同步改为两值接收（断言语义不变）。
