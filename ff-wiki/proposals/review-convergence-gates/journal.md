@@ -38,3 +38,5 @@ flowforge:
 
 - **test-author grant 握手**：grant 以子会话 `instanceId` 为键，而 `instanceId` 在每次 `session_start`（含 resume）时 `randomUUID()` 重掷，主会话分派前无法预知。正确做法：任务单内置「阶段 0 先报 `flowforge_test_authority` 回执 → 主会话签发 → 阶段 1 再写」两阶段握手，而不是分派前预签。票 01 Fix 批次因此产生一条 `## Blocked evidence`（已在票面标注 Resolved 保留为审计痕迹）。
 - **只读审查员无 shell**：`flowforge-investigator` / `flowforge-reviewer*` 在本环境只有 read/grep/find/ls，无法跑 `git diff`；Write set 合规、lint 增量等需 shell 的核验项由主会话亲自收口。
+- **`flowforge init` 会改写根 `AGENTS.md` 受管区块**：用本分支新构建的二进制（`go build -o bin/flowforge`）执行 `flowforge init` 以重新部署 skills 时，它把本提案 `assets/AGENTS.md` 新增的 `## Human-facing communication` 同步进了**仓库根** `AGENTS.md` 的 `FLOWFORGE:START/END` 区块（+10 行），触碰交接约束 (1)。已 `git checkout -- AGENTS.md` 立即回退，未进入任何 commit。教训：在本分支上不要用新二进制跑 `init`；部署版 `.agents/skills/` 与全局 CLI（基线版）内嵌的 assets 均为旧文案，审查/执行请以 `assets/` 源文件为准。根 `AGENTS.md` 的受管区块更新应随发版由 MacBook 侧 `flowforge init` 完成。
+- **部署版 skill 滞后于 `assets/`**：`.agents/skills/` 来自 CLI 二进制的 `//go:embed`，全局 v5.15.1-8 内嵌旧 assets（`Deferred` 0 处），本分支 `5ba8f45` 构建版才有新文案（3 处）。这是预期的发版前状态，不是缺陷。

@@ -122,6 +122,14 @@ Runs 1–3 execute the three parts of Done item 1 (split into separate argv list
 
 All modifications within write set — `git status --short` lists exactly those thirteen files plus this ticket file (Implementation note and Change boxes).
 
+## Review rounds
+
+### Round 0
+
+- Gaps: none (missing 0 / partial 0 / contradicts 0 / unrequested 0) — independent read-only converge audit of `dfbded2..5ba8f45` (committed scope; checklist a–k all PASS, with the two shell-dependent items closed by the main session: Write set = exactly the 13 paths + this ticket, `assets_deploy_test.go` 60 insertions / 0 deletions). Candidate dismissed with reason: the exact-waiver example `target: cli-convergence-gates` in `issue-tracker.md` is a global constant in `catalog_convergence.go:39`, so it is valid for every proposal, not only this one (no `stale-waiver` risk) — the main session had raised it as a possible documentation gap.
+- Disposition: none.
+- Escalated to dual axes: yes.
+
 ## Execution detail
 
 ### Verified contracts
