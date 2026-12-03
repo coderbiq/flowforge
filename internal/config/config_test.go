@@ -645,3 +645,67 @@ func TestConfigServiceListIncludesJournalMigrated(t *testing.T) {
 		t.Fatalf("List journal.migrated = %q, Get = %q, want both \"true\"", listed, got)
 	}
 }
+
+// TestReviewConfigLoadSave pins design cli-convergence-gates 1.1: the review
+// thresholds round-trip through Load/Save (a missing fileConfig field silently
+// drops them), and an unconfigured repository keeps the zero value that the
+// tracker layer turns into its shipped defaults.
+func TestReviewConfigLoadSave(t *testing.T) {
+	tmpDir := t.TempDir()
+	configDir := filepath.Join(tmpDir, ConfigDirName)
+	if err := os.MkdirAll(configDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	configPath := filepath.Join(configDir, ConfigFileName)
+	raw := "version: 5.0.0\nreview:\n  max_rounds: 3\n  max_fix_changes: 8\n  max_artifact_bytes: 524288\n"
+	if err := os.WriteFile(configPath, []byte(raw), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	loaded, err := Load(tmpDir)
+	if err != nil {
+		t.Fatalf("failed to load config: %v", err)
+	}
+	want := ReviewConfig{MaxRounds: 3, MaxFixChanges: 8, MaxArtifactBytes: 524288}
+	if loaded.Review != want {
+		t.Fatalf("Load review = %+v, want %+v", loaded.Review, want)
+	}
+
+	if err := loaded.Save(tmpDir); err != nil {
+		t.Fatalf("failed to save config: %v", err)
+	}
+	saved, err := os.ReadFile(configPath)
+	if err != nil {
+		t.Fatalf("failed to reread config: %v", err)
+	}
+	for _, key := range []string{"max_rounds: 3", "max_fix_changes: 8", "max_artifact_bytes: 524288"} {
+		if !strings.Contains(string(saved), key) {
+			t.Fatalf("Save must persist review.%s, got:\n%s", key, saved)
+		}
+	}
+
+	reloaded, err := Load(tmpDir)
+	if err != nil {
+		t.Fatalf("failed to reload config: %v", err)
+	}
+	if reloaded.Review != want {
+		t.Fatalf("round trip review = %+v, want %+v", reloaded.Review, want)
+	}
+
+	// Unconfigured repositories keep the zero value: the tracker layer owns the
+	// default thresholds and falls back on zero.
+	bareDir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(bareDir, ConfigDirName), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(bareDir, ConfigDirName, ConfigFileName), []byte("version: 5.0.0\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	bare, err := Load(bareDir)
+	if err != nil {
+		t.Fatalf("failed to load bare config: %v", err)
+	}
+	if bare.Review != (ReviewConfig{}) {
+		t.Fatalf("unconfigured review section must stay zero, got %+v", bare.Review)
+	}
+}

@@ -22,6 +22,9 @@ func discoverProposalCatalog(dir string) (*tracker.Catalog, error) {
 			opts.ExemptProposals = cfg.Evidence.ExemptProposals
 			opts.StandardsExemptProposals = cfg.Standards.ExemptProposals
 			opts.JournalMigrated = cfg.Journal.Migrated
+			opts.MaxReviewRounds = cfg.Review.MaxRounds
+			opts.MaxFixChanges = cfg.Review.MaxFixChanges
+			opts.MaxArtifactBytes = cfg.Review.MaxArtifactBytes
 		} else if !os.IsNotExist(err) {
 			fmt.Fprintf(os.Stderr, "warning: loading %s: %v (evidence exemptions ignored)\n", config.ConfigPath(projectRoot), err)
 		}

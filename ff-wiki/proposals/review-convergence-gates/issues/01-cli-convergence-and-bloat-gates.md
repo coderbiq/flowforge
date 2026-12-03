@@ -39,10 +39,26 @@ See the design authority at [cli-convergence-gates](../design.md#cli-convergence
 
 ## Changes
 
-- [ ] 1. 在 `internal/config/config.go` 中新增 `ReviewConfig`（`MaxRounds int`、`MaxFixChanges int`、`MaxArtifactBytes int64`，含 `yaml` 与 `mapstructure` 标签），挂载到 `Config.Review` 并同步加入 `Config.Save()` 的 `fileConfig`；在 `internal/config/config_test.go` 新增 `TestReviewConfigLoadSave` 覆盖往返保存与未配置零值行为。
-- [ ] 2. 在 `internal/tracker/catalog.go` 新增 `DiagnosticReviewRoundCap = "review-round-cap"`、`DiagnosticFixChangeSprawl = "fix-change-sprawl"`、`DiagnosticVerificationArtifactBloat = "verification-artifact-bloat"`，在 `internal/tracker/catalog_evidence.go` 的 `Options` 新增 `MaxReviewRounds`、`MaxFixChanges`、`MaxArtifactBytes`；新增 `internal/tracker/catalog_convergence.go` 实现默认常量（`2`、`5`、`256*1024`）、`discoverConvergenceDiagnostics`（跳过终态票；忽略 `### Round 0`；正整数 `### Round N` 去重计数；`roundCount > maxRounds || (roundCount >= maxRounds && uncheckedFixCount > 0)` 报 `SeverityGap`；`totalFixCount > maxFixChanges` 报 `SeverityWarning`）与 `discoverProposalBloatDiagnostics`（跳过 `closed/`，扫描活跃提案内全部常规文件，超过 `maxArtifactBytes` 报 `SeverityWarning`），并在 `DiscoverArtifactsWithConfig` 中接入调用。
-- [ ] 3. 在 `internal/command/catalog_discovery.go` 的 `discoverProposalCatalog` 中透传 `cfg.Review.MaxRounds`、`cfg.Review.MaxFixChanges`、`cfg.Review.MaxArtifactBytes` 至 `tracker.Options`。
-- [ ] 4. 编写 `internal/tracker/catalog_convergence_test.go`、在 `internal/command/catalog_discovery_test.go` 与 `internal/command/frontier_test.go` 补充集成回归测试（覆盖 `review-round-cap` 落入 `GAPS` 不进 `READY`/`NEEDS REFINE`、精确 `waiver` 豁免、自定义 `review.*` 配置生效、活跃提案大体积非 `.md` 文件告警与 `closed/` 跳过、以及 `MaxAgentOutputBytes = 16KB` 预算不破）。
+- [x] 1. 在 `internal/config/config.go` 中新增 `ReviewConfig`（`MaxRounds int`、`MaxFixChanges int`、`MaxArtifactBytes int64`，含 `yaml` 与 `mapstructure` 标签），挂载到 `Config.Review` 并同步加入 `Config.Save()` 的 `fileConfig`；在 `internal/config/config_test.go` 新增 `TestReviewConfigLoadSave` 覆盖往返保存与未配置零值行为。
+  - cmd: env GOPROXY=https://goproxy.cn,direct go test -v ./internal/config -run TestReviewConfig
+  - exit: 0
+  - output: ok flowforge/internal/config 0.004s (log: .flowforge/verify-logs/review-convergence-gates/01-cli-convergence-and-bloat-gates-20261203-111338.log)
+  - artifact: internal/config/config.go
+- [x] 2. 在 `internal/tracker/catalog.go` 新增 `DiagnosticReviewRoundCap = "review-round-cap"`、`DiagnosticFixChangeSprawl = "fix-change-sprawl"`、`DiagnosticVerificationArtifactBloat = "verification-artifact-bloat"`，在 `internal/tracker/catalog_evidence.go` 的 `Options` 新增 `MaxReviewRounds`、`MaxFixChanges`、`MaxArtifactBytes`；新增 `internal/tracker/catalog_convergence.go` 实现默认常量（`2`、`5`、`256*1024`）、`discoverConvergenceDiagnostics`（跳过终态票；忽略 `### Round 0`；正整数 `### Round N` 去重计数；`roundCount > maxRounds || (roundCount >= maxRounds && uncheckedFixCount > 0)` 报 `SeverityGap`；`totalFixCount > maxFixChanges` 报 `SeverityWarning`）与 `discoverProposalBloatDiagnostics`（跳过 `closed/`，扫描活跃提案内全部常规文件，超过 `maxArtifactBytes` 报 `SeverityWarning`），并在 `DiscoverArtifactsWithConfig` 中接入调用。
+  - cmd: env GOPROXY=https://goproxy.cn,direct go test -v ./internal/tracker -run TestConvergence|TestProposalBloat
+  - exit: 0
+  - output: ok flowforge/internal/tracker 0.010s (log: .flowforge/verify-logs/review-convergence-gates/01-cli-convergence-and-bloat-gates-20261203-111342.log)
+  - artifact: internal/tracker/catalog_convergence.go
+- [x] 3. 在 `internal/command/catalog_discovery.go` 的 `discoverProposalCatalog` 中透传 `cfg.Review.MaxRounds`、`cfg.Review.MaxFixChanges`、`cfg.Review.MaxArtifactBytes` 至 `tracker.Options`。
+  - cmd: env GOPROXY=https://goproxy.cn,direct go test -v ./internal/command -run TestFrontier|TestCatalogDiscovery|TestAgentFacingChannelsWithinBudget|TestMaxAgentOutputBytesLocked
+  - exit: 0
+  - output: ok flowforge/internal/command 0.099s (log: .flowforge/verify-logs/review-convergence-gates/01-cli-convergence-and-bloat-gates-20261203-111354.log)
+  - artifact: internal/command/catalog_discovery.go
+- [x] 4. 编写 `internal/tracker/catalog_convergence_test.go`、在 `internal/command/catalog_discovery_test.go` 与 `internal/command/frontier_test.go` 补充集成回归测试（覆盖 `review-round-cap` 落入 `GAPS` 不进 `READY`/`NEEDS REFINE`、精确 `waiver` 豁免、自定义 `review.*` 配置生效、活跃提案大体积非 `.md` 文件告警与 `closed/` 跳过、以及 `MaxAgentOutputBytes = 16KB` 预算不破）。
+  - cmd: sh -c GOPROXY=https://goproxy.cn,direct go test ./internal/... && go vet ./cmd/... ./internal/...
+  - exit: 0
+  - output: ? flowforge/internal/version [no test files] (log: .flowforge/verify-logs/review-convergence-gates/01-cli-convergence-and-bloat-gates-20261203-111358.log)
+  - artifact: internal/tracker/catalog.go
 
 ## Constraints
 
@@ -63,6 +79,52 @@ See the design authority at [cli-convergence-gates](../design.md#cli-convergence
 ### Verification schedule
 
 本票 4 项 Changes 组成 1 个连续实现组：按序完成 Changes 1–4 后，在组末集中执行上述 `config`/`tracker`/`command` 针对性测试、本仓 `check --full` 零新增收敛/膨胀诊断核查以及全量 `GOPROXY=https://goproxy.cn,direct go test ./internal/... && go vet ./cmd/... ./internal/...`；全部结果记录在本票 Implementation note 与最终 Completion evidence 中。
+
+---
+
+## Implementation note
+
+### Phase 0 execution confirmation
+
+- **Group executed**: the single continuous group of `### Verification schedule` (Changes 1–4). It publishes the four `## Done and verify` commands, all expected to exit 0; an intermediate Change is not an acceptance event, so nothing was checked before the group's last Change was in place.
+- **Failure conditions that would have sent the work back**: a violated `## Constraints` clause (notably `closed/` and terminal tickets must stay diagnostic-free, and `check`/`frontier` must stay inside `MaxAgentOutputBytes = 16KB`); a Verification schedule not matching this fixed point (uncommitted working tree on baseline `362596d`); a published command that does not exist.
+- **Write set (not exceeded)**: `internal/config/config.go`, `internal/config/config_test.go`, `internal/tracker/catalog.go`, `internal/tracker/catalog_evidence.go`, `internal/tracker/catalog_convergence.go`, `internal/tracker/catalog_convergence_test.go`, `internal/command/catalog_discovery.go`, `internal/command/catalog_discovery_test.go`, `internal/command/frontier_test.go`.
+- **Preset tests**: `catalog_discovery_test.go` and `frontier_test.go` receive new test functions only; no existing test was edited or deleted. `config_test.go` likewise only gains `TestReviewConfigLoadSave`.
+
+### Completed Changes
+
+1, 2, 3, 4 — all four completed and checked. Nothing was left unchecked.
+
+### Commands run (group: Changes 1–4, executed once at the group's end)
+
+| # | Command | exit | Result | Log |
+|---|---|---|---|---|
+| 1 | `GOPROXY=https://goproxy.cn,direct go test -v ./internal/config -run TestReviewConfig` | 0 | `ok flowforge/internal/config` — `TestReviewConfigLoadSave` PASS (round trip + zero value) | `.flowforge/verify-logs/review-convergence-gates/01-cli-convergence-and-bloat-gates-20261203-111338.log` |
+| 2 | `GOPROXY=https://goproxy.cn,direct go test -v ./internal/tracker -run "TestConvergence\|TestProposalBloat"` | 0 | `ok flowforge/internal/tracker` — `TestConvergenceReviewRoundCap` (6 subtests), `TestConvergenceFixChangeSprawl` (4), `TestConvergenceWaiverReleasesRoundCap` (2), `TestProposalBloatActiveProposalWarnsAndClosedSkipped` all PASS | `.flowforge/verify-logs/review-convergence-gates/01-cli-convergence-and-bloat-gates-20261203-111342.log` |
+| 3 | `GOPROXY=https://goproxy.cn,direct go test -v ./internal/command -run "TestFrontier\|TestCatalogDiscovery\|TestAgentFacingChannelsWithinBudget\|TestMaxAgentOutputBytesLocked"` | 0 | `ok flowforge/internal/command` — including `TestFrontierRoutesReviewRoundCapTicketsToGaps` and `TestCatalogDiscoveryReviewThresholdsFromConfig` | `.flowforge/verify-logs/review-convergence-gates/01-cli-convergence-and-bloat-gates-20261203-111354.log` |
+| 4 | `GOPROXY=https://goproxy.cn,direct go test ./internal/... && go vet ./cmd/... ./internal/...` | 0 | 6 packages `ok`, `go vet` silent | `.flowforge/verify-logs/review-convergence-gates/01-cli-convergence-and-bloat-gates-20261203-111358.log` |
+| 5 | `go run ./cmd/flowforge check --dir ff-wiki/proposals --full` (real-repo zero-noise audit of Done item 4) | 0 | `Checked 120 issues in ff-wiki/proposals`; 270 `warning:` lines (identical to the pre-change baseline recorded in `journal.md`); 0 `gap:`/`blocker:` lines; **0** occurrences of `review-round-cap`, `fix-change-sprawl`, `verification-artifact-bloat` | `.flowforge/verify-logs/review-convergence-gates/real-repo-check-full-20261203-111428.log` |
+
+Runs 1–4 went through `flowforge verify` and their quadruples are inside `## Changes`. Run 5 was deliberately **not** replayed through `flowforge verify`: it targets the same Change 4 that run 4 already covers, and `verify` re-states a named Change, which would have replaced run 4's full-regression quadruple with the audit result. It executed as a plain command with its complete output captured under the verify-log directory, so both assertions of Done item 4 keep their own record.
+
+Pre-group diagnostic runs (not acceptance events, exit 0 unless noted): `go build -trimpath -o /tmp/ff-build-check ./cmd/flowforge` + `go vet ./cmd/... ./internal/...`; `go test ./internal/tracker ./internal/config ./internal/command` — the first attempt failed only in `TestFrontierRoutesReviewRoundCapTicketsToGaps` because the test decoded the frontier JSON into `map[string][]struct`, which cannot accept the string-valued `detail` key; the parse was corrected and both published runs above come from the fixed tree.
+
+### Deviations and facts re-checked
+
+- **Waiver matching needs an `Area`** (decision by the main session, not an implementer choice). `catalog_semantics.go` `applyWaiver` matches on `Artifact` + `Code` **+ `Area == waiver.target`**, so the Verified-contracts claim that "`Artifact` + `Code` alone enter the waiver chain" is inaccurate. Per the main session's decision, `review-round-cap` and `fix-change-sprawl` carry `Area = "cli-convergence-gates"` (the design area anchor the gating tickets consume, held in the `convergenceArea` constant), so `waivers: [{diagnostic: review-round-cap, target: cli-convergence-gates, reason: ...}]` releases the gate exactly like the `upstream-changed` precedent. `verification-artifact-bloat` stays area-less because it reports a proposal file, not a consumed authority. Reviewer should confirm this once.
+- `go build ./...` fails on pre-existing unbuildable fixtures under `ff-wiki/proposals/closed/.../parser-prototype/*.throwaway.go`; the project's documented build command (`go build ./cmd/flowforge`) and the package-scoped `go vet` were used instead.
+- `flowforge verify` runs without a shell layer, so the `-run` regular expressions were passed as single argv elements and their recorded `cmd:` lines show no shell quotes; add quotes before replaying runs 2 and 3 in a shell.
+- `gofmt -l` flags `internal/command/check.go`, `internal/command/output_budget.go`, `internal/update/manifest.go` and one pre-existing hunk at `internal/command/frontier_test.go:59`; all are pre-existing and untouched. The added code is gofmt-clean.
+
+### Files modified
+
+`internal/config/config.go`, `internal/config/config_test.go`, `internal/tracker/catalog.go`, `internal/tracker/catalog_evidence.go`, `internal/tracker/catalog_convergence.go` (new), `internal/tracker/catalog_convergence_test.go` (new), `internal/command/catalog_discovery.go`, `internal/command/catalog_discovery_test.go`, `internal/command/frontier_test.go`.
+
+### Write-set compliance
+
+All modifications within write set. No file outside it was touched: `assets/`, the repository-root `.gitignore` and `AGENTS.md` are unchanged, and `## Generated artifacts` (Not applicable) held — no `make sync-assets` was needed. Test-file writes were made under the session's test-author grant (paths limited to the four declared test files).
+
+Not done by design: no `flowforge-review` invocation, no `## Completion evidence`, no `**Status:**` change, no commit.
 
 ---
 

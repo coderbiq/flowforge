@@ -21,6 +21,17 @@ type Options struct {
 	// migration marker is unset the gate is fully silent, so legacy
 	// repositories see no new diagnostics.
 	JournalMigrated bool
+	// MaxReviewRounds caps the recorded positive review rounds a non-terminal
+	// ticket may accumulate before review-round-cap fires. Zero falls back to
+	// DefaultReviewRoundCap.
+	MaxReviewRounds int
+	// MaxFixChanges caps the Fix: Change count a non-terminal ticket may carry
+	// before fix-change-sprawl fires. Zero falls back to DefaultMaxFixChanges.
+	MaxFixChanges int
+	// MaxArtifactBytes caps one active-proposal file size before
+	// verification-artifact-bloat fires. Zero falls back to
+	// DefaultMaxArtifactBytes.
+	MaxArtifactBytes int64
 }
 
 var (

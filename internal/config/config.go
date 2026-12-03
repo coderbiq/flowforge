@@ -29,6 +29,7 @@ type Config struct {
 	Standards        StandardsConfig         `yaml:"standards,omitempty" mapstructure:"standards"`
 	Evidence         EvidenceConfig          `yaml:"evidence,omitempty" mapstructure:"evidence"`
 	Journal          JournalConfig           `yaml:"journal,omitempty" mapstructure:"journal"`
+	Review           ReviewConfig            `yaml:"review,omitempty" mapstructure:"review"`
 }
 
 type StandardsConfig struct {
@@ -46,6 +47,16 @@ type EvidenceConfig struct {
 type JournalConfig struct {
 	Migrated   bool   `yaml:"migrated,omitempty" mapstructure:"migrated"`
 	MigratedAt string `yaml:"migrated_at,omitempty" mapstructure:"migrated_at"`
+}
+
+// ReviewConfig carries the review convergence thresholds consumed by the
+// deterministic catalog gates (design cli-convergence-gates 1.1). A zero value
+// means "use the tracker default", so an unconfigured repository keeps the
+// shipped 2 rounds / 5 Fix changes / 256 KiB budgets.
+type ReviewConfig struct {
+	MaxRounds        int   `yaml:"max_rounds,omitempty" mapstructure:"max_rounds"`
+	MaxFixChanges    int   `yaml:"max_fix_changes,omitempty" mapstructure:"max_fix_changes"`
+	MaxArtifactBytes int64 `yaml:"max_artifact_bytes,omitempty" mapstructure:"max_artifact_bytes"`
 }
 
 type AgentsConfig struct {
@@ -111,6 +122,7 @@ func (c *Config) Save(projectRoot string) error {
 		Standards        StandardsConfig         `yaml:"standards,omitempty"`
 		Evidence         EvidenceConfig          `yaml:"evidence,omitempty"`
 		Journal          JournalConfig           `yaml:"journal,omitempty"`
+		Review           ReviewConfig            `yaml:"review,omitempty"`
 	}
 
 	payload := fileConfig{
@@ -123,6 +135,7 @@ func (c *Config) Save(projectRoot string) error {
 		Standards:        c.Standards,
 		Evidence:         c.Evidence,
 		Journal:          c.Journal,
+		Review:           c.Review,
 	}
 
 	data, err := yaml.Marshal(payload)

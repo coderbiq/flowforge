@@ -1091,3 +1091,103 @@ func TestRootFrontierQuietSeparatesStdoutAndStderr(t *testing.T) {
 		t.Fatalf("ready ticket paths must not be echoed on stderr, stderr=%q", stderrText)
 	}
 }
+
+// reviewRoundCapFrontierFixture publishes one clean ticket and one ticket that
+// has already converged Round 2 with an unchecked Fix: Change. With waived set
+// the capped ticket carries the exact waiver that releases the gate.
+func reviewRoundCapFrontierFixture(t *testing.T, waived bool) string {
+	t.Helper()
+	root := t.TempDir()
+	issues := filepath.Join(root, "feature", "issues")
+	if err := os.MkdirAll(issues, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	execContract := "## Execution detail\n\n### Verified contracts\n\n- catalog_convergence.go owns the review convergence gate.\n\n### Execution scenarios\n\n- Success: a waived ticket stays ready.\n- Failure: a capped ticket leaves the queue.\n\n### Expected tests\n\n- go test ./internal/command/...\n\n### Generated artifacts\n\n- Not applicable — diagnostics are computed at runtime.\n\n### Conventions\n\n- Reuse the existing gap projection.\n"
+	constraints := "\n## Constraints\n\n- must keep behavior\n- Write set: internal/tracker/\n"
+
+	clean := "---\nflowforge:\n  schema: 1\n  role: ticket\n---\n# 01-clean.md\n**Status:** open\n**Blocked by:** None\n\n" + execContract + constraints
+	if err := os.WriteFile(filepath.Join(issues, "01-clean.md"), []byte(clean), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	frontmatter := "---\nflowforge:\n  schema: 1\n  role: ticket\n"
+	if waived {
+		frontmatter += "  waivers:\n    - {diagnostic: review-round-cap, target: cli-convergence-gates, reason: \"User approved a third review round\"}\n"
+	}
+	frontmatter += "---\n"
+	capped := frontmatter + "# 02-capped.md\n**Status:** open\n**Blocked by:** None\n\n" + execContract +
+		"\n## Review rounds\n\n### Round 0\n\n- axis: standards\n\n### Round 1\n\n- axis: standards\n\n### Round 2\n\n- axis: standards\n\n" +
+		"## Changes\n\n- [ ] 2. Fix: repair the round two finding\n" + constraints
+	if err := os.WriteFile(filepath.Join(issues, "02-capped.md"), []byte(capped), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return root
+}
+
+type frontierQueueEntry struct {
+	FilePath string `json:"file_path"`
+}
+
+func runReviewRoundCapFrontier(t *testing.T, root string) map[string][]frontierQueueEntry {
+	t.Helper()
+	cmd := newFrontierCmd()
+	frontierDir, frontierJSON, frontierQuiet, frontierStrict = root, true, false, false
+	frontierIncludeGaps, frontierFeature, frontierFull, frontierPiWorkflow = false, "", false, false
+	var stdout, stderr bytes.Buffer
+	cmd.SetOut(&stdout)
+	cmd.SetErr(&stderr)
+	if err := cmd.RunE(cmd, nil); err != nil {
+		t.Fatalf("frontier with a gap-only violation must not fail the policy: %v stderr=%q", err, stderr.String())
+	}
+	if len(stdout.Bytes()) > MaxAgentOutputBytes {
+		t.Fatalf("frontier JSON emitted %d bytes > MaxAgentOutputBytes %d", len(stdout.Bytes()), MaxAgentOutputBytes)
+	}
+	var out struct {
+		Ready       []frontierQueueEntry `json:"ready"`
+		NeedsRefine []frontierQueueEntry `json:"needs_refine"`
+		Gaps        []frontierQueueEntry `json:"gaps"`
+	}
+	if err := json.Unmarshal(stdout.Bytes(), &out); err != nil {
+		t.Fatalf("frontier JSON must parse: %v: %s", err, stdout.String())
+	}
+	return map[string][]frontierQueueEntry{
+		"ready":        out.Ready,
+		"needs_refine": out.NeedsRefine,
+		"gaps":         out.Gaps,
+	}
+}
+
+func queueHasFilePath(entries []frontierQueueEntry, name string) bool {
+	for _, entry := range entries {
+		if strings.HasSuffix(entry.FilePath, name) {
+			return true
+		}
+	}
+	return false
+}
+
+// TestFrontierRoutesReviewRoundCapTicketsToGaps pins the channel the design
+// relies on: a non-waived `review-round-cap` gap moves the ticket out of READY
+// and NEEDS REFINE into GAPS without touching classifyReady, the exact waiver
+// releases it back to READY, and the projected output stays inside the
+// MaxAgentOutputBytes budget.
+func TestFrontierRoutesReviewRoundCapTicketsToGaps(t *testing.T) {
+	blocked := runReviewRoundCapFrontier(t, reviewRoundCapFrontierFixture(t, false))
+	if !queueHasFilePath(blocked["ready"], "01-clean.md") {
+		t.Fatalf("the clean ticket must stay ready: %v", blocked["ready"])
+	}
+	if !queueHasFilePath(blocked["gaps"], "02-capped.md") {
+		t.Fatalf("review-round-cap must land the ticket in gaps: %v", blocked["gaps"])
+	}
+	if queueHasFilePath(blocked["ready"], "02-capped.md") || queueHasFilePath(blocked["needs_refine"], "02-capped.md") {
+		t.Fatalf("capped ticket must leave ready and needs_refine: ready=%v needs_refine=%v", blocked["ready"], blocked["needs_refine"])
+	}
+
+	waived := runReviewRoundCapFrontier(t, reviewRoundCapFrontierFixture(t, true))
+	if !queueHasFilePath(waived["ready"], "02-capped.md") {
+		t.Fatalf("the exact waiver must release the ticket back to ready: %v", waived["ready"])
+	}
+	if queueHasFilePath(waived["gaps"], "02-capped.md") {
+		t.Fatalf("a waived ticket must leave gaps: %v", waived["gaps"])
+	}
+}
