@@ -66,11 +66,11 @@ See the design authority at [review-rules-and-plain-comms](../design.md#review-r
 
 ## Constraints
 
-- must not 修改 Issue Schema 头规范或破坏现有 CLI 参数签名 — [AGENTS.md](../../../../AGENTS.md#boundaries)
-- must not 在 `assets/` 中写入本仓库专用的双机拓扑、本机路径或 Repo ID — [AGENTS.md](../../../../AGENTS.md#boundaries)
-- must 修改 `assets/` 后同步 `internal/command/assets/`（`make sync-assets`）并保证 `go test ./internal/...` 全绿 — [AGENTS.md](../../../../AGENTS.md#commands)
-- must 保持 `check` 与 `frontier` 默认输出满足 `MaxAgentOutputBytes = 16KB` 预算锁定约束 — [output_budget.go](../../../../internal/command/output_budget.go)
-- must 保留 `TestCostAwareContinuousDeliveryContracts` 与 `TestPackagedSkillPointersResolve` 断言的所有受管 Skill 既有契约条款与锚点指针 — [cost_aware_assets_test.go](../../../../internal/command/cost_aware_assets_test.go)
+- must not 修改 Issue Schema 头规范或破坏现有 CLI 参数签名 — [AGENTS.md](../../../../../../AGENTS.md#boundaries)
+- must not 在 `assets/` 中写入本仓库专用的双机拓扑、本机路径或 Repo ID — [AGENTS.md](../../../../../../AGENTS.md#boundaries)
+- must 修改 `assets/` 后同步 `internal/command/assets/`（`make sync-assets`）并保证 `go test ./internal/...` 全绿 — [AGENTS.md](../../../../../../AGENTS.md#commands)
+- must 保持 `check` 与 `frontier` 默认输出满足 `MaxAgentOutputBytes = 16KB` 预算锁定约束 — [output_budget.go](../../../../../../internal/command/output_budget.go)
+- must 保留 `TestCostAwareContinuousDeliveryContracts` 与 `TestPackagedSkillPointersResolve` 断言的所有受管 Skill 既有契约条款与锚点指针 — [cost_aware_assets_test.go](../../../../../../internal/command/cost_aware_assets_test.go)
 - Write set: `assets/skills/flowforge-review/SKILL.md`, `assets/skills/_shared/ARTIFACT-CONTRACT.md`, `assets/skills/flowforge-implement/SKILL.md`, `assets/skills/flowforge-align/SKILL.md`, `assets/skills/flowforge-solution-design/SKILL.md`, `assets/skills/flowforge-plan/SKILL.md`, `assets/skills/flowforge-roadmap/SKILL.md`, `assets/skills/flowforge-handoff/SKILL.md`, `assets/agents/issue-tracker.md`, `assets/subagents/flowforge-reviewer.md`, `assets/subagents/flowforge-reviewer-lite.md`, `assets/AGENTS.md`, `internal/command/assets_deploy_test.go`（外加 `make sync-assets` 自动同步的 `internal/command/assets/`，其处于 `.gitignore` 不入库）
 
 ## Done and verify
@@ -258,5 +258,5 @@ Order note: the confirmation above landed in this note after the four file edits
 
 ### Conventions
 
-- must 主输出写往 `cmd.OutOrStdout()` / `stdout`，告警与错误写往 `cmd.ErrOrStderr()` / `stderr` — [root.go](../../../../internal/command/root.go)
+- must 主输出写往 `cmd.OutOrStdout()` / `stdout`，告警与错误写往 `cmd.ErrOrStderr()` / `stderr` — [root.go](../../../../../../internal/command/root.go)
 - `assets/` 文案保持精炼英文/双语与原文件语言风格一致（现有受管 Skill 均为简洁英文），避免冗余模板废话。

@@ -40,7 +40,7 @@ flowforge:
 - **高效交付与防跑偏**: 围绕「快速一次做对」压缩审查与协调损耗，把防方向跑偏前置到编码之前
   - **审查收敛闸门、防验证膨胀与人机去黑话**: 终结修对后仍无限复审与验证框架喧宾夺主的尾旋，建立收敛上限、低级发现延期机制与面向用户的业务大白话沟通规范
     在守住 Critical/High 正确性底线的前提下，依托已落地的 CLI 确定性底座约束非阻塞发现引发的反复返工轮次，禁止执行与审查阶段自造过度验证工具和海量临时证据，并将面向用户的进度汇报、问题拆解与裁决请示统一转译为业务大白话（原「人机沟通去黑话与决策呈现规范」并入本节点一并交付）。
-    → [review-convergence-gates](../proposals/review-convergence-gates/README.md)
+    → [review-convergence-gates](../proposals/closed/2026/review-convergence-gates/README.md)
   - **CLI 确定性验收与编排下沉**: 将验收命令执行、证据采集、连续失败熔断与变更失效判断从主 LLM 下沉为确定性 CLI 能力
     CLI 边界前移的核心落点：把机械编排、命令取证与重复失败阻断交由确定性程序执行，减少昂贵主会话手工抄写与代跑复验，并消除骨架票预检撞墙的冗余往返。
     → [cli-deterministic-verification](../proposals/closed/2026/cli-deterministic-verification/README.md)

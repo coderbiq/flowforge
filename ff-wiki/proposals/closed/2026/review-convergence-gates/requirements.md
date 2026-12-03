@@ -8,7 +8,7 @@ flowforge:
 <a id="review-convergence-gates-requirements"></a>
 # 审查收敛闸门、防验证膨胀与人机去黑话
 
-来源方向：[FlowForge 自治工程](../../roadmap/flowforge-self.md) — **审查收敛闸门、防验证膨胀与人机去黑话**
+来源方向：[FlowForge 自治工程](../../../../roadmap/flowforge-self.md) — **审查收敛闸门、防验证膨胀与人机去黑话**
 
 ## 问题与证据
 
