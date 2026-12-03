@@ -71,6 +71,80 @@ func reviewRounds(headings ...string) string {
 // 1.2: Round 0 never counts, a converged Round 2 passes, an unconverged Round 2
 // or a third round fires, terminal tickets stay silent, and a project-configured
 // cap replaces the default.
+func TestConvergenceSkipsPendingVerify(t *testing.T) {
+	root := t.TempDir()
+	body := reviewRounds("1", "2", "3") + "\n## Changes\n\n" + fixChanges(6, 0)
+	pending := writeConvergenceTicket(t, root, "pending", "01-pending.md", "pending-verify", body)
+	open := writeConvergenceTicket(t, root, "open", "01-open.md", "open", body)
+	catalog, err := DiscoverArtifactsWithConfig(root, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, code := range []DiagnosticCode{DiagnosticReviewRoundCap, DiagnosticFixChangeSprawl} {
+		if got := convergenceCodes(catalog, pending, code); len(got) != 0 {
+			t.Fatalf("pending-verify must not report %s: %+v", code, got)
+		}
+		if got := convergenceCodes(catalog, open, code); len(got) != 1 {
+			t.Fatalf("same unconverged open ticket must report %s once: %+v", code, got)
+		}
+	}
+}
+
+func TestBatchSprawlActiveProposalWarnsAndClosedSkipped(t *testing.T) {
+	root := t.TempDir()
+	for _, fixture := range []struct {
+		feature string
+		count   int
+	}{
+		{"seven", 7}, {"six", 6}, {"closed/2026/old", 10},
+	} {
+		for i := 1; i <= fixture.count; i++ {
+			status := "open"
+			if fixture.feature == "seven" && i == 7 {
+				status = "pending-verify"
+			}
+			writeConvergenceTicket(t, root, fixture.feature, convergenceNumber(i)+"-work.md", status, "")
+		}
+	}
+	count := func(opts Options) []Diagnostic {
+		t.Helper()
+		catalog, err := DiscoverArtifactsWithConfig(root, opts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var found []Diagnostic
+		for _, d := range catalog.Diagnostics {
+			if d.Code == DiagnosticTicketBatchSprawl {
+				found = append(found, d)
+			}
+		}
+		return found
+	}
+	seven := filepath.Join(root, "seven")
+	if got := count(Options{}); len(got) != 1 || got[0].Artifact != seven || got[0].Severity != SeverityWarning || !strings.Contains(got[0].Message, "7 non-terminal tickets (budget 6)") {
+		t.Fatalf("default budget must warn once only for the active 7-ticket proposal: %+v", got)
+	}
+	if got := count(Options{MaxActiveTickets: 8}); len(got) != 0 {
+		t.Fatalf("raised budget should silence active proposal and archive: %+v", got)
+	}
+	if got := count(Options{MaxActiveTickets: 0}); len(got) != 1 {
+		t.Fatalf("zero must fall back to default budget: %+v", got)
+	}
+	writeConvergenceTicket(t, root, "seven", convergenceNumber(7)+"-work.md", "closed", "")
+	if got := count(Options{}); len(got) != 0 {
+		t.Fatalf("terminal ticket must reduce active count to six: %+v", got)
+	}
+	archived, err := DiscoverArtifactsWithConfig(filepath.Join(root, "closed", "2026", "old"), Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range archived.Diagnostics {
+		if d.Code == DiagnosticTicketBatchSprawl {
+			t.Fatalf("direct archived proposal scan must stay silent: %+v", d)
+		}
+	}
+}
+
 func TestConvergenceReviewRoundCap(t *testing.T) {
 	cases := []struct {
 		name    string

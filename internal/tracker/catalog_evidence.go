@@ -32,6 +32,10 @@ type Options struct {
 	// verification-artifact-bloat fires. Zero falls back to
 	// DefaultMaxArtifactBytes.
 	MaxArtifactBytes int64
+	// MaxActiveTickets caps how many non-terminal tickets one active proposal
+	// may carry before ticket-batch-sprawl fires. Zero falls back to
+	// DefaultMaxActiveTickets.
+	MaxActiveTickets int
 }
 
 var (

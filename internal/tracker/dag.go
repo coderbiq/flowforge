@@ -140,9 +140,10 @@ func (g *IssueGraph) CheckDependencies() CheckResult {
 // ComputeFrontier computes which issues are ready (unblocked & executable), claimed, or blocked.
 func (g *IssueGraph) ComputeFrontier() FrontierResult {
 	res := FrontierResult{
-		Ready:   []*Issue{},
-		Claimed: []*Issue{},
-		Blocked: []BlockedInfo{},
+		Ready:         []*Issue{},
+		Claimed:       []*Issue{},
+		Blocked:       []BlockedInfo{},
+		PendingVerify: []*Issue{},
 	}
 
 	for key, issue := range g.Issues {
@@ -152,6 +153,14 @@ func (g *IssueGraph) ComputeFrontier() FrontierResult {
 
 		if issue.Status == StatusClaimed {
 			res.Claimed = append(res.Claimed, issue)
+			continue
+		}
+
+		// pending-verify work is delivered and statically reviewed; it awaits a
+		// real-environment check, so it leaves the executable queue and rides its
+		// own group. It stays non-terminal, so dependents keep waiting.
+		if issue.Status == StatusPendingVerify {
+			res.PendingVerify = append(res.PendingVerify, issue)
 			continue
 		}
 
@@ -194,6 +203,13 @@ func (g *IssueGraph) ComputeFrontier() FrontierResult {
 			return res.Blocked[i].Issue.Feature < res.Blocked[j].Issue.Feature
 		}
 		return res.Blocked[i].Issue.ID < res.Blocked[j].Issue.ID
+	})
+
+	sort.Slice(res.PendingVerify, func(i, j int) bool {
+		if res.PendingVerify[i].Feature != res.PendingVerify[j].Feature {
+			return res.PendingVerify[i].Feature < res.PendingVerify[j].Feature
+		}
+		return res.PendingVerify[i].ID < res.PendingVerify[j].ID
 	})
 
 	return res

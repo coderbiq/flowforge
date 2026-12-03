@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 )
@@ -24,6 +25,10 @@ const (
 	// DefaultMaxArtifactBytes is the per-file budget inside an active proposal
 	// directory; 256 KiB keeps raw command output out of the proposal tree.
 	DefaultMaxArtifactBytes int64 = 256 * 1024
+	// DefaultMaxActiveTickets is the per-proposal budget above which
+	// ticket-batch-sprawl suggests slicing the work into waves instead of one
+	// batch. It bounds how many tickets one planning round hands downstream.
+	DefaultMaxActiveTickets = 6
 )
 
 // convergenceArea is the Area carried by the two ticket-level convergence
@@ -47,9 +52,12 @@ var (
 
 // discoverConvergenceDiagnostics reports the review round cap (gap) and the Fix
 // sprawl (warning) of one executable ticket. Terminal tickets are skipped so
-// every archived proposal stays silent.
-func discoverConvergenceDiagnostics(path, body string, terminal bool, opts Options) []Diagnostic {
-	if terminal {
+// every archived proposal stays silent. pending-verify tickets are skipped too:
+// their work is delivered and statically reviewed, so a recorded round count or
+// an open Fix item is no longer convergence pressure (design
+// pending-verify-and-batch-design 1.1).
+func discoverConvergenceDiagnostics(path, body string, status Status, opts Options) []Diagnostic {
+	if status.IsTerminal() || status == StatusPendingVerify {
 		return nil
 	}
 	maxRounds := opts.MaxReviewRounds
@@ -154,6 +162,58 @@ func discoverProposalBloatDiagnostics(root string, opts Options) []Diagnostic {
 		return nil
 	}
 	return diagnostics
+}
+
+// discoverBatchSprawlDiagnostics reports progressive ticket-slicing pressure
+// (design pending-verify-and-batch-design 1.2): an active proposal whose
+// non-terminal ticket count exceeds the budget should be sliced into waves
+// instead of planned and dispatched as one batch. `closed/` is an archive: it is
+// skipped both when scanning the proposals root and when `--dir` points
+// directly at an archived proposal.
+func discoverBatchSprawlDiagnostics(root string, catalog *Catalog, opts Options) []Diagnostic {
+	if hasPathSegment(filepath.Clean(root), "closed") {
+		return nil
+	}
+	maxActiveTickets := opts.MaxActiveTickets
+	if maxActiveTickets <= 0 {
+		maxActiveTickets = DefaultMaxActiveTickets
+	}
+	active := map[string]int{}
+	for _, artifact := range catalog.Artifacts {
+		if !artifact.Executable || artifact.Ticket == nil || artifact.Ticket.Status.IsTerminal() {
+			continue
+		}
+		dir := proposalDir(artifact.Path)
+		if hasPathSegment(dir, "closed") {
+			continue
+		}
+		active[dir]++
+	}
+	dirs := make([]string, 0, len(active))
+	for dir := range active {
+		dirs = append(dirs, dir)
+	}
+	sort.Strings(dirs)
+	var diagnostics []Diagnostic
+	for _, dir := range dirs {
+		if active[dir] <= maxActiveTickets {
+			continue
+		}
+		diagnostics = append(diagnostics, warning(DiagnosticTicketBatchSprawl, dir,
+			fmt.Sprintf("Proposal carries %d non-terminal tickets (budget %d); slice the work into waves of tickets instead of one batch",
+				active[dir], maxActiveTickets)))
+	}
+	return diagnostics
+}
+
+// proposalDir returns the proposal directory an artifact belongs to, mirroring
+// featureForPath's one-level lift for the conventional subdirectories.
+func proposalDir(path string) string {
+	dir := filepath.Dir(path)
+	if base := filepath.Base(dir); base == "issues" || base == "evidence" || base == "design" {
+		return filepath.Dir(dir)
+	}
+	return dir
 }
 
 func hasPathSegment(path, target string) bool {

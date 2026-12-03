@@ -68,7 +68,11 @@ func newStatusCmd() *cobra.Command {
 			}
 
 			cmd.Printf("FlowForge Local Tracker Status: %d/%d resolved (%d%%)\n", totalResolved, len(issues), pct)
-			cmd.Printf("Frontier Ready: %d | In Progress: %d | Blocked: %d\n\n", len(frontier.Ready), len(frontier.Claimed), len(frontier.Blocked))
+			pendingSummary := ""
+			if len(frontier.PendingVerify) > 0 {
+				pendingSummary = fmt.Sprintf(" | Pending Verify: %d", len(frontier.PendingVerify))
+			}
+			cmd.Printf("Frontier Ready: %d | In Progress: %d | Blocked: %d%s\n\n", len(frontier.Ready), len(frontier.Claimed), len(frontier.Blocked), pendingSummary)
 
 			for feat, list := range byFeature {
 				resCount := 0
@@ -84,6 +88,8 @@ func newStatusCmd() *cobra.Command {
 						icon = "✅"
 					} else if it.Status == tracker.StatusClaimed {
 						icon = "⏳"
+					} else if it.Status == tracker.StatusPendingVerify {
+						icon = "⏸"
 					} else {
 						// check if ready or blocked
 						isReady := false

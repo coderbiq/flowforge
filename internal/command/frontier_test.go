@@ -11,6 +11,120 @@ import (
 	"flowforge/internal/tracker"
 )
 
+func TestFrontierPendingVerifyJSONAndTextAndFeatureFilter(t *testing.T) {
+	root := t.TempDir()
+	write := func(feature, filename, status, blockedBy string) {
+		t.Helper()
+		issues := filepath.Join(root, feature, "issues")
+		if err := os.MkdirAll(issues, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		body := "---\nflowforge:\n  schema: 1\n  role: ticket\n---\n# " + strings.TrimSuffix(filename, ".md") + "\n\n**Status:** " + status + "\n**Blocked by:** " + blockedBy + "\n\n## Notes\n\nPending verification.\n"
+		if err := os.WriteFile(filepath.Join(issues, filename), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("alpha", "01-pending.md", "pending-verify", "None")
+	write("alpha", "02-waiting.md", "open", "01")
+	write("beta", "03-pending.md", "pending-verify", "None")
+	run := func(jsonMode, full, quiet, pi bool, feature string) (string, string) {
+		t.Helper()
+		cmd := newFrontierCmd()
+		frontierDir, frontierJSON, frontierFull, frontierQuiet, frontierPiWorkflow = root, jsonMode, full, quiet, pi
+		frontierStrict, frontierIncludeGaps, frontierFeature = false, false, feature
+		var stdout, stderr bytes.Buffer
+		cmd.SetOut(&stdout)
+		cmd.SetErr(&stderr)
+		if err := cmd.RunE(cmd, nil); err != nil {
+			t.Fatalf("frontier failed: %v stderr=%s", err, stderr.String())
+		}
+		return stdout.String(), stderr.String()
+	}
+	for _, tc := range []struct {
+		name, feature string
+		full          bool
+		want          []string
+	}{
+		{"compact", "", false, []string{"alpha/01", "beta/03"}},
+		{"scoped", "alpha", false, []string{"alpha/01"}},
+		{"full", "alpha", true, []string{"alpha/01"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			out, _ := run(true, tc.full, false, false, tc.feature)
+			var result struct {
+				Ready   []json.RawMessage `json:"ready"`
+				Pending []struct {
+					ID      string `json:"id"`
+					Feature string `json:"feature"`
+					Body    string `json:"body"`
+				} `json:"pending_verify"`
+				Blocked []struct {
+					ID    string `json:"id"`
+					Issue struct {
+						ID string `json:"id"`
+					} `json:"issue"`
+					WaitingOn []string `json:"waiting_on"`
+				} `json:"blocked"`
+			}
+			if err := json.Unmarshal([]byte(out), &result); err != nil {
+				t.Fatalf("invalid JSON: %v output=%s", err, out)
+			}
+			blockedID := ""
+			if len(result.Blocked) == 1 {
+				blockedID = result.Blocked[0].ID
+				if tc.full {
+					blockedID = result.Blocked[0].Issue.ID
+				}
+			}
+			if len(result.Ready) != 0 || len(result.Pending) != len(tc.want) || len(result.Blocked) != 1 || blockedID != "02" || len(result.Blocked[0].WaitingOn) != 1 || result.Blocked[0].WaitingOn[0] != "01" {
+				t.Fatalf("incorrect pending/blocked projection: %s", out)
+			}
+			for i, p := range result.Pending {
+				if p.Feature+"/"+p.ID != tc.want[i] {
+					t.Fatalf("pending order/filter = %s/%s, want %s", p.Feature, p.ID, tc.want[i])
+				}
+				if tc.full && p.Body == "" {
+					t.Fatalf("--full missing body: %s", out)
+				}
+				if !tc.full && strings.Contains(out, `"body"`) {
+					t.Fatalf("compact JSON exposed full body: %s", out)
+				}
+			}
+		})
+	}
+	text, _ := run(false, false, false, false, "alpha")
+	if !strings.Contains(text, "=== PENDING VERIFY (Static-Reviewed, Awaiting Real-Env Check) ===") || !strings.Contains(text, "⏸ [alpha] #01") || !strings.Contains(text, "Waiting on: [01]") || strings.Contains(text, "#03") || strings.Contains(text, "are resolved/closed") {
+		t.Fatalf("pending text group/blocked ticket incorrect: %q", text)
+	}
+	// Even when this is the only remaining issue, the empty-queue message is false.
+	lone := filepath.Join(root, "alpha", "issues", "02-waiting.md")
+	if err := os.Remove(lone); err != nil {
+		t.Fatal(err)
+	}
+	text, _ = run(false, false, false, false, "alpha")
+	if !strings.Contains(text, "PENDING VERIFY") || strings.Contains(text, "are resolved/closed") {
+		t.Fatalf("pending-only proposal misreported resolved: %q", text)
+	}
+	quiet, _ := run(false, false, true, false, "alpha")
+	if strings.Contains(quiet, "01-pending") || strings.Contains(quiet, "#01") {
+		t.Fatalf("--quiet dispatched pending ticket: %q", quiet)
+	}
+	pi, _ := run(false, false, false, true, "alpha")
+	if strings.Contains(pi, "01-pending") || strings.Contains(pi, "runs.run(") {
+		t.Fatalf("--pi-workflow dispatched pending ticket: %q", pi)
+	}
+	statusCmd := newStatusCmd()
+	statusDir = root
+	var statusOutput bytes.Buffer
+	statusCmd.SetOut(&statusOutput)
+	if err := statusCmd.RunE(statusCmd, nil); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(statusOutput.String(), "Pending Verify: 2") || !strings.Contains(statusOutput.String(), "⏸ #01") {
+		t.Fatalf("status omitted pending summary or icon: %q", statusOutput.String())
+	}
+}
+
 func TestClassifyReadyByUnwaivedDiagnosticFact(t *testing.T) {
 	clean := &tracker.Issue{ID: "01", FilePath: "01.md"}
 	warned := &tracker.Issue{ID: "02", FilePath: "02.md"}
@@ -59,7 +173,9 @@ func TestCheckJSONIncludesCatalogWhenThereAreNoTickets(t *testing.T) {
 func TestStrictCheckValidatesRequirementAndDesignWithoutTickets(t *testing.T) {
 	root := t.TempDir()
 	previousDir, previousJSON, previousStrict, previousFull := checkDir, checkJSON, checkStrict, checkFull
-	defer func() { checkDir, checkJSON, checkStrict, checkFull = previousDir, previousJSON, previousStrict, previousFull }()
+	defer func() {
+		checkDir, checkJSON, checkStrict, checkFull = previousDir, previousJSON, previousStrict, previousFull
+	}()
 	requirements := `---
 flowforge:
   schema: 1

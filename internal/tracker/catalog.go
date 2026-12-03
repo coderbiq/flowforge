@@ -68,6 +68,7 @@ const (
 	DiagnosticRoadmapDeadLink             DiagnosticCode = "roadmap-dead-link"
 	DiagnosticReviewRoundCap              DiagnosticCode = "review-round-cap"
 	DiagnosticFixChangeSprawl             DiagnosticCode = "fix-change-sprawl"
+	DiagnosticTicketBatchSprawl           DiagnosticCode = "ticket-batch-sprawl"
 	DiagnosticVerificationArtifactBloat   DiagnosticCode = "verification-artifact-bloat"
 )
 
@@ -237,7 +238,7 @@ func DiscoverArtifactsWithConfig(root string, opts Options) (*Catalog, error) {
 			diagnostics = append(diagnostics, discoverStandardsDiagnostics(path, artifact.Body, artifact.Ticket.Status.IsTerminal())...)
 		}
 		if artifact.Executable && artifact.Ticket != nil {
-			diagnostics = append(diagnostics, discoverConvergenceDiagnostics(path, artifact.Body, artifact.Ticket.Status.IsTerminal(), opts)...)
+			diagnostics = append(diagnostics, discoverConvergenceDiagnostics(path, artifact.Body, artifact.Ticket.Status, opts)...)
 		}
 		if artifact.Role == RoleJournal {
 			diagnostics = append(diagnostics, discoverJournalDiagnostics(path, artifact.journalEvents)...)
@@ -259,6 +260,7 @@ func DiscoverArtifactsWithConfig(root string, opts Options) (*Catalog, error) {
 	catalog.Diagnostics = append(catalog.Diagnostics, discoverRoadmapDeadLinkDiagnostics(root)...)
 	catalog.validateRepairReferences()
 	catalog.Diagnostics = append(catalog.Diagnostics, discoverProposalBloatDiagnostics(root, opts)...)
+	catalog.Diagnostics = append(catalog.Diagnostics, discoverBatchSprawlDiagnostics(root, catalog, opts)...)
 	return catalog, nil
 }
 

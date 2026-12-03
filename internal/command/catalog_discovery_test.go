@@ -1,6 +1,7 @@
 package command
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -9,6 +10,64 @@ import (
 	"flowforge/internal/config"
 	"flowforge/internal/tracker"
 )
+
+func TestDiscoverProposalCatalogPassesMaxActiveTickets(t *testing.T) {
+	projectRoot := t.TempDir()
+	configPath := config.ConfigPath(projectRoot)
+	if err := os.MkdirAll(filepath.Dir(configPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	proposals := filepath.Join(projectRoot, "docs", "proposals")
+	issues := filepath.Join(proposals, "feature", "issues")
+	if err := os.MkdirAll(issues, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for i := 1; i <= 7; i++ {
+		status := "open"
+		if i == 7 {
+			status = "pending-verify"
+		}
+		path := filepath.Join(issues, fmt.Sprintf("%02d-work.md", i))
+		body := fmt.Sprintf("---\nflowforge:\n  schema: 1\n  role: ticket\n---\n# %02d: work\n\n**Blocked by:** None\n**Status:** %s\n", i, status)
+		if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, tc := range []struct {
+		name, yaml string
+		warn       bool
+	}{
+		{"default", "version: 5.0.0\n", true},
+		{"raised", "version: 5.0.0\nplan:\n  max_active_tickets: 8\n", false},
+		{"zero", "version: 5.0.0\nplan:\n  max_active_tickets: 0\n", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := os.WriteFile(configPath, []byte(tc.yaml), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			catalog, err := discoverProposalCatalog(proposals)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var count int
+			for _, diagnostic := range catalog.Diagnostics {
+				if diagnostic.Code == tracker.DiagnosticTicketBatchSprawl {
+					count++
+					if diagnostic.Artifact != filepath.Dir(issues) || diagnostic.Severity != tracker.SeverityWarning {
+						t.Fatalf("wrong diagnostic: %+v", diagnostic)
+					}
+				}
+			}
+			want := 0
+			if tc.warn {
+				want = 1
+			}
+			if count != want {
+				t.Fatalf("ticket-batch-sprawl count = %d, want %d for %q", count, want, tc.yaml)
+			}
+		})
+	}
+}
 
 func TestEvidenceOptionsFlowFromProjectConfig(t *testing.T) {
 	projectRoot := t.TempDir()

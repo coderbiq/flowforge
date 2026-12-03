@@ -13,6 +13,12 @@ const (
 	StatusReadyForAgent Status = "ready-for-agent"
 	StatusReadyForHuman Status = "ready-for-human"
 	StatusClaimed       Status = "claimed"
+	// StatusPendingVerify is the legal intermediate state of a ticket whose
+	// work is delivered and statically reviewed but whose real-environment
+	// acceptance check has not run yet (design pending-verify-and-batch-design
+	// 1.1). It is neither terminal nor executable: it is never dispatched to a
+	// coding agent, and any ticket blocked by it stays blocked.
+	StatusPendingVerify Status = "pending-verify"
 	StatusResolved      Status = "resolved"
 	StatusClosed        Status = "closed"
 	StatusWontfix       Status = "wontfix"
@@ -70,6 +76,10 @@ type FrontierResult struct {
 	Ready   []*Issue      `json:"ready"`
 	Claimed []*Issue      `json:"claimed"`
 	Blocked []BlockedInfo `json:"blocked"`
+	// PendingVerify carries tickets in StatusPendingVerify: delivered and
+	// statically reviewed, awaiting their real-environment check. They are not
+	// ready to execute, so they ride their own group.
+	PendingVerify []*Issue `json:"pending_verify"`
 }
 
 // BlockedInfo details why an issue is blocked.

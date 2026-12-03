@@ -93,6 +93,21 @@ func mustBeDir(t *testing.T, path string) {
 // TestProposalCloseAndRewrite verifies the success path: a fully terminal
 // proposal migrates into closed/<year>/ and both the roadmap link and the
 // adjacent proposal body link are rewritten to the archive location.
+func TestProposalCloseRejectsPendingVerifyTicket(t *testing.T) {
+	docs := proposalTestDocs(t)
+	proposalsRoot := filepath.Join(docs, "proposals")
+	writeProposalFixture(t, proposalsRoot, "p1", "pending-verify")
+	out, err := runClose(t, proposalsRoot, "p1")
+	if err == nil || !strings.Contains(err.Error(), "01-do-work.md (pending-verify)") {
+		t.Fatalf("close must name the pending ticket, output=%q error=%v", out, err)
+	}
+	mustBeDir(t, filepath.Join(proposalsRoot, "p1"))
+	mustNotExist(t, filepath.Join(proposalsRoot, "closed"))
+	if got := readFileT(t, filepath.Join(docs, "roadmap", "d.md")); !strings.Contains(got, "../proposals/p1/README.md") {
+		t.Fatalf("rejected close must preserve roadmap link: %s", got)
+	}
+}
+
 func TestProposalCloseAndRewrite(t *testing.T) {
 	docs := proposalTestDocs(t)
 	proposalsRoot := filepath.Join(docs, "proposals")

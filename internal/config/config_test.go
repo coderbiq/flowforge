@@ -10,6 +10,48 @@ import (
 	"testing"
 )
 
+func TestPlanConfigRoundTrip(t *testing.T) {
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, ConfigDirName), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	path := ConfigPath(root)
+	if err := os.WriteFile(path, []byte("version: 5.0.0\nplan:\n  max_active_tickets: 8\nreview:\n  max_rounds: 3\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Load(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Plan.MaxActiveTickets != 8 || cfg.Review.MaxRounds != 3 {
+		t.Fatalf("loaded plan/review = %+v / %+v", cfg.Plan, cfg.Review)
+	}
+	if err := cfg.Save(root); err != nil {
+		t.Fatal(err)
+	}
+	saved, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(saved), "max_active_tickets: 8") {
+		t.Fatalf("Save dropped plan.max_active_tickets: %s", saved)
+	}
+	reloaded, err := Load(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reloaded.Plan.MaxActiveTickets != 8 || reloaded.Review.MaxRounds != 3 {
+		t.Fatalf("round trip changed plan/review = %+v / %+v", reloaded.Plan, reloaded.Review)
+	}
+	missing, err := Load(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if missing.Plan.MaxActiveTickets != 0 {
+		t.Fatalf("unconfigured plan must retain zero-value fallback, got %d", missing.Plan.MaxActiveTickets)
+	}
+}
+
 func TestDefaultConfig(t *testing.T) {
 	cfg := DefaultConfig()
 

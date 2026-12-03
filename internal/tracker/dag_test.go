@@ -8,6 +8,28 @@ import (
 	"flowforge/internal/tracker"
 )
 
+func TestComputeFrontierPendingVerifyIsolatesAndBlocksDownstream(t *testing.T) {
+	if tracker.StatusPendingVerify.IsTerminal() || tracker.StatusPendingVerify.IsExecutable() {
+		t.Fatal("pending-verify must be non-terminal and non-executable")
+	}
+	issues := []*tracker.Issue{
+		{ID: "03", Feature: "beta", Status: tracker.StatusPendingVerify},
+		{ID: "02", Feature: "alpha", Status: tracker.StatusOpen, BlockedBy: []string{"01"}},
+		{ID: "01", Feature: "alpha", Status: tracker.StatusPendingVerify},
+		{ID: "03", Feature: "alpha", Status: tracker.StatusPendingVerify},
+	}
+	frontier := tracker.BuildGraph(issues).ComputeFrontier()
+	if len(frontier.Ready) != 0 || len(frontier.Claimed) != 0 {
+		t.Fatalf("pending work became executable: ready=%v claimed=%v", frontier.Ready, frontier.Claimed)
+	}
+	if len(frontier.PendingVerify) != 3 || frontier.PendingVerify[0] != issues[2] || frontier.PendingVerify[1] != issues[3] || frontier.PendingVerify[2] != issues[0] {
+		t.Fatalf("pending work must be sorted by feature then ID: %v", frontier.PendingVerify)
+	}
+	if len(frontier.Blocked) != 1 || frontier.Blocked[0].Issue != issues[1] || len(frontier.Blocked[0].WaitingOn) != 1 || frontier.Blocked[0].WaitingOn[0] != "01" {
+		t.Fatalf("dependent ticket must wait on pending-verify 01: %+v", frontier.Blocked)
+	}
+}
+
 func TestParseIssueFile(t *testing.T) {
 	tmpDir := t.TempDir()
 	issuePath := filepath.Join(tmpDir, "01-auth-db.md")

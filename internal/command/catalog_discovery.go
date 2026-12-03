@@ -25,6 +25,7 @@ func discoverProposalCatalog(dir string) (*tracker.Catalog, error) {
 			opts.MaxReviewRounds = cfg.Review.MaxRounds
 			opts.MaxFixChanges = cfg.Review.MaxFixChanges
 			opts.MaxArtifactBytes = cfg.Review.MaxArtifactBytes
+			opts.MaxActiveTickets = cfg.Plan.MaxActiveTickets
 		} else if !os.IsNotExist(err) {
 			fmt.Fprintf(os.Stderr, "warning: loading %s: %v (evidence exemptions ignored)\n", config.ConfigPath(projectRoot), err)
 		}

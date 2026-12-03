@@ -72,6 +72,7 @@ then projects clean, warning, needs-refine, gap, claimed, and blocked executable
 				gaps = filterIssuesByFeature(gaps, frontierFeature)
 				frontier.Ready = filterIssuesByFeature(frontier.Ready, frontierFeature)
 				frontier.Claimed = filterIssuesByFeature(frontier.Claimed, frontierFeature)
+				frontier.PendingVerify = filterIssuesByFeature(frontier.PendingVerify, frontierFeature)
 				frontier.Blocked = filterBlockedByFeature(frontier.Blocked, frontierFeature)
 			}
 
@@ -83,7 +84,7 @@ then projects clean, warning, needs-refine, gap, claimed, and blocked executable
 			if frontierJSON {
 				var out map[string]interface{}
 				if frontierFull {
-					out = map[string]interface{}{"ready": ready, "ready_with_warnings": readyWarnings, "needs_refine": needsRefine, "gaps": gaps, "claimed": frontier.Claimed, "blocked": frontier.Blocked, "diagnostics": catalog.Diagnostics}
+					out = map[string]interface{}{"ready": ready, "ready_with_warnings": readyWarnings, "needs_refine": needsRefine, "gaps": gaps, "claimed": frontier.Claimed, "pending_verify": frontier.PendingVerify, "blocked": frontier.Blocked, "diagnostics": catalog.Diagnostics}
 				} else {
 					out = map[string]interface{}{
 						"ready":               ticketRefs(ready),
@@ -91,6 +92,7 @@ then projects clean, warning, needs-refine, gap, claimed, and blocked executable
 						"needs_refine":        ticketRefs(needsRefine),
 						"gaps":                ticketRefs(gaps),
 						"claimed":             ticketRefs(frontier.Claimed),
+						"pending_verify":      ticketRefs(frontier.PendingVerify),
 						"blocked":             blockedSummaries(frontier.Blocked),
 						"diagnostics":         summarizeDiagnostics(scopedDiagnostics),
 						"detail":              "pass --full for complete bodies and diagnostics",
@@ -124,7 +126,7 @@ then projects clean, warning, needs-refine, gap, claimed, and blocked executable
 				return catalogPolicyError(catalog.Diagnostics, frontierStrict)
 			}
 
-			if len(frontier.Ready) == 0 && len(needsRefine) == 0 && len(frontier.Claimed) == 0 && len(frontier.Blocked) == 0 {
+			if len(frontier.Ready) == 0 && len(needsRefine) == 0 && len(frontier.Claimed) == 0 && len(frontier.PendingVerify) == 0 && len(frontier.Blocked) == 0 {
 				fmt.Fprintln(cmd.OutOrStdout(), "All tasks in", dir, "are resolved/closed.")
 				return catalogPolicyError(catalog.Diagnostics, frontierStrict)
 			}
@@ -167,6 +169,17 @@ then projects clean, warning, needs-refine, gap, claimed, and blocked executable
 						assignee = " by " + issue.Assignee
 					}
 					fmt.Fprintf(cmd.OutOrStdout(), "⏳ #%s %s%s (%s)\n", issue.ID, issue.Title, assignee, issue.FilePath)
+				}
+			}
+
+			if len(frontier.PendingVerify) > 0 {
+				fmt.Fprintln(cmd.OutOrStdout(), "\n=== PENDING VERIFY (Static-Reviewed, Awaiting Real-Env Check) ===")
+				for _, issue := range frontier.PendingVerify {
+					featurePrefix := ""
+					if issue.Feature != "" {
+						featurePrefix = "[" + issue.Feature + "] "
+					}
+					fmt.Fprintf(cmd.OutOrStdout(), "⏸ %s#%s %s (%s)\n", featurePrefix, issue.ID, issue.Title, issue.FilePath)
 				}
 			}
 

@@ -30,6 +30,7 @@ type Config struct {
 	Evidence         EvidenceConfig          `yaml:"evidence,omitempty" mapstructure:"evidence"`
 	Journal          JournalConfig           `yaml:"journal,omitempty" mapstructure:"journal"`
 	Review           ReviewConfig            `yaml:"review,omitempty" mapstructure:"review"`
+	Plan             PlanConfig              `yaml:"plan,omitempty" mapstructure:"plan"`
 }
 
 type StandardsConfig struct {
@@ -57,6 +58,14 @@ type ReviewConfig struct {
 	MaxRounds        int   `yaml:"max_rounds,omitempty" mapstructure:"max_rounds"`
 	MaxFixChanges    int   `yaml:"max_fix_changes,omitempty" mapstructure:"max_fix_changes"`
 	MaxArtifactBytes int64 `yaml:"max_artifact_bytes,omitempty" mapstructure:"max_artifact_bytes"`
+}
+
+// PlanConfig carries the progressive ticket-slicing budgets consumed by the
+// deterministic catalog gates (design pending-verify-and-batch-design 1.2). A
+// zero value means "use the tracker default", so an unconfigured repository
+// keeps the shipped DefaultMaxActiveTickets budget.
+type PlanConfig struct {
+	MaxActiveTickets int `yaml:"max_active_tickets,omitempty" mapstructure:"max_active_tickets"`
 }
 
 type AgentsConfig struct {
@@ -123,6 +132,7 @@ func (c *Config) Save(projectRoot string) error {
 		Evidence         EvidenceConfig          `yaml:"evidence,omitempty"`
 		Journal          JournalConfig           `yaml:"journal,omitempty"`
 		Review           ReviewConfig            `yaml:"review,omitempty"`
+		Plan             PlanConfig              `yaml:"plan,omitempty"`
 	}
 
 	payload := fileConfig{
@@ -136,6 +146,7 @@ func (c *Config) Save(projectRoot string) error {
 		Evidence:         c.Evidence,
 		Journal:          c.Journal,
 		Review:           c.Review,
+		Plan:             c.Plan,
 	}
 
 	data, err := yaml.Marshal(payload)
