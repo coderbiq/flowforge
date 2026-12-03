@@ -113,8 +113,13 @@ func countFixChanges(changes string) (total, unchecked int) {
 
 // discoverProposalBloatDiagnostics reports every regular file inside an active
 // proposal directory that exceeds the per-file budget. `closed/` is an archive:
-// it is skipped at the directory level so historical evidence never warns.
+// it is skipped both when scanning the proposals root and when `--dir` points
+// directly at an archived proposal, while `--dir <single-proposal>` still scans
+// files sitting directly in that proposal's root directory.
 func discoverProposalBloatDiagnostics(root string, opts Options) []Diagnostic {
+	if hasPathSegment(filepath.Clean(root), "closed") {
+		return nil
+	}
 	maxArtifactBytes := opts.MaxArtifactBytes
 	if maxArtifactBytes <= 0 {
 		maxArtifactBytes = DefaultMaxArtifactBytes
@@ -135,9 +140,7 @@ func discoverProposalBloatDiagnostics(root string, opts Options) []Diagnostic {
 			}
 			return nil
 		}
-		// Only files inside a first-level proposal directory are proposals; the
-		// scan root itself and its own dirents are not.
-		if info.IsDir() || len(segments) < 2 || !info.Mode().IsRegular() {
+		if info.IsDir() || !info.Mode().IsRegular() {
 			return nil
 		}
 		if info.Size() > maxArtifactBytes {
@@ -151,4 +154,13 @@ func discoverProposalBloatDiagnostics(root string, opts Options) []Diagnostic {
 		return nil
 	}
 	return diagnostics
+}
+
+func hasPathSegment(path, target string) bool {
+	for _, seg := range strings.Split(filepath.Clean(path), string(filepath.Separator)) {
+		if seg == target {
+			return true
+		}
+	}
+	return false
 }

@@ -311,4 +311,31 @@ func TestProposalBloatActiveProposalWarnsAndClosedSkipped(t *testing.T) {
 	if got := convergenceCodes(raised, activeDump, DiagnosticVerificationArtifactBloat); len(got) != 0 {
 		t.Fatalf("configured budget must silence the warning, got %d", len(got))
 	}
+
+	// Single-proposal `--dir <proposal-dir>` scans must also flag oversized
+	// files sitting directly in the proposal root, while `--dir` pointing inside
+	// `closed/` stays quiet.
+	activeProposalDir := filepath.Join(root, "active-proposal")
+	rootDump := filepath.Join(activeProposalDir, "root-dump.json")
+	if err := os.WriteFile(rootDump, []byte(big), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	singleProposalCatalog, err := DiscoverArtifactsWithConfig(activeProposalDir, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := convergenceCodes(singleProposalCatalog, rootDump, DiagnosticVerificationArtifactBloat); len(got) != 1 {
+		t.Fatalf("single-proposal scan must warn on oversized root file, got %d", len(got))
+	}
+	if got := convergenceCodes(singleProposalCatalog, activeDump, DiagnosticVerificationArtifactBloat); len(got) != 1 {
+		t.Fatalf("single-proposal scan must still warn on nested oversized file, got %d", len(got))
+	}
+
+	archivedProposalCatalog, err := DiscoverArtifactsWithConfig(filepath.Join(root, "closed", "2026", "old-proposal"), Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := convergenceCodes(archivedProposalCatalog, archivedDump, DiagnosticVerificationArtifactBloat); len(got) != 0 {
+		t.Fatalf("single-proposal scan inside closed/ must stay quiet, got %d", len(got))
+	}
 }

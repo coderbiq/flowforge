@@ -178,15 +178,15 @@ Then record the round in the ticket's Review rounds section (after the `---` sep
 
 Append fix Changes to the ticket's Changes section and record the round. Record review invocations, actual Fix batches, and recurrences of the same problem as separate counts; round titles and reviewer counts are not performance results. The lightweight implementer re-executes the new fix Changes in its next session. If a repair ticket was created, the repair ticket enters the frontier independently; the original stays `needs-repair` until the repair passes its own review.
 
-**If zero findings:**
+**If zero blocking findings (zero findings, or only review-deferred `[Low]` items recorded in `- Deferred:`):**
 
-For full-mode Implement, return the clean review and all finding dispositions to the implementation owner. Implement writes Completion evidence, closes the ticket after its own closeout checks, and publishes the next frontier. Review continues to steps 7–8 without writing Completion evidence or closing the ticket.
+For full-mode Implement, return the clean review and all finding dispositions (including any `- Deferred:` items) to the implementation owner. Implement writes Completion evidence, closes the ticket after its own closeout checks, and publishes the next frontier. Review continues to steps 7–8 without writing Completion evidence or closing the ticket.
 
-For a separate review after a lightweight implementation, the main session that owns the round writes Completion evidence, closes the ticket, and publishes the next frontier only after the clean review and its closeout checks; a read-only leaf reports the clean round and returns. If findings exist, neither mode closes the ticket until the findings are corrected or authoritatively dispositioned. Use the verified Implementation note results plus review dispositions from all rounds to write Completion evidence:
+For a separate review after a lightweight implementation, the main session that owns the round writes Completion evidence, closes the ticket, and publishes the next frontier only after the clean review and its closeout checks; a read-only leaf reports the clean round and returns. If blocking findings (`[Critical]`/`[High]`/`[Medium]`) exist, neither mode closes the ticket until those findings are corrected or authoritatively dispositioned; review-deferred non-blocking `[Low]` items with one-line reasons in `- Deferred:` do not block closeout. Use the verified Implementation note results plus review dispositions from all rounds to write Completion evidence:
 
 - delivered behavior;
 - commands run and observed results (from Implementation note);
-- both review axes and every finding disposition across all rounds;
+- both review axes, every finding disposition, and any `- Deferred:` items across all rounds;
 - deviations and how their authority owner handled them;
 - implementation reference such as commit, diff, or changed artifact.
 

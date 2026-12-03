@@ -804,6 +804,7 @@ func TestConvergenceAndPlainCommsContracts(t *testing.T) {
 		{"**Round cap**", "the two-round convergence cap wired to the CLI `review-round-cap` gap"},
 		{"one-line reason", "the per-entry reason every deferred `[Low]` must carry"},
 		{"- Deferred:", "the Review rounds template's `Deferred` field"},
+		{"**If zero blocking findings", "the closeout gate allowing review-deferred `[Low]` items without blocking closure"},
 	} {
 		if !strings.Contains(reviewSkill, tc.phrase) {
 			t.Errorf("assets/skills/flowforge-review/SKILL.md missing distinctive phrase %q — it carries %s", tc.phrase, tc.clause)
