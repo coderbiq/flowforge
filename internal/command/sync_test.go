@@ -393,6 +393,28 @@ func TestSyncAndUpgradeOfflineRejectUninitializedDirectory(t *testing.T) {
 		t.Fatalf("sync on uninitialized dir must fail clearly, got %v", err)
 	}
 
+	// Regression: a non-FlowForge repo with a plain AGENTS.md (no .flowforge/config.yaml)
+	// must be rejected without mutating AGENTS.md or creating FlowForge directories.
+	plainRepo := t.TempDir()
+	plainAgents := filepath.Join(plainRepo, "AGENTS.md")
+	const origPlainAgents = "# Unrelated repo instructions\n"
+	if err := os.WriteFile(plainAgents, []byte(origPlainAgents), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	plainSyncCmd := newSyncCmd()
+	plainSyncCmd.SetOut(&bytes.Buffer{})
+	plainSyncCmd.SetErr(&bytes.Buffer{})
+	plainSyncCmd.SetArgs([]string{plainRepo})
+	if err := plainSyncCmd.Execute(); err == nil || !strings.Contains(err.Error(), "not a FlowForge project") {
+		t.Fatalf("sync on repo with bare AGENTS.md must fail clearly, got %v", err)
+	}
+	if got, _ := os.ReadFile(plainAgents); string(got) != origPlainAgents {
+		t.Fatalf("sync mutated plain AGENTS.md in non-FlowForge repo: %q", got)
+	}
+	if _, err := os.Stat(filepath.Join(plainRepo, ".agents")); !os.IsNotExist(err) {
+		t.Fatalf("sync created .agents in non-FlowForge repo")
+	}
+
 	missingPath := filepath.Join(emptyDir, "does-not-exist")
 	missingCmd := newSyncCmd()
 	missingCmd.SetOut(&bytes.Buffer{})
@@ -414,13 +436,68 @@ func TestSyncAndUpgradeOfflineRejectUninitializedDirectory(t *testing.T) {
 		t.Fatalf("sync on regular file must fail with not-a-directory error, got %v", err)
 	}
 
-	withWorkingDir(t, emptyDir)
+	withWorkingDir(t, plainRepo)
 	upCmd := newUpgradeCmd()
 	upCmd.SetOut(&bytes.Buffer{})
 	upCmd.SetErr(&bytes.Buffer{})
 	upCmd.SetArgs([]string{"--offline"})
 	if err := upCmd.Execute(); err == nil || !strings.Contains(err.Error(), "not a FlowForge project") {
-		t.Fatalf("upgrade --offline in uninitialized dir must fail clearly, got %v", err)
+		t.Fatalf("upgrade --offline in non-FlowForge repo must fail clearly, got %v", err)
+	}
+}
+
+func TestSyncDryRunDetectsDeselectedHostSubagentRemovals(t *testing.T) {
+	projectRoot := seedInitializedProject(t, "wiki")
+
+	// Deselect pi in config while its previously deployed .pi/agents/*.md and
+	// .pi/extensions/flowforge.ts remain on disk.
+	cfgPath := filepath.Join(projectRoot, ".flowforge", "config.yaml")
+	if err := os.WriteFile(cfgPath, []byte("version: 5.0.0\nversion_check: true\ndocs_dir: wiki\nagents:\n  hosts: [codex]\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	piAgentFile := filepath.Join(projectRoot, ".pi", "agents", "flowforge-reviewer.md")
+	piExtFile := filepath.Join(projectRoot, piExtensionRelPath)
+	if _, err := os.Stat(piAgentFile); err != nil {
+		t.Fatalf("expected seeded pi subagent %s: %v", piAgentFile, err)
+	}
+
+	dryCmd := newSyncCmd()
+	var dryOut bytes.Buffer
+	dryCmd.SetOut(&dryOut)
+	dryCmd.SetErr(&bytes.Buffer{})
+	dryCmd.SetArgs([]string{"--dry-run", projectRoot})
+	if err := dryCmd.Execute(); err != nil {
+		t.Fatalf("sync --dry-run failed: %v", err)
+	}
+	out := dryOut.String()
+	if strings.Contains(out, "Project is already up to date") {
+		t.Fatalf("dry-run falsely reported up-to-date despite deselected host files:\n%s", out)
+	}
+	if !strings.Contains(out, "remove "+piAgentFile) || !strings.Contains(out, "remove "+piExtFile) {
+		t.Fatalf("dry-run missing deselected host removal entries:\n%s", out)
+	}
+	// Files must remain untouched on disk after dry-run.
+	if _, err := os.Stat(piAgentFile); err != nil {
+		t.Fatalf("dry-run removed %s", piAgentFile)
+	}
+	if _, err := os.Stat(piExtFile); err != nil {
+		t.Fatalf("dry-run removed %s", piExtFile)
+	}
+
+	// Real sync removes them, then dry-run reports up to date.
+	applyCmd := newSyncCmd()
+	applyCmd.SetOut(&bytes.Buffer{})
+	applyCmd.SetErr(&bytes.Buffer{})
+	applyCmd.SetArgs([]string{projectRoot})
+	if err := applyCmd.Execute(); err != nil {
+		t.Fatalf("sync failed: %v", err)
+	}
+	if _, err := os.Stat(piAgentFile); !os.IsNotExist(err) {
+		t.Fatalf("real sync did not remove deselected %s", piAgentFile)
+	}
+	if _, err := os.Stat(piExtFile); !os.IsNotExist(err) {
+		t.Fatalf("real sync did not remove deselected %s", piExtFile)
 	}
 }
 

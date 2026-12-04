@@ -385,14 +385,15 @@ func deployPiExtension(projectRoot string, hosts []hostTarget) error {
 	return nil
 }
 
-// cleanDeselectedHosts removes managed subagent files from hosts that are not
-// selected. Only files matching a discoverable definition name are removed;
-// project-owned files and the host directories themselves are preserved.
-func cleanDeselectedHosts(projectRoot string, selected []hostTarget, allDefs []*subagent.Definition) error {
+// findDeselectedHostCleanupPaths lists managed subagent files (and the pi
+// extension when pi is not selected) that exist on disk under deselected hosts.
+// Project-owned files and host directories themselves are excluded.
+func findDeselectedHostCleanupPaths(projectRoot string, selected []hostTarget, allDefs []*subagent.Definition) []string {
 	selectedKeys := make(map[string]bool, len(selected))
 	for _, h := range selected {
 		selectedKeys[h.key] = true
 	}
+	var paths []string
 	for _, h := range allHostTargets() {
 		if selectedKeys[h.key] {
 			continue
@@ -401,9 +402,7 @@ func cleanDeselectedHosts(projectRoot string, selected []hostTarget, allDefs []*
 		for _, def := range allDefs {
 			path := filepath.Join(dir, def.Name+h.ext)
 			if _, err := os.Stat(path); err == nil {
-				if err := os.Remove(path); err != nil {
-					return fmt.Errorf("cleaning %s: %w", path, err)
-				}
+				paths = append(paths, path)
 			}
 		}
 	}
@@ -412,9 +411,19 @@ func cleanDeselectedHosts(projectRoot string, selected []hostTarget, allDefs []*
 	if !selectedKeys["pi"] {
 		ext := filepath.Join(projectRoot, piExtensionRelPath)
 		if _, err := os.Stat(ext); err == nil {
-			if err := os.Remove(ext); err != nil {
-				return fmt.Errorf("cleaning %s: %w", ext, err)
-			}
+			paths = append(paths, ext)
+		}
+	}
+	return paths
+}
+
+// cleanDeselectedHosts removes managed subagent files from hosts that are not
+// selected. Only files matching a discoverable definition name are removed;
+// project-owned files and the host directories themselves are preserved.
+func cleanDeselectedHosts(projectRoot string, selected []hostTarget, allDefs []*subagent.Definition) error {
+	for _, path := range findDeselectedHostCleanupPaths(projectRoot, selected, allDefs) {
+		if err := os.Remove(path); err != nil {
+			return fmt.Errorf("cleaning %s: %w", path, err)
 		}
 	}
 	return nil

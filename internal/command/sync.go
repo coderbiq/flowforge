@@ -17,7 +17,6 @@ type projectUpgradeOptions struct {
 	DryRun          bool
 	OverwriteAgents bool
 	SuccessMessage  string
-	ShowHints       bool
 }
 
 func newSyncCmd() *cobra.Command {
@@ -47,7 +46,6 @@ and host subagents.`,
 				DryRun:          dryRun,
 				OverwriteAgents: overwriteAgents,
 				SuccessMessage:  "✓ Project skills, agent rules, and subagents synchronized.",
-				ShowHints:       true,
 			})
 		},
 	}
@@ -84,9 +82,6 @@ func resolveUpgradeProjectRoot(targetDir string) (string, bool, error) {
 	projectRoot, err := config.FindProjectRoot(absDir)
 	if err == nil {
 		return projectRoot, true, nil
-	}
-	if isProjectDirectory(absDir) {
-		return absDir, true, nil
 	}
 	return "", false, nil
 }
@@ -137,7 +132,7 @@ func runProjectUpgrade(cmd *cobra.Command, opts projectUpgradeOptions) error {
 		return fmt.Errorf("failed to synchronize subagents: %w", err)
 	}
 
-	if opts.ShowHints && len(cfg.Evidence.ExemptProposals) == 0 {
+	if len(cfg.Evidence.ExemptProposals) == 0 {
 		fmt.Fprintln(cmd.OutOrStdout(), "Hint: `flowforge check --strict` now validates checked-change evidence quadruples; legacy proposals can opt out via `evidence.exempt_proposals` in .flowforge/config.yaml.")
 	}
 
@@ -249,7 +244,7 @@ func previewProjectUpgrade(cmd *cobra.Command, projectRoot string, cfg *config.C
 		if statusErr != nil {
 			return fmt.Errorf("checking AGENTS.md: %w", statusErr)
 		}
-		if status != "current" {
+		if status != managedAssetCurrent {
 			changes++
 			fmt.Fprintf(out, "  AGENTS.md: would update managed block (%s)\n", status)
 		} else {
@@ -269,19 +264,19 @@ func previewProjectUpgrade(cmd *cobra.Command, projectRoot string, cfg *config.C
 			subagentPending = append(subagentPending, fmt.Sprintf("%s %s", entry.State, entry.Target))
 		}
 	}
-	hosts, err := resolveHostTargets(cfg)
+	prepared, err := prepareSubagents(projectRoot, cfg, "")
 	if err != nil {
-		return fmt.Errorf("resolving subagent hosts: %w", err)
+		return fmt.Errorf("preparing subagents: %w", err)
 	}
 	piEnabled := false
-	for _, h := range hosts {
+	for _, h := range prepared.hosts {
 		if h.key == "pi" {
 			piEnabled = true
 			break
 		}
 	}
-	piExtTarget := filepath.Join(projectRoot, piExtensionRelPath)
 	if piEnabled {
+		piExtTarget := filepath.Join(projectRoot, piExtensionRelPath)
 		piState, stateErr := compareManagedAsset(filepath.Join(assetsDir, "pi", "flowforge.ts"), piExtTarget)
 		if stateErr != nil {
 			return fmt.Errorf("checking pi extension: %w", stateErr)
@@ -289,8 +284,9 @@ func previewProjectUpgrade(cmd *cobra.Command, projectRoot string, cfg *config.C
 		if piState == managedAssetMissing || piState == managedAssetDrifted {
 			subagentPending = append(subagentPending, fmt.Sprintf("%s %s", piState, piExtTarget))
 		}
-	} else if _, statErr := os.Stat(piExtTarget); statErr == nil {
-		subagentPending = append(subagentPending, fmt.Sprintf("remove %s", piExtTarget))
+	}
+	for _, removePath := range findDeselectedHostCleanupPaths(projectRoot, prepared.hosts, prepared.allDefs) {
+		subagentPending = append(subagentPending, fmt.Sprintf("remove %s", removePath))
 	}
 	if len(subagentPending) > 0 {
 		changes += len(subagentPending)
@@ -302,7 +298,7 @@ func previewProjectUpgrade(cmd *cobra.Command, projectRoot string, cfg *config.C
 		fmt.Fprintln(out, "  subagents: up to date")
 	}
 
-	if opts.ShowHints && len(cfg.Evidence.ExemptProposals) == 0 {
+	if len(cfg.Evidence.ExemptProposals) == 0 {
 		fmt.Fprintln(out, "Hint: `flowforge check --strict` now validates checked-change evidence quadruples; legacy proposals can opt out via `evidence.exempt_proposals` in .flowforge/config.yaml.")
 	}
 

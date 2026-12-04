@@ -68,7 +68,9 @@ func deployManagedAssetsWithOptions(targetDir string, docsRoot string, opts depl
 	// FlowForge-managed protocol docs (issue-tracker.md) are updated automatically,
 	// while project-customisable templates (standards.md, domain.md, triage-labels.md)
 	// are preserved unless OverwriteCustomisableAgents is explicitly enabled.
-	if err := deployAgentDocs(filepath.Join(assetsDir, "agents"), filepath.Join(docsRoot, "agents"), opts.OverwriteCustomisableAgents, stderr); err != nil {
+	if err := copyDirWithPolicy(filepath.Join(assetsDir, "agents"), filepath.Join(docsRoot, "agents"), func(rel string) bool {
+		return opts.OverwriteCustomisableAgents || !isCustomisableAgentDoc(rel)
+	}, stderr); err != nil {
 		return fmt.Errorf("deploying agent rules: %w", err)
 	}
 
@@ -88,41 +90,6 @@ func deployManagedAssetsWithOptions(targetDir string, docsRoot string, opts depl
 	}
 
 	return nil
-}
-
-func deployAgentDocs(srcDir, dstDir string, overwriteCustomisable bool, stderr io.Writer) error {
-	info, err := os.Stat(srcDir)
-	if os.IsNotExist(err) {
-		return nil
-	}
-	if err != nil {
-		return fmt.Errorf("checking source directory %s: %w", srcDir, err)
-	}
-	if !info.IsDir() {
-		return fmt.Errorf("source path is not a directory: %s", srcDir)
-	}
-
-	return filepath.WalkDir(srcDir, func(path string, entry os.DirEntry, walkErr error) error {
-		if walkErr != nil {
-			return walkErr
-		}
-		if entry.Name() == ".gitkeep" {
-			return nil
-		}
-
-		rel, err := filepath.Rel(srcDir, path)
-		if err != nil {
-			return err
-		}
-		targetPath := filepath.Join(dstDir, rel)
-
-		if entry.IsDir() {
-			return os.MkdirAll(targetPath, 0755)
-		}
-
-		overwrite := overwriteCustomisable || !isCustomisableAgentDoc(rel)
-		return copyFileWithWriter(path, targetPath, overwrite, stderr)
-	})
 }
 
 // managedDeployArtifactEntries lists the deploy artifact paths flowforge
@@ -152,39 +119,20 @@ var managedDeployArtifactEntries = []string{
 // appends so the managed entries stay identifiable as flowforge-owned.
 const gitignoreBlockMarker = "# flowforge: managed deploy artifacts (per-machine)"
 
-func missingDeployArtifactGitignoreEntries(projectRoot string) ([]string, error) {
-	gitignorePath := filepath.Join(projectRoot, ".gitignore")
-	data, err := os.ReadFile(gitignorePath)
-	if err != nil && !os.IsNotExist(err) {
-		return nil, fmt.Errorf("reading .gitignore: %w", err)
-	}
-	content := string(data)
-	present := make(map[string]bool)
-	for _, line := range strings.Split(content, "\n") {
-		present[strings.TrimSpace(line)] = true
-	}
-	var missing []string
-	for _, entry := range managedDeployArtifactEntries {
-		if !present[entry] {
-			missing = append(missing, entry)
-		}
-	}
-	return missing, nil
+type gitignoreScan struct {
+	content   string
+	lines     []string
+	blockLine int
+	missing   []string
 }
 
-// ensureDeployArtifactGitignore appends the managed deploy artifact
-// entries to the project root .gitignore, creating the file when absent.
-// The append is idempotent: an entry already present as a line (any
-// surrounding whitespace) counts as satisfied and is never rewritten, and
-// user content is preserved verbatim.
-func ensureDeployArtifactGitignore(projectRoot string) error {
+func scanDeployArtifactGitignore(projectRoot string) (gitignoreScan, error) {
 	gitignorePath := filepath.Join(projectRoot, ".gitignore")
 	data, err := os.ReadFile(gitignorePath)
 	if err != nil && !os.IsNotExist(err) {
-		return fmt.Errorf("reading .gitignore: %w", err)
+		return gitignoreScan{}, fmt.Errorf("reading .gitignore: %w", err)
 	}
 	content := string(data)
-
 	lines := strings.Split(content, "\n")
 	present := make(map[string]bool)
 	blockLine := -1
@@ -201,7 +149,34 @@ func ensureDeployArtifactGitignore(projectRoot string) error {
 			missing = append(missing, entry)
 		}
 	}
-	if len(missing) == 0 {
+	return gitignoreScan{
+		content:   content,
+		lines:     lines,
+		blockLine: blockLine,
+		missing:   missing,
+	}, nil
+}
+
+func missingDeployArtifactGitignoreEntries(projectRoot string) ([]string, error) {
+	scan, err := scanDeployArtifactGitignore(projectRoot)
+	if err != nil {
+		return nil, err
+	}
+	return scan.missing, nil
+}
+
+// ensureDeployArtifactGitignore appends the managed deploy artifact
+// entries to the project root .gitignore, creating the file when absent.
+// The append is idempotent: an entry already present as a line (any
+// surrounding whitespace) counts as satisfied and is never rewritten, and
+// user content is preserved verbatim.
+func ensureDeployArtifactGitignore(projectRoot string) error {
+	gitignorePath := filepath.Join(projectRoot, ".gitignore")
+	scan, err := scanDeployArtifactGitignore(projectRoot)
+	if err != nil {
+		return err
+	}
+	if len(scan.missing) == 0 {
 		return nil
 	}
 
@@ -209,11 +184,11 @@ func ensureDeployArtifactGitignore(projectRoot string) error {
 	// entries inside that block instead of appending a second header at the
 	// end of the file: user rules written after the block would otherwise
 	// split the flowforge-owned entries apart.
-	if blockLine >= 0 {
-		inserted := make([]string, 0, len(lines)+len(missing))
-		inserted = append(inserted, lines[:blockLine+1]...)
-		inserted = append(inserted, missing...)
-		inserted = append(inserted, lines[blockLine+1:]...)
+	if scan.blockLine >= 0 {
+		inserted := make([]string, 0, len(scan.lines)+len(scan.missing))
+		inserted = append(inserted, scan.lines[:scan.blockLine+1]...)
+		inserted = append(inserted, scan.missing...)
+		inserted = append(inserted, scan.lines[scan.blockLine+1:]...)
 		if err := os.WriteFile(gitignorePath, []byte(strings.Join(inserted, "\n")), 0o644); err != nil {
 			return fmt.Errorf("writing .gitignore: %w", err)
 		}
@@ -221,14 +196,14 @@ func ensureDeployArtifactGitignore(projectRoot string) error {
 	}
 
 	var block strings.Builder
-	if content != "" {
-		block.WriteString(content)
-		if !strings.HasSuffix(content, "\n") {
+	if scan.content != "" {
+		block.WriteString(scan.content)
+		if !strings.HasSuffix(scan.content, "\n") {
 			block.WriteString("\n")
 		}
 	}
 	block.WriteString(gitignoreBlockMarker + "\n")
-	for _, entry := range missing {
+	for _, entry := range scan.missing {
 		block.WriteString(entry + "\n")
 	}
 	if err := os.WriteFile(gitignorePath, []byte(block.String()), 0o644); err != nil {
@@ -317,19 +292,19 @@ func renderAgentsBlock(existing []byte, exists bool, newBlock []byte) []byte {
 	return []byte(content + separator + wrappedBlock + "\n")
 }
 
-func agentsBlockStatus(targetPath string, newBlock []byte) (string, error) {
+func agentsBlockStatus(targetPath string, newBlock []byte) (managedAssetState, error) {
 	existing, err := os.ReadFile(targetPath)
 	if os.IsNotExist(err) {
-		return "missing", nil
+		return managedAssetMissing, nil
 	}
 	if err != nil {
 		return "", err
 	}
 	rendered := renderAgentsBlock(existing, true, newBlock)
 	if bytes.Equal(existing, rendered) {
-		return "current", nil
+		return managedAssetCurrent, nil
 	}
-	return "drifted", nil
+	return managedAssetDrifted, nil
 }
 
 func applyAgentsBlock(targetPath string, newBlock []byte) error {
@@ -435,21 +410,6 @@ func isAssetsDir(path string) bool {
 	return true
 }
 
-func isProjectDirectory(dir string) bool {
-	indicators := []string{
-		".agents/skills",
-		"docs/agents",
-		"AGENTS.md",
-		".flowforge",
-	}
-	for _, ind := range indicators {
-		if _, err := os.Stat(filepath.Join(dir, ind)); err == nil {
-			return true
-		}
-	}
-	return false
-}
-
 // findRemovedSkillDirs lists target .agents/skills/ subdirectories whose
 // name is in the managed flowforge-* namespace but no longer exists in the
 // source skills directory.
@@ -507,6 +467,10 @@ func copyDir(srcDir, dstDir string, overwrite bool) error {
 }
 
 func copyDirWithWriter(srcDir, dstDir string, overwrite bool, stderr io.Writer) error {
+	return copyDirWithPolicy(srcDir, dstDir, func(string) bool { return overwrite }, stderr)
+}
+
+func copyDirWithPolicy(srcDir, dstDir string, overwriteFn func(relPath string) bool, stderr io.Writer) error {
 	info, err := os.Stat(srcDir)
 	if os.IsNotExist(err) {
 		return nil
@@ -536,6 +500,7 @@ func copyDirWithWriter(srcDir, dstDir string, overwrite bool, stderr io.Writer) 
 			return os.MkdirAll(targetPath, 0755)
 		}
 
+		overwrite := overwriteFn != nil && overwriteFn(rel)
 		return copyFileWithWriter(path, targetPath, overwrite, stderr)
 	})
 }

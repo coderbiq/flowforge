@@ -36,7 +36,6 @@ the local project-level upgrade pipeline (equivalent to 'flowforge sync').`,
 					DryRun:          dryRun,
 					OverwriteAgents: overwriteAgents,
 					SuccessMessage:  "✓ Project upgraded offline (skills, agent rules, and subagents synchronized).",
-					ShowHints:       true,
 				})
 			}
 
@@ -130,7 +129,6 @@ func syncProjectAssetsWithOptions(cmd *cobra.Command, successMessage string, ove
 		TargetDir:       projectRoot,
 		OverwriteAgents: overwriteAgents,
 		SuccessMessage:  successMessage,
-		ShowHints:       true,
 	}); err != nil {
 		fmt.Fprintf(cmd.ErrOrStderr(), "Warning: %v\n", err)
 	}
