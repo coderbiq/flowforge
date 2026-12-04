@@ -65,10 +65,10 @@ func compareManagedAssets(assetsDir, targetDir, docsRoot string) (managedAssetCo
 	targets := []struct {
 		source       string
 		target       string
-		customisable bool
+		customisable func(relPath string) bool
 	}{
-		{source: filepath.Join(assetsDir, "skills"), target: filepath.Join(targetDir, ".agents", "skills"), customisable: false},
-		{source: filepath.Join(assetsDir, "agents"), target: filepath.Join(docsRoot, "agents"), customisable: true},
+		{source: filepath.Join(assetsDir, "skills"), target: filepath.Join(targetDir, ".agents", "skills"), customisable: func(string) bool { return false }},
+		{source: filepath.Join(assetsDir, "agents"), target: filepath.Join(docsRoot, "agents"), customisable: isCustomisableAgentDoc},
 	}
 
 	comparison := managedAssetComparison{}
@@ -85,7 +85,7 @@ func compareManagedAssets(assetsDir, targetDir, docsRoot string) (managedAssetCo
 	return comparison, nil
 }
 
-func compareManagedAssetTree(sourceDir, targetDir string, customisable bool) ([]managedAssetEntry, error) {
+func compareManagedAssetTree(sourceDir, targetDir string, customisableFn func(relPath string) bool) ([]managedAssetEntry, error) {
 	managed := map[string]string{}
 	if err := filepath.WalkDir(sourceDir, func(path string, entry fs.DirEntry, err error) error {
 		if err != nil {
@@ -111,7 +111,8 @@ func compareManagedAssetTree(sourceDir, targetDir string, customisable bool) ([]
 		if err != nil {
 			return nil, err
 		}
-		entries = append(entries, managedAssetEntry{State: state, SourcePath: sourcePath, TargetPath: targetPath, Customisable: customisable})
+		isCustom := customisableFn != nil && customisableFn(rel)
+		entries = append(entries, managedAssetEntry{State: state, SourcePath: sourcePath, TargetPath: targetPath, Customisable: isCustom})
 	}
 	if err := filepath.WalkDir(targetDir, func(path string, entry fs.DirEntry, err error) error {
 		if os.IsNotExist(err) {

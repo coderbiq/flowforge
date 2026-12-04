@@ -29,6 +29,7 @@ for the FlowForge engineering skills methodology.`,
 
 	cmd.AddCommand(
 		newInitCmd(),
+		newSyncCmd(),
 		newConfigCmd(),
 		newFrontierCmd(),
 		newCheckCmd(),

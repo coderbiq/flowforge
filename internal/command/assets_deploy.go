@@ -12,7 +12,32 @@ import (
 	"strings"
 )
 
+type deployAssetsOptions struct {
+	OverwriteCustomisableAgents bool
+	Stderr                      io.Writer
+}
+
+// isCustomisableAgentDoc reports whether a relative path under <docs_dir>/agents/
+// is a project-customisable template (preserved on init/sync/upgrade unless
+// explicitly overwritten) rather than a FlowForge-managed protocol document.
+//
+// issue-tracker.md defines FlowForge's own issue-tracker & DAG contract and
+// evolves with CLI releases, so it is FlowForge-managed (overwritten on sync).
+// standards.md, domain.md, and triage-labels.md remain project-customisable.
+func isCustomisableAgentDoc(relPath string) bool {
+	return filepath.ToSlash(filepath.Clean(relPath)) != "issue-tracker.md"
+}
+
 func deployManagedAssets(targetDir string, docsRoot string) error {
+	return deployManagedAssetsWithOptions(targetDir, docsRoot, deployAssetsOptions{})
+}
+
+func deployManagedAssetsWithOptions(targetDir string, docsRoot string, opts deployAssetsOptions) error {
+	stderr := opts.Stderr
+	if stderr == nil {
+		stderr = os.Stderr
+	}
+
 	assetsDir, cleanup, err := locateAssetsDir()
 	if err != nil {
 		return err
@@ -24,7 +49,7 @@ func deployManagedAssets(targetDir string, docsRoot string) error {
 	}
 
 	// Deploy skills into .agents/skills/
-	if err := copyDir(filepath.Join(assetsDir, "skills"), filepath.Join(targetDir, ".agents", "skills"), true); err != nil {
+	if err := copyDirWithWriter(filepath.Join(assetsDir, "skills"), filepath.Join(targetDir, ".agents", "skills"), true, stderr); err != nil {
 		return fmt.Errorf("deploying skills: %w", err)
 	}
 
@@ -40,10 +65,10 @@ func deployManagedAssets(targetDir string, docsRoot string) error {
 	}
 
 	// Deploy agent documentation rules into <docsRoot>/agents/.
-	// Use overwrite=false so project-customised agent docs (e.g. standards.md,
-	// domain.md, issue-tracker.md) are preserved; only new files are written.
-	// Conflicts are reported via stderr and assets verify reports them as drifted.
-	if err := copyDir(filepath.Join(assetsDir, "agents"), filepath.Join(docsRoot, "agents"), false); err != nil {
+	// FlowForge-managed protocol docs (issue-tracker.md) are updated automatically,
+	// while project-customisable templates (standards.md, domain.md, triage-labels.md)
+	// are preserved unless OverwriteCustomisableAgents is explicitly enabled.
+	if err := deployAgentDocs(filepath.Join(assetsDir, "agents"), filepath.Join(docsRoot, "agents"), opts.OverwriteCustomisableAgents, stderr); err != nil {
 		return fmt.Errorf("deploying agent rules: %w", err)
 	}
 
@@ -63,6 +88,41 @@ func deployManagedAssets(targetDir string, docsRoot string) error {
 	}
 
 	return nil
+}
+
+func deployAgentDocs(srcDir, dstDir string, overwriteCustomisable bool, stderr io.Writer) error {
+	info, err := os.Stat(srcDir)
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("checking source directory %s: %w", srcDir, err)
+	}
+	if !info.IsDir() {
+		return fmt.Errorf("source path is not a directory: %s", srcDir)
+	}
+
+	return filepath.WalkDir(srcDir, func(path string, entry os.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		if entry.Name() == ".gitkeep" {
+			return nil
+		}
+
+		rel, err := filepath.Rel(srcDir, path)
+		if err != nil {
+			return err
+		}
+		targetPath := filepath.Join(dstDir, rel)
+
+		if entry.IsDir() {
+			return os.MkdirAll(targetPath, 0755)
+		}
+
+		overwrite := overwriteCustomisable || !isCustomisableAgentDoc(rel)
+		return copyFileWithWriter(path, targetPath, overwrite, stderr)
+	})
 }
 
 // managedDeployArtifactEntries lists the deploy artifact paths flowforge
@@ -91,6 +151,26 @@ var managedDeployArtifactEntries = []string{
 // gitignoreBlockMarker labels the block ensureDeployArtifactGitignore
 // appends so the managed entries stay identifiable as flowforge-owned.
 const gitignoreBlockMarker = "# flowforge: managed deploy artifacts (per-machine)"
+
+func missingDeployArtifactGitignoreEntries(projectRoot string) ([]string, error) {
+	gitignorePath := filepath.Join(projectRoot, ".gitignore")
+	data, err := os.ReadFile(gitignorePath)
+	if err != nil && !os.IsNotExist(err) {
+		return nil, fmt.Errorf("reading .gitignore: %w", err)
+	}
+	content := string(data)
+	present := make(map[string]bool)
+	for _, line := range strings.Split(content, "\n") {
+		present[strings.TrimSpace(line)] = true
+	}
+	var missing []string
+	for _, entry := range managedDeployArtifactEntries {
+		if !present[entry] {
+			missing = append(missing, entry)
+		}
+	}
+	return missing, nil
+}
 
 // ensureDeployArtifactGitignore appends the managed deploy artifact
 // entries to the project root .gitignore, creating the file when absent.
@@ -189,19 +269,15 @@ func reportTrackedDeployArtifacts(w io.Writer, projectRoot string) {
 	}
 }
 
-func applyAgentsBlock(targetPath string, newBlock []byte) error {
+func renderAgentsBlock(existing []byte, exists bool, newBlock []byte) []byte {
 	const startMarker = "<!-- FLOWFORGE:START -->"
 	const endMarker = "<!-- FLOWFORGE:END -->"
 
 	blockStr := strings.TrimSpace(string(newBlock))
 	wrappedBlock := fmt.Sprintf("%s\n%s\n%s", startMarker, blockStr, endMarker)
 
-	existing, err := os.ReadFile(targetPath)
-	if os.IsNotExist(err) {
-		return os.WriteFile(targetPath, []byte(wrappedBlock+"\n"), 0644)
-	}
-	if err != nil {
-		return err
+	if !exists {
+		return []byte(wrappedBlock + "\n")
 	}
 
 	content := string(existing)
@@ -228,7 +304,7 @@ func applyAgentsBlock(targetPath string, newBlock []byte) error {
 		} else {
 			updated.WriteString("\n")
 		}
-		return os.WriteFile(targetPath, []byte(updated.String()), 0644)
+		return []byte(updated.String())
 	}
 
 	// Append block to end of file
@@ -238,8 +314,33 @@ func applyAgentsBlock(targetPath string, newBlock []byte) error {
 	} else if strings.HasSuffix(content, "\n") {
 		separator = "\n"
 	}
-	updated := content + separator + wrappedBlock + "\n"
-	return os.WriteFile(targetPath, []byte(updated), 0644)
+	return []byte(content + separator + wrappedBlock + "\n")
+}
+
+func agentsBlockStatus(targetPath string, newBlock []byte) (string, error) {
+	existing, err := os.ReadFile(targetPath)
+	if os.IsNotExist(err) {
+		return "missing", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	rendered := renderAgentsBlock(existing, true, newBlock)
+	if bytes.Equal(existing, rendered) {
+		return "current", nil
+	}
+	return "drifted", nil
+}
+
+func applyAgentsBlock(targetPath string, newBlock []byte) error {
+	existing, err := os.ReadFile(targetPath)
+	exists := true
+	if os.IsNotExist(err) {
+		exists = false
+	} else if err != nil {
+		return err
+	}
+	return os.WriteFile(targetPath, renderAgentsBlock(existing, exists, newBlock), 0644)
 }
 
 func locateAssetsDir() (string, func(), error) {
@@ -349,20 +450,18 @@ func isProjectDirectory(dir string) bool {
 	return false
 }
 
-// cleanupRemovedSkillDirs deletes target .agents/skills/ subdirectories whose
+// findRemovedSkillDirs lists target .agents/skills/ subdirectories whose
 // name is in the managed flowforge-* namespace but no longer exists in the
-// source skills directory. Source-shipped dirs (e.g. _shared) and user-created
-// non-flowforge-* dirs are preserved. Idempotent: when there is nothing to
-// delete (e.g. target already cleaned, or target skills dir does not exist),
-// the call is a no-op.
-func cleanupRemovedSkillDirs(sourceSkillsDir, targetSkillsDir string) error {
+// source skills directory.
+func findRemovedSkillDirs(sourceSkillsDir, targetSkillsDir string) ([]string, error) {
 	entries, err := os.ReadDir(targetSkillsDir)
 	if err != nil {
 		if os.IsNotExist(err) {
-			return nil
+			return nil, nil
 		}
-		return fmt.Errorf("reading target skills dir %s: %w", targetSkillsDir, err)
+		return nil, fmt.Errorf("reading target skills dir %s: %w", targetSkillsDir, err)
 	}
+	var removed []string
 	for _, entry := range entries {
 		if !entry.IsDir() {
 			continue
@@ -377,9 +476,25 @@ func cleanupRemovedSkillDirs(sourceSkillsDir, targetSkillsDir string) error {
 		if _, statErr := os.Stat(filepath.Join(sourceSkillsDir, name)); statErr == nil {
 			continue
 		} else if !os.IsNotExist(statErr) {
-			return fmt.Errorf("checking source skill dir %s: %w", filepath.Join(sourceSkillsDir, name), statErr)
+			return nil, fmt.Errorf("checking source skill dir %s: %w", filepath.Join(sourceSkillsDir, name), statErr)
 		}
-		targetPath := filepath.Join(targetSkillsDir, name)
+		removed = append(removed, filepath.Join(targetSkillsDir, name))
+	}
+	return removed, nil
+}
+
+// cleanupRemovedSkillDirs deletes target .agents/skills/ subdirectories whose
+// name is in the managed flowforge-* namespace but no longer exists in the
+// source skills directory. Source-shipped dirs (e.g. _shared) and user-created
+// non-flowforge-* dirs are preserved. Idempotent: when there is nothing to
+// delete (e.g. target already cleaned, or target skills dir does not exist),
+// the call is a no-op.
+func cleanupRemovedSkillDirs(sourceSkillsDir, targetSkillsDir string) error {
+	removed, err := findRemovedSkillDirs(sourceSkillsDir, targetSkillsDir)
+	if err != nil {
+		return err
+	}
+	for _, targetPath := range removed {
 		if err := os.RemoveAll(targetPath); err != nil {
 			return fmt.Errorf("removing stale skill dir %s: %w", targetPath, err)
 		}
@@ -388,6 +503,10 @@ func cleanupRemovedSkillDirs(sourceSkillsDir, targetSkillsDir string) error {
 }
 
 func copyDir(srcDir, dstDir string, overwrite bool) error {
+	return copyDirWithWriter(srcDir, dstDir, overwrite, os.Stderr)
+}
+
+func copyDirWithWriter(srcDir, dstDir string, overwrite bool, stderr io.Writer) error {
 	info, err := os.Stat(srcDir)
 	if os.IsNotExist(err) {
 		return nil
@@ -417,11 +536,18 @@ func copyDir(srcDir, dstDir string, overwrite bool) error {
 			return os.MkdirAll(targetPath, 0755)
 		}
 
-		return copyFile(path, targetPath, overwrite)
+		return copyFileWithWriter(path, targetPath, overwrite, stderr)
 	})
 }
 
 func copyFile(srcPath, dstPath string, overwrite bool) error {
+	return copyFileWithWriter(srcPath, dstPath, overwrite, os.Stderr)
+}
+
+func copyFileWithWriter(srcPath, dstPath string, overwrite bool, stderr io.Writer) error {
+	if stderr == nil {
+		stderr = os.Stderr
+	}
 	if !overwrite {
 		if existing, err := os.ReadFile(dstPath); err == nil {
 			source, readErr := os.ReadFile(srcPath)
@@ -429,7 +555,7 @@ func copyFile(srcPath, dstPath string, overwrite bool) error {
 				return fmt.Errorf("reading source file %s: %w", srcPath, readErr)
 			}
 			if !bytes.Equal(existing, source) {
-				fmt.Fprintf(os.Stderr, "  info: project-customised %s (preserved)\n", dstPath)
+				fmt.Fprintf(stderr, "  info: project-customised %s (preserved)\n", dstPath)
 			}
 			return nil
 		} else if !os.IsNotExist(err) {
@@ -443,7 +569,7 @@ func copyFile(srcPath, dstPath string, overwrite bool) error {
 	}
 	defer func() {
 		if closeErr := src.Close(); closeErr != nil {
-			fmt.Fprintf(os.Stderr, "warning: closing source file %s: %v\n", srcPath, closeErr)
+			fmt.Fprintf(stderr, "warning: closing source file %s: %v\n", srcPath, closeErr)
 		}
 	}()
 

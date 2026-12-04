@@ -6,7 +6,7 @@ CLI 是 Markdown 工作流的确定性投影器，不是内容管理 API。所�
 
 `.flowforge/config.yaml` 的 `docs_dir` 指定文档根目录，默认为 `ff-wiki`，支持相对项目根目录和绝对路径。`check`、`frontier`、`status` 从当前目录向上定位项目配置；显式 `--dir` 则直接使用调用者给出的 proposals 路径。损坏的项目配置必须报错；没有 FlowForge 配置的普通目录回退到 `<startDir>/ff-wiki/proposals` 作为兼容默认路径。
 
-`flowforge init [path]`（别名 `sync`，另接受 `-f`/`--force`）按顺序执行：
+`flowforge init [path]`（接受 `-f`/`--force` 兼容标志与 `--overwrite-agents`）按顺序执行：
 
 1. 创建 `.flowforge/config.yaml`，仅在文件缺失时写入 `version: 5.0.0`、`version_check: true`、`docs_dir: ff-wiki`；
 2. 创建 `<docs_dir>/proposals/`、`<docs_dir>/adr/`，以及 `<docs_dir>/CONTEXT.md`（后两者仅在缺失时写入）；
@@ -14,7 +14,7 @@ CLI 是 Markdown 工作流的确定性投影器，不是内容管理 API。所�
 4. 部署受管资产（`.agents/skills/`、`<docs_dir>/agents/`、`AGENTS.md` 受管区块），随后立即复核，仍有缺失或漂移即报错；
 5. 部署 subagent 到宿主目录。
 
-已有 `.flowforge/config.yaml`、项目自定义文件与手工改写的模型配置始终保留；`upgrade` 内部以 `init <projectRoot> --force` 重新部署受管资产，`--force` 不改变上述保留语义（受管资产按幂等规则刷新）。
+已有 `.flowforge/config.yaml`、手工改写的模型配置以及项目可定制模板（`<docs_dir>/agents/standards.md`、`domain.md`、`triage-labels.md`）默认始终保留（仅在显式传入 `--overwrite-agents` 时覆盖模板）；FlowForge 协议规范文档 `<docs_dir>/agents/issue-tracker.md` 与 `.agents/skills/` 同属受管资产，每次 `init` / `sync` / `upgrade` 自动收敛到当前二进制版本。`flowforge sync [path]` 与 `flowforge upgrade --offline` 共享同一套离线项目级升级管线；在线 `flowforge upgrade` 替换二进制后亦通过 re-exec 新二进制的 `flowforge sync` 完成项目侧收敛。
 
 ## Artifact Catalog
 
@@ -65,7 +65,8 @@ flowforge frontier [--dir <path>] [--json] [--quiet] [--strict] [--include-gaps]
 ## 其他命令
 
 - `flowforge status [--dir <path>]`：按 feature 汇总 ticket 生命周期和 DAG 状态。
-- `flowforge init [path]`（别名 `sync`）：初始化或同步本地 tracker、wiki 结构与受管资产（逐条副作用见「目录解析」）。
+- `flowforge init [path] [--overwrite-agents]`：初始化本地 tracker、wiki 结构与受管资产（逐条副作用见「目录解析」）。
+- `flowforge sync [path] [--dry-run] [--overwrite-agents]`：离线项目级升级/收敛入口，绝不连网检查或替换二进制；适用于外部管理二进制的环境（vendor 打包、Homebrew、内网镜像、CI）。刷新 `.gitignore`、`.agents/skills/`（含清理废弃 skill）、`<docs_dir>/agents/issue-tracker.md`、`AGENTS.md` 受管块与宿主 subagent，同时保留 `.flowforge/config.yaml` 与项目可定制模板（`standards.md` / `domain.md` / `triage-labels.md`）；`--dry-run` 只读预览变更而不落盘，`--overwrite-agents` 显式用内置默认模板覆盖可定制规则文件。
 - `flowforge agents deploy [name]`：将权威 subagent 定义编译并部署到宿主原生目录（`.claude/agents/`、`.opencode/agent/`、`.codex/agents/`、`.pi/agents/`）。
 - `flowforge agents remove <name>`：移除 subagent 部署文件；内置角色写入 `.flowforge/config.yaml` 的 `agents.disabled` 持久化停用，自定义角色删除源文件。
 - `flowforge agents status [--json]`：报告各 subagent 在各宿主目录中的状态（`current`、`missing`、`drifted`、`project-owned`）。
@@ -73,7 +74,7 @@ flowforge frontier [--dir <path>] [--json] [--quiet] [--strict] [--include-gaps]
 - `flowforge config get <key>` / `flowforge config set <key> <value> [--dry-run]` / `flowforge config list`：读取、修改或列出配置；键名与取值范围见下文「配置键」，`--dry-run` 只预览不落盘。
 - `flowforge model-set list|show [name]|use <name>`：管理命名 agent 模型方案并切换。`list` 列出已声明方案并标出激活项；`show` 打印某方案的逐宿主/角色的生效 model、effort 表（缺省为激活方案，`default` 显示基础层；两个独立 source 列标注 base/set、层级和完整配置路径，不读取本地产物充当配置来源）；`use <name>` 切换激活方案（也可用 `default` 回到基础层）并重新部署 subagent，重新部署失败则激活指针回滚到原值并报错；配置校验、读取和编译失败发生在产物写入前，中途写入 I/O 失败仍可能留下部分更新的产物。方案在 `.flowforge/config.yaml` 的 `agents.model_sets` 下声明，激活指针存于 `.flowforge/model-set.active`，缺失即基础层。
 - `flowforge completion bash|fish|powershell|zsh`：为指定 shell 生成自动补全脚本。
-- `flowforge upgrade [--dry-run] [--version <v>]`：更新 CLI；`--dry-run` 只显示可用更新而不安装，`--version <v>` 升级到指定版本；已经是相同版本时仍同步当前项目的受管资产与 subagent，降级返回独立错误。
+- `flowforge upgrade [--dry-run] [--version <v>] [--offline] [--overwrite-agents]`：默认更新 CLI 并在替换新二进制后 re-exec `flowforge sync` 完成项目级收敛；`--offline` 跳过 GitHub 检查与二进制下载，直接运行离线项目级升级管线（不可与 `--version` 同用；与 `--dry-run` 组合时离线预览项目变更而不连网）；已是最新在线升级时同样复用同一项目升级管线，降级返回独立错误。
 - `flowforge version`：显示构建注入版本。
 
 ### 配置键
@@ -128,9 +129,9 @@ PI 宿主说明：
 - waiver 必须匹配一个诊断和精确目标并记录理由；`*` 式全局跳过无效。
 ## Managed asset verification
 
-`flowforge assets verify [project]` 比较运行中二进制内嵌的 Skills 与 agent rules 和所选项目，不修改任何文件。它把每个文件报告为 `current`、`missing`、`drifted` 或 `project-owned`；`--json` 为工具消费提供同样的事实。缺失或漂移的受管文件返回非零；`project-owned` 文件只作信息提示，验证永不覆盖它们。
+`flowforge assets verify [project]` 比较运行中二进制内嵌的 Skills 与 agent rules 和所选项目，不修改任何文件。它把每个文件报告为 `current`、`missing`、`drifted` 或 `project-owned`；`--json` 为工具消费提供同样的事实，并在每条 entry 中标注 `"customisable": true|false`（`standards.md` / `domain.md` / `triage-labels.md` 为 `true`，Skills 与 `issue-tracker.md` 为 `false`）。缺失文件或非可定制受管文件的漂移返回非零；可定制模板的差异与 `project-owned` 文件只作信息提示，验证永不覆盖它们。
 
-`flowforge init` 与 `flowforge upgrade` 显式同步受管资产，然后用同一比较判定同步是否成功。若仍有受管文件不一致，它们打印其路径并提示用户运行 `flowforge assets verify`。
+`flowforge init`、`flowforge sync` 与 `flowforge upgrade` 显式同步受管资产，然后用同一比较判定同步是否成功。若仍有受管文件不一致，它们打印其路径并提示用户运行 `flowforge assets verify`。
 
 
 <a id="agent-model-state-restoration"></a>

@@ -10,6 +10,12 @@ import (
 	"flowforge/internal/config"
 )
 
+type assetsVerifyEntry struct {
+	State        string `json:"state"`
+	Target       string `json:"target"`
+	Customisable bool   `json:"customisable"`
+}
+
 func newAssetsCmd() *cobra.Command {
 	assets := &cobra.Command{Use: "assets", Short: "Inspect FlowForge managed project assets"}
 	var jsonOutput bool
@@ -31,9 +37,13 @@ func newAssetsCmd() *cobra.Command {
 				return err
 			}
 			if jsonOutput {
-				payload := make([]map[string]string, 0, len(comparison.Entries))
+				payload := make([]assetsVerifyEntry, 0, len(comparison.Entries))
 				for _, entry := range comparison.Entries {
-					payload = append(payload, map[string]string{"state": string(entry.State), "target": entry.TargetPath})
+					payload = append(payload, assetsVerifyEntry{
+						State:        string(entry.State),
+						Target:       entry.TargetPath,
+						Customisable: entry.Customisable,
+					})
 				}
 				data, err := json.MarshalIndent(map[string]any{"current": comparison.IsCurrent(), "entries": payload}, "", "  ")
 				if err != nil {

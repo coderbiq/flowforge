@@ -8,7 +8,6 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"flowforge/internal/config"
 	"flowforge/internal/update"
 	"flowforge/internal/version"
 )
@@ -16,13 +15,31 @@ import (
 func newUpgradeCmd() *cobra.Command {
 	var targetVersion string
 	var dryRun bool
+	var offline bool
+	var overwriteAgents bool
 
 	cmd := &cobra.Command{
 		Use:   "upgrade",
-		Short: "Upgrade FlowForge CLI to the latest version",
+		Short: "Upgrade FlowForge CLI and project assets",
 		Long: `Upgrade downloads and verifies the latest FlowForge binary,
-then atomically replaces the current installation.`,
+atomically replaces the current installation, and runs the project-level
+upgrade pipeline.
+
+Pass --offline to skip GitHub checks and binary replacement and run only
+the local project-level upgrade pipeline (equivalent to 'flowforge sync').`,
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if offline {
+				if targetVersion != "" {
+					return fmt.Errorf("--offline cannot be combined with --version")
+				}
+				return runProjectUpgrade(cmd, projectUpgradeOptions{
+					DryRun:          dryRun,
+					OverwriteAgents: overwriteAgents,
+					SuccessMessage:  "✓ Project upgraded offline (skills, agent rules, and subagents synchronized).",
+					ShowHints:       true,
+				})
+			}
+
 			if dryRun {
 				manifest, err := update.DryRunUpgrade(version.Version)
 				if err != nil {
@@ -63,7 +80,7 @@ then atomically replaces the current installation.`,
 			if err != nil {
 				if errors.Is(err, update.ErrAlreadyUpToDate) {
 					fmt.Fprintf(cmd.OutOrStdout(), "Already up to date (%s).\n", version.Version)
-					syncProjectAssets(cmd, "✓ Project skills and agent rules synchronized.")
+					syncProjectAssetsWithOptions(cmd, "✓ Project skills and agent rules synchronized.", overwriteAgents)
 					return nil
 				}
 				return err
@@ -72,10 +89,10 @@ then atomically replaces the current installation.`,
 			fmt.Fprintf(cmd.OutOrStdout(), "Upgraded from %s to %s\n",
 				result.OldVersion, result.NewVersion)
 
-			// Re-exec the new binary to sync assets with the correct embedded version.
-			// The current process still holds the old binary's embed.FS in memory,
-			// so calling deployManagedAssets here would deploy stale assets.
-			syncErr := syncAssetsViaReExec(cmd)
+			// Re-exec the new binary's offline project upgrade pipeline so that
+			// the correct embedded assets and migrations from the new version run.
+			// The current process still holds the old binary's embed.FS in memory.
+			syncErr := syncAssetsViaReExec(cmd, overwriteAgents)
 			if syncErr != nil {
 				fmt.Fprintf(cmd.ErrOrStderr(), "Warning: post-upgrade asset sync failed: %v\n", syncErr)
 			}
@@ -87,87 +104,71 @@ then atomically replaces the current installation.`,
 	cmd.Flags().StringVar(&targetVersion, "version", "",
 		"upgrade to a specific version")
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false,
-		"show available upgrade without installing")
+		"show available upgrade (or offline project changes with --offline) without modifying files")
+	cmd.Flags().BoolVar(&offline, "offline", false,
+		"skip GitHub check and binary download; run only the local project upgrade pipeline")
+	cmd.Flags().BoolVar(&overwriteAgents, "overwrite-agents", false,
+		"overwrite project-customisable <docs_dir>/agents/ templates with bundled defaults")
 
 	return cmd
 }
 
 func syncProjectAssets(cmd *cobra.Command, successMessage string) {
-	projectRoot, err := config.FindProjectRoot(".")
-	if err != nil {
-		if !isProjectDirectory(".") {
-			return
-		}
-		projectRoot = "."
-	}
-	cfg, err := config.Load(projectRoot)
-	if err != nil {
-		fmt.Fprintf(cmd.ErrOrStderr(), "Warning: failed to load project configuration: %v\n", err)
-		return
-	}
-	// Localize deploy artifacts before deploying: surface already-tracked
-	// managed paths with copy-paste untrack guidance (the git index is never
-	// modified automatically), then record the managed per-machine paths in
-	// .gitignore (idempotent).
-	reportTrackedDeployArtifacts(cmd.ErrOrStderr(), projectRoot)
-	if err := ensureDeployArtifactGitignore(projectRoot); err != nil {
-		fmt.Fprintf(cmd.ErrOrStderr(), "Warning: failed to manage .gitignore deploy artifact entries: %v\n", err)
-	}
-	if err := deployManagedAssets(projectRoot, cfg.DocsRoot(projectRoot)); err != nil {
-		// Non-fatal like every sibling branch in this function, but never
-		// silent: a swallowed deploy error left the project on stale managed
-		// assets with no signal at all.
-		fmt.Fprintf(cmd.ErrOrStderr(), "Warning: failed to synchronize project assets: %v\n", err)
-		return
-	}
-	comparison, err := verifyManagedAssets(projectRoot)
-	if err != nil {
-		fmt.Fprintf(cmd.ErrOrStderr(), "Warning: failed to verify synchronized project assets: %v\n", err)
-		return
-	}
-	if !comparison.IsCurrent() {
-		fmt.Fprintf(cmd.ErrOrStderr(), "Warning: project assets remain missing or drifted after synchronization: %s\n", comparison.DivergenceMessage())
-		return
-	}
-
-	// Synchronize subagents (non-fatal warning on failure)
-	if _, err := deploySubagents(projectRoot, cfg, ""); err != nil {
-		fmt.Fprintf(cmd.ErrOrStderr(), "Warning: failed to synchronize subagents: %v\n", err)
-		return
-	}
-
-	if len(cfg.Evidence.ExemptProposals) == 0 {
-		fmt.Fprintln(cmd.OutOrStdout(), "Hint: `flowforge check --strict` now validates checked-change evidence quadruples; legacy proposals can opt out via `evidence.exempt_proposals` in .flowforge/config.yaml.")
-	}
-
-	fmt.Fprintln(cmd.OutOrStdout(), successMessage)
+	syncProjectAssetsWithOptions(cmd, successMessage, false)
 }
 
-// syncAssetsViaReExec runs `flowforge init` using the newly replaced binary
-// so that the correct embedded assets (from the new version) are deployed.
-// The current process still holds the old binary's embed.FS in memory.
-func syncAssetsViaReExec(cmd *cobra.Command) error {
+func syncProjectAssetsWithOptions(cmd *cobra.Command, successMessage string, overwriteAgents bool) {
+	projectRoot, found, err := resolveUpgradeProjectRoot("")
+	if err != nil {
+		fmt.Fprintf(cmd.ErrOrStderr(), "Warning: %v\n", err)
+		return
+	}
+	if !found {
+		return
+	}
+	if err := runProjectUpgrade(cmd, projectUpgradeOptions{
+		TargetDir:       projectRoot,
+		OverwriteAgents: overwriteAgents,
+		SuccessMessage:  successMessage,
+		ShowHints:       true,
+	}); err != nil {
+		fmt.Fprintf(cmd.ErrOrStderr(), "Warning: %v\n", err)
+	}
+}
+
+func reExecSyncArgs(projectRoot string, overwriteAgents bool) []string {
+	args := []string{"sync", projectRoot}
+	if overwriteAgents {
+		args = append(args, "--overwrite-agents")
+	}
+	return args
+}
+
+// syncAssetsViaReExec runs `flowforge sync` using the newly replaced binary
+// so that the correct embedded assets and project migrations (from the new version)
+// are executed. The current process still holds the old binary's embed.FS in memory.
+func syncAssetsViaReExec(cmd *cobra.Command, overwriteAgents bool) error {
 	exePath, err := os.Executable()
 	if err != nil {
 		return fmt.Errorf("locating executable: %w", err)
 	}
 
-	projectRoot, err := config.FindProjectRoot(".")
+	projectRoot, found, err := resolveUpgradeProjectRoot("")
 	if err != nil {
-		if !isProjectDirectory(".") {
-			return nil
-		}
-		projectRoot = "."
+		return err
+	}
+	if !found {
+		return nil
 	}
 
-	initCmd := exec.Command(exePath, "init", projectRoot, "--force")
-	initCmd.Stdout = cmd.OutOrStdout()
-	initCmd.Stderr = cmd.ErrOrStderr()
-	initCmd.Dir = projectRoot
-	if err := initCmd.Run(); err != nil {
-		return fmt.Errorf("running %s init: %w", exePath, err)
+	args := reExecSyncArgs(projectRoot, overwriteAgents)
+	syncCmd := exec.Command(exePath, args...)
+	syncCmd.Stdout = cmd.OutOrStdout()
+	syncCmd.Stderr = cmd.ErrOrStderr()
+	syncCmd.Dir = projectRoot
+	if err := syncCmd.Run(); err != nil {
+		return fmt.Errorf("running %s sync: %w", exePath, err)
 	}
 
-	fmt.Fprintln(cmd.OutOrStdout(), "✓ Project skills and agent rules updated to latest version.")
 	return nil
 }

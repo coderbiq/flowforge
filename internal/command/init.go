@@ -15,13 +15,16 @@ var (
 )
 
 func newInitCmd() *cobra.Command {
+	var overwriteAgents bool
 	cmd := &cobra.Command{
-		Use:     "init [path]",
-		Aliases: []string{"sync"},
-		Short:   "Initialize or sync FlowForge local tracker, Wiki structure, and skills",
-		Long: `Initializes or synchronizes the local-first issue tracker environment in the target repository.
-Deploys or updates flowforge engineering/productivity skills into .agents/skills/,
-sets up <docs_dir>/agents/ rules, creates .flowforge/ configuration, and sets up the Wiki hierarchy.`,
+		Use:   "init [path]",
+		Short: "Initialize FlowForge local tracker, Wiki structure, and skills",
+		Long: `Initializes the local-first issue tracker environment in the target repository.
+Deploys flowforge engineering/productivity skills into .agents/skills/,
+sets up <docs_dir>/agents/ rules, creates .flowforge/ configuration, and sets up the Wiki hierarchy.
+
+To upgrade or re-sync an already initialized project offline, use 'flowforge sync'
+or 'flowforge upgrade --offline'.`,
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			targetDir := "."
@@ -88,7 +91,10 @@ sets up <docs_dir>/agents/ rules, creates .flowforge/ configuration, and sets up
 			}
 
 			// 5. Deploy managed assets (skills, agent docs, AGENTS.md)
-			if err := deployManagedAssets(absTarget, docsRoot); err != nil {
+			if err := deployManagedAssetsWithOptions(absTarget, docsRoot, deployAssetsOptions{
+				OverwriteCustomisableAgents: overwriteAgents,
+				Stderr:                      cmd.ErrOrStderr(),
+			}); err != nil {
 				return fmt.Errorf("deploying assets: %w", err)
 			}
 			comparison, err := verifyManagedAssets(absTarget)
@@ -119,6 +125,7 @@ sets up <docs_dir>/agents/ rules, creates .flowforge/ configuration, and sets up
 		},
 	}
 
-	cmd.Flags().BoolVarP(&initForce, "force", "f", false, "Force overwrite existing files")
+	cmd.Flags().BoolVarP(&initForce, "force", "f", false, "Accepted for compatibility; managed assets always refresh while preserving project config and custom templates")
+	cmd.Flags().BoolVar(&overwriteAgents, "overwrite-agents", false, "Overwrite project-customisable <docs_dir>/agents/ templates with bundled defaults")
 	return cmd
 }
