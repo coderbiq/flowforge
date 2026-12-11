@@ -63,6 +63,11 @@ See the design authority at [review-anti-drift-assets](../design.md#review-anti-
   - exit: 0
   - output: ? flowforge/internal/version [no test files] [head=a74dcf5] (log: .flowforge/verify-logs/review-convergence-hardening/02-anti-drift-rules-and-asset-contracts-20261212-005746.log)
   - artifact: internal/command/assets_deploy_test.go
+- [x] 6. Fix: 在 `assets/skills/flowforge-implement/SKILL.md` §3d 删去 `(or any other level-2 ##)` 括号扩展，使单节禁令严格限定为 `## Implementation note ...` 二级标题而不与 `## Blocked evidence`/`## Completion evidence` 冲突；在 `assets/skills/flowforge-review/SKILL.md` §3b 将 `record the second and any subsequent Round 0 recheck` 改为 `record every Round 0 recheck (the second and any subsequent Round 0 pass after the initial ### Round 0)` 消除首轮复验 off-by-one 歧义；同步执行 `make sync-assets` 并跑资产契约与全量回归。
+  - cmd: sh -c make sync-assets && diff -rq assets internal/command/assets && GOPROXY=https://goproxy.cn,direct go test -v ./internal/command -run 'TestConvergence|TestPackagedSkill|TestCostAware|TestAgentRules' && GOPROXY=https://goproxy.cn,direct go test ./internal/... && go vet ./cmd/... ./internal/...
+  - exit: 0
+  - output: ? flowforge/internal/version [no test files] [head=1f9f109] (log: .flowforge/verify-logs/review-convergence-hardening/02-anti-drift-rules-and-asset-contracts-20261212-010435.log)
+  - artifact: internal/command/assets/skills/flowforge-implement/SKILL.md
 
 ## Constraints
 
@@ -161,3 +166,27 @@ See the design authority at [review-anti-drift-assets](../design.md#review-anti-
   - `internal/command/assets_deploy_test.go`
   - `ff-wiki/proposals/review-convergence-hardening/issues/02-anti-drift-rules-and-asset-contracts.md`
 - **Write-set compliance**: All modifications within write set.
+
+### Fix round 1 (Change 6)
+
+- 修正 `assets/skills/flowforge-implement/SKILL.md` §3d 单节禁令范围与 `assets/skills/flowforge-review/SKILL.md` §3b Round 0 复验标题表述，执行 `make sync-assets` 并经 `flowforge verify --changes 6` 完成同步校验与全量测试。
+
+## Review rounds
+
+### Round 0
+
+- Gaps: none（missing 0 / partial 0 / contradicts 0 / unrequested 0；2 份 `.flowforge/verify-logs/` 实跑日志与 `diff -rq assets internal/command/assets` 均核实吻合）
+- Disposition: none
+- Escalated to dual axes: yes
+
+### Round 1
+
+- Fixed point: `1f9f109763922c8ee87d5eb43df049da989bf733`（diff base `a74dcf501137dac265d56722945b07af15ad8c24`）
+- Fix verification: 覆盖 Fix Change 6（写集限定为 `assets/skills/flowforge-implement/SKILL.md`、`assets/skills/flowforge-review/SKILL.md` 与 `internal/command/assets/` 同步镜像）；须实跑 `make sync-assets && diff -rq assets internal/command/assets` 与 `GOPROXY=https://goproxy.cn,direct go test -v ./internal/command -run 'TestConvergence|TestPackagedSkill|TestCostAware|TestAgentRules' && GOPROXY=https://goproxy.cn,direct go test ./internal/... && go vet ./cmd/... ./internal/...`（预期全部 exit 0）；未改动的 4 个资产与 `assets_deploy_test.go` 沿用 `1f9f109` 既有验证。
+- Standards: 0 hard violations; 2 `[Low]` judgement calls（与 Spec 两项同源：L104 过度禁止其他二级标题与 `## Blocked evidence` 矛盾；L88 Round 0 复验 off-by-one 措辞歧义）
+- Spec: 0 Critical/High/Medium; 2 `[Low]`（同上 2 处提示词措辞精确度改进）
+- Fix changes: 6（合并消除上述 2 处同源提示词自相矛盾）
+- Design returns: none
+- Repair: none
+- Deferred: none
+- Counts: 3 review invocations (Round 0 + Standards + Spec) / 1 Fix batch dispatched / 0 recurrences

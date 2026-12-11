@@ -101,7 +101,7 @@ Maintain a single `## Implementation note` section in the ticket (after the `---
 - files modified;
 - write-set compliance: "All modifications within write set" or list violations.
 
-**Single-section discipline:** a ticket carries at most one `## Implementation note` heading, always placed before `## Review rounds`. Across subsequent Fix re-verification rounds, update that single section in place or append compact `###` subsections inside it (for example `### Fix round N`); NEVER create a new `## Implementation note ...` (or any other level-2 `##`) heading after `## Review rounds`, which fragments review history and bloats the ticket past the `64 KiB` budget.
+**Single-section discipline:** a ticket carries at most one `## Implementation note` heading, always placed before `## Review rounds`. Across subsequent Fix re-verification rounds, update that single section in place or append compact `###` subsections inside it (for example `### Fix round N`); NEVER create a new `## Implementation note ...` level-2 heading after `## Review rounds`, which fragments review history and bloats the ticket past the `64 KiB` budget.
 
 Record only what this round actually produced: real results, the differential or deviation that mattered, and unfinished items. Already-verified facts stay where they are verified; cite them instead of copying the ticket, its Constraints, or its scenarios.
 
