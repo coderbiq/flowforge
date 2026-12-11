@@ -1068,3 +1068,168 @@ func TestConvergenceAndPlainCommsContracts(t *testing.T) {
 		}
 	}
 }
+
+// TestConvergenceHardeningAntiDriftContracts pins the anti-drift, Round 0
+// recheck scope lock, narrowed [Medium] definition, dual-track convergence
+// caps, 64 KiB ticket budget, verify exit code 5, and single-section
+// Implementation note rules across the six managed assets.
+func TestConvergenceHardeningAntiDriftContracts(t *testing.T) {
+	cutSection := func(t *testing.T, body, start, end, where string) string {
+		t.Helper()
+		_, rest, found := strings.Cut(body, start)
+		if !found {
+			t.Fatalf("%s missing section start %q", where, start)
+		}
+		if end != "" {
+			rest, _, found = strings.Cut(rest, end)
+			if !found {
+				t.Fatalf("%s missing section boundary %q after %q", where, end, start)
+			}
+		}
+		return strings.Join(strings.Fields(rest), " ")
+	}
+
+	assertClauses := func(t *testing.T, haystack, where string, clauses []struct{ phrase, rule string }) {
+		t.Helper()
+		for _, c := range clauses {
+			if !strings.Contains(haystack, c.phrase) {
+				t.Errorf("%s missing clause %q (%s)", where, c.phrase, c.rule)
+			}
+		}
+	}
+
+	t.Run("flowforge-review/SKILL.md", func(t *testing.T) {
+		body := readSkillBody(t, filepath.Join("flowforge-review", "SKILL.md"))
+
+		round0 := cutSection(t, body, "### 3b. Round 0:", "### 4. Dispatch both axes in parallel", "flowforge-review/SKILL.md")
+		assertClauses(t, round0, "flowforge-review/SKILL.md §3b", []struct{ phrase, rule string }{
+			{"Spec-clause anchoring", "anchor findings to literal specification clauses"},
+			{"RFC/protocol edge-case details outside those specification clauses", "forbid external-standard creep in Round 0"},
+			{"MUST NOT be marked as Round 0 `partial`", "prevent bouncing external edge cases as Round 0 partial"},
+			{"concrete security vulnerability, data-corruption, or real runtime failure counterexample", "require a concrete failure counterexample to block"},
+			{"`[Low]` / `- Deferred:`", "route unrequested external edge cases to Low/Deferred"},
+			{"Recheck scope lock", "lock Round 0 recheck scope"},
+			{"### Round 0 (recheck N)", "standardize Round 0 recheck heading format"},
+			{"verifying whether the previous round's listed gaps are closed", "limit Round 0 recheck to closing prior gaps"},
+			{"never escalate new lexical, stylistic, or scope standards", "forbid escalating new standards during recheck"},
+			{"Round 0 recheck cap", "enforce default Round 0 recheck cap"},
+			{"review.max_round0_rechecks", "name the Round 0 recheck config key"},
+			{"round0-recheck-cap", "align with CLI round0-recheck-cap gap"},
+		})
+
+		aggregate := cutSection(t, body, "### 5. Aggregate", "### 6. Fix planning", "flowforge-review/SKILL.md")
+		assertClauses(t, aggregate, "flowforge-review/SKILL.md §5", []struct{ phrase, rule string }{
+			{"**[Medium]** (functional or boundary defect affecting a declared acceptance scenario or contract boundary)", "narrow [Medium] to declared acceptance scenarios or contract boundaries"},
+			{"External-standard/RFC edge cases and defensive preferences not requested by the specification", "classify out-of-spec defensive edge cases as [Low]"},
+			{"belong in **[Low]**", "route out-of-spec defensive edge cases to [Low]"},
+		})
+
+		fixPlanning := cutSection(t, body, "### 6. Fix planning", "### 7. Return", "flowforge-review/SKILL.md")
+		assertClauses(t, fixPlanning, "flowforge-review/SKILL.md §6", []struct{ phrase, rule string }{
+			{"round0-recheck-cap", "reference Round 0 recheck cap in Fix planning"},
+			{"review.max_round0_rechecks", "name Round 0 recheck config key in Fix planning"},
+			{"fix-change-cap", "reference Fix Change hard cap"},
+			{"review.max_fix_changes_hard", "name Fix Change hard-cap config key"},
+			{"exit code `5`", "document flowforge verify exit code 5 interception"},
+			{"### Round 0 (recheck N)", "include Round 0 recheck entry in Review rounds template"},
+			{"64 KiB", "document 64 KiB active ticket bloat threshold"},
+		})
+	})
+
+	for _, name := range []string{"flowforge-reviewer.md", "flowforge-reviewer-lite.md"} {
+		t.Run("subagents/"+name, func(t *testing.T) {
+			body := readFileString(t, filepath.Join("..", "..", "assets", "subagents", name))
+			sev := cutSection(t, body, "## Severity labels", "## Workflow Position", "assets/subagents/"+name)
+			assertClauses(t, sev, "assets/subagents/"+name+" ## Severity labels", []struct{ phrase, rule string }{
+				{"`[Medium]` (functional or boundary defect affecting a declared acceptance scenario or contract boundary)", "narrow [Medium] definition"},
+				{"external-standard or RFC edge-case details outside the specification", "forbid external-standard creep"},
+				{"concrete security vulnerability, data-corruption, or real runtime failure counterexample", "require concrete failure counterexample"},
+				{"MUST NOT be up-labeled to `[Medium]` or `[High]`", "forbid up-labeling out-of-spec edge cases"},
+				{"`- Deferred:`", "route out-of-spec edge cases for main-session deferral"},
+			})
+		})
+	}
+
+	t.Run("flowforge-implement/SKILL.md", func(t *testing.T) {
+		body := readSkillBody(t, filepath.Join("flowforge-implement", "SKILL.md"))
+
+		selfCheck := cutSection(t, body, "#### 3b. Mechanical self-check", "#### 3c. Check off completed Changes", "flowforge-implement/SKILL.md")
+		assertClauses(t, selfCheck, "flowforge-implement/SKILL.md §3b", []struct{ phrase, rule string }{
+			{"exit code `5`", "document verify exit code 5 convergence cap gate"},
+			{"review-round-cap", "list review-round-cap among convergence hard caps"},
+			{"round0-recheck-cap", "list round0-recheck-cap among convergence hard caps"},
+			{"fix-change-cap", "list fix-change-cap among convergence hard caps"},
+			{"STATUS: BLOCKED", "stop and escalate on exit code 5"},
+			{"64 KiB", "document 64 KiB active ticket size threshold"},
+			{"review.max_ticket_bytes", "name ticket byte threshold config key"},
+			{"256 KiB", "retain 256 KiB non-ticket proposal file threshold"},
+			{"review.max_fix_changes_hard", "name Fix hard-cap config key"},
+		})
+
+		implNote := cutSection(t, body, "#### 3d. Write Implementation note", "#### 3e. Stop", "flowforge-implement/SKILL.md")
+		assertClauses(t, implNote, "flowforge-implement/SKILL.md §3d", []struct{ phrase, rule string }{
+			{"Single-section discipline", "establish single Implementation note discipline"},
+			{"at most one `## Implementation note` heading", "limit each ticket to one Implementation note heading"},
+			{"before `## Review rounds`", "place Implementation note strictly before Review rounds"},
+			{"append compact `###` subsections inside it", "require ### subsections for multi-round Fix notes"},
+			{"NEVER create a new `## Implementation note ...`", "forbid new level-2 Implementation note headings after Review rounds"},
+			{"64 KiB", "tie single-section compactness to the 64 KiB ticket budget"},
+		})
+	})
+
+	t.Run("skills/_shared/ARTIFACT-CONTRACT.md", func(t *testing.T) {
+		body := strings.Join(strings.Fields(readSkillBody(t, filepath.Join("_shared", "ARTIFACT-CONTRACT.md"))), " ")
+		assertClauses(t, body, "assets/skills/_shared/ARTIFACT-CONTRACT.md", []struct{ phrase, rule string }{
+			{"exactly one `## Implementation note` section per ticket", "single Implementation note section rule"},
+			{"strictly before `## Review rounds`", "Implementation note placement before Review rounds"},
+			{"never create a new `## Implementation note ...` level-2 heading after `## Review rounds`", "forbid post-Review-rounds level-2 Implementation note"},
+			{"round0-recheck-cap", "document Round 0 recheck cap"},
+			{"review.max_round0_rechecks", "name Round 0 recheck config key"},
+			{"fix-change-cap", "document Fix Change hard cap"},
+			{"review.max_fix_changes_hard", "name Fix Change hard-cap config key"},
+			{"`review-round-cap`, `round0-recheck-cap`, `fix-change-sprawl`, `fix-change-cap`", "exempt all four convergence diagnostics for pending-verify"},
+			{"exit code `5`", "document flowforge verify exit code 5"},
+			{"64 KiB", "document 64 KiB ticket bloat threshold"},
+			{"review.max_ticket_bytes", "name ticket size budget config key"},
+			{"256 KiB", "retain 256 KiB non-ticket file threshold"},
+			{"target: cli-convergence-gates", "document exact convergence waiver target"},
+		})
+	})
+
+	t.Run("agents/issue-tracker.md", func(t *testing.T) {
+		body := strings.Join(strings.Fields(readFileString(t, filepath.Join("..", "..", "assets", "agents", "issue-tracker.md"))), " ")
+		assertClauses(t, body, "assets/agents/issue-tracker.md", []struct{ phrase, rule string }{
+			{"single `## Implementation note`", "single Implementation note discipline in Tier 3"},
+			{"never creating a new `## Implementation note ...` level-2 heading after `## Review rounds`", "forbid post-Review-rounds level-2 Implementation note"},
+			{"exempt from `review-round-cap`, `round0-recheck-cap`, `fix-change-sprawl`, and `fix-change-cap`", "exempt all four convergence diagnostics for pending-verify"},
+			{"exit code `5`", "document flowforge verify exit code 5"},
+			{"round0-recheck-cap", "document round0-recheck-cap diagnostic"},
+			{"review.max_round0_rechecks", "name Round 0 recheck config key"},
+			{"diagnostic: round0-recheck-cap, target: cli-convergence-gates", "document exact waiver for round0-recheck-cap"},
+			{"fix-change-cap", "document fix-change-cap diagnostic"},
+			{"review.max_fix_changes_hard", "name Fix hard-cap config key"},
+			{"diagnostic: fix-change-cap, target: cli-convergence-gates", "document exact waiver for fix-change-cap"},
+			{"review.max_ticket_bytes", "name ticket size budget config key"},
+			{"64 KiB", "document 64 KiB active ticket threshold"},
+			{"256 KiB", "retain 256 KiB non-ticket proposal file threshold"},
+		})
+	})
+
+	// Ensure managed assets never leak repository-specific multi-host topology,
+	// local machine paths, or Repo IDs.
+	for _, rel := range []string{
+		"skills/flowforge-review/SKILL.md",
+		"skills/flowforge-implement/SKILL.md",
+		"skills/_shared/ARTIFACT-CONTRACT.md",
+		"agents/issue-tracker.md",
+		"subagents/flowforge-reviewer.md",
+		"subagents/flowforge-reviewer-lite.md",
+	} {
+		body := readFileString(t, filepath.Join("..", "..", "assets", filepath.FromSlash(rel)))
+		for _, forbidden := range []string{"MacBook", "10.11.12.20", "/Users/", "/vol3/", "410de0de-", "362ff5b9-"} {
+			if strings.Contains(body, forbidden) {
+				t.Errorf("assets/%s must not contain repo-specific topology/path/id %q", rel, forbidden)
+			}
+		}
+	}
+}

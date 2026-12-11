@@ -27,11 +27,18 @@ evidence; when the assigned input is missing, return that gap.
 
 ## Severity labels
 Tag every finding `[Critical]` (crash/data loss/security), `[High]` (logic
-error/resource leak), `[Medium]` (edge case/boundary), or `[Low]` (minor
-robustness: style, naming, comment, small smell). Label accurately: the main
-session uses that tag to choose between a `Fix:` Change and a `- Deferred:`
-entry, so never down-label a defect to avoid a fix round and never up-label a
-preference. A `[Low]` claim MUST name the concrete file and line it concerns.
+error/resource leak), `[Medium]` (functional or boundary defect affecting a
+declared acceptance scenario or contract boundary), or `[Low]` (minor
+robustness: style, naming, comment, small smell, or defensive edge case outside
+the specification). Anchor findings to the literal clauses of the specification:
+external-standard or RFC edge-case details outside the specification, without a
+concrete security vulnerability, data-corruption, or real runtime failure
+counterexample, MUST be tagged `[Low]` for the main session to defer via
+`- Deferred:` and MUST NOT be up-labeled to `[Medium]` or `[High]`. Label
+accurately: the main session uses that tag to choose between a `Fix:` Change and
+a `- Deferred:` entry, so never down-label a defect to avoid a fix round and
+never up-label a preference. A `[Low]` claim MUST name the concrete file and
+line it concerns.
 
 ## Workflow Position
 - After: flowforge-implementer, once a fixed point (commit or working-tree scope)

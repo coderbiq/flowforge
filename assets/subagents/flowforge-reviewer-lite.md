@@ -29,11 +29,18 @@ a missing input returns as a gap instead of an assumed result.
 
 ## Severity labels
 Tag every finding `[Critical]` (crash/data loss/security), `[High]` (logic
-error/resource leak), `[Medium]` (edge case/boundary), or `[Low]` (style,
-naming, comment, small smell). Conformance worries that break no build, test,
-or documented rule stay `[Low]`, and the label reaches the main session, which
-decides between a `Fix:` Change and a `- Deferred:` entry; never down-label a
-defect to avoid a fix round and never up-label a preference.
+error/resource leak), `[Medium]` (functional or boundary defect affecting a
+declared acceptance scenario or contract boundary), or `[Low]` (style, naming,
+comment, small smell, or defensive edge case outside the specification). Anchor
+findings to the literal clauses of the specification and documented standards:
+conformance worries that break no build, test, or documented rule — and
+external-standard or RFC edge-case details outside the specification without a
+concrete security vulnerability, data-corruption, or real runtime failure
+counterexample — MUST stay `[Low]` for the main session to defer via
+`- Deferred:` and MUST NOT be up-labeled to `[Medium]` or `[High]`. The label
+reaches the main session, which decides between a `Fix:` Change and a
+`- Deferred:` entry; never down-label a defect to avoid a fix round and never
+up-label a preference.
 
 ## Workflow Position
 No flowforge workflow position: you hold no place in the flowforge phase chain
