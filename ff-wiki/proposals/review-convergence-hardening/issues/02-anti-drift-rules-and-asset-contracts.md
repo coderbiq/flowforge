@@ -1,0 +1,115 @@
+---
+flowforge:
+  schema: 1
+  role: ticket
+  consumes:
+    requirements:
+      review-convergence-hardening-requirements: 1
+    design:
+      review-anti-drift-assets: 1
+---
+
+# 02: 受管资产反目标漂移、复验范围锁、单节纪律与契约测试
+
+**Blocked by:** None
+**Status:** open
+**Mode:** lightweight
+
+## Delivery
+
+在受管审查与实现 Skill、Subagent 与共享文档合同中补齐原文条款锚定（反外部标准蔓延）、Round 0 复验范围锁与上限、收窄后的 `[Medium]` 严重度定义、单节 `## Implementation note` 纪律，以及 `round0-recheck-cap`、`fix-change-cap`、`64 KiB` 单票预算与 `flowforge verify` 退出码 `5` 文档说明；同步内嵌资产并用子句级契约测试锁定全部新增规则。
+
+## Design context
+
+本票仅修改 `assets/` 受管文档、同步后的 `internal/command/assets/` 及 `internal/command/assets_deploy_test.go`，与票 01 的 Go 业务代码写集完全正交，可独立并行交付。更新时须完整保留 `TestConvergenceAndPlainCommsContracts`、`TestCostAwareContinuousDeliveryContracts` 与 `TestPackagedSkillPointersResolve` 已锁定的既有条款与锚点。
+
+See the design authority at [review-anti-drift-assets](../design.md#review-anti-drift-assets) and requirements at [requirements.md](../requirements.md#review-convergence-hardening-requirements).
+
+## Touch points
+
+- `assets/skills/flowforge-review/SKILL.md` — §3b Round 0 复验范围锁/原文锚定/2 次上限与 `### Round 0 (recheck N)`、§5 收窄 `[Medium]` 定义、§6 `round0-recheck-cap` / `fix-change-cap` / `verify` 退出码 `5`
+- `assets/subagents/flowforge-reviewer.md` — `## Severity labels` 同步收窄 `[Medium]` 定义与外部标准/RFC 原文锚定禁令
+- `assets/subagents/flowforge-reviewer-lite.md` — `## Severity labels` 同步收窄 `[Medium]` 定义与原文锚定禁令
+- `assets/skills/flowforge-implement/SKILL.md` — §3b 补充退出码 `5`、64 KiB 单票阈值与 `fix-change-cap`；§3d 确立单一 `## Implementation note`（位于 `## Review rounds` 之前）及 `###` 子节追加纪律
+- `assets/skills/_shared/ARTIFACT-CONTRACT.md` — 同步双轨轮次上限、两级 Fix 上限、64 KiB/256 KiB 分轨体积、退出码 `5`、`pending-verify` 豁免与单节 `Implementation note` 规则
+- `assets/agents/issue-tracker.md` — 同步 `### Review convergence and anti-bloat diagnostics` 新诊断码、阈值、精确 waiver 写法与退出码 `5`
+- `internal/command/assets/` — `make sync-assets` 同步镜像
+- `internal/command/assets_deploy_test.go` — 新增子句级契约测试锁定全部新增反漂移与硬门禁条款
+
+## Changes
+
+- [ ] 1. 更新 `assets/skills/flowforge-review/SKILL.md`：在 §3b 加入 Round 0 复验范围锁（第 2 次及以后复验记为 `### Round 0 (recheck N)`，只核对上轮缺口关闭与回归，禁止升格新标准）、原文条款锚定（规格外外部标准/RFC 边角无安全/数据损坏/真实故障反例时不得标为 Round 0 `partial`，转 `[Low]` / `- Deferred:`）与 Round 0 复验默认 2 次上限（对齐 `round0-recheck-cap`）；在 §5 收窄 `[Medium]` 定义为影响已声明验收场景或契约边界的功能/边界缺陷并将规格外防御性边角归 `[Low]`；在 §6 同步 `round0-recheck-cap`、`fix-change-cap`（>10 阻断）、`flowforge verify` 退出码 `5` 与 `### Round 0 (recheck N)` 模板，保留既有被测试锁定的全部短语。
+- [ ] 2. 更新 `assets/subagents/flowforge-reviewer.md` 与 `assets/subagents/flowforge-reviewer-lite.md` 的 `## Severity labels` 小节：同步收窄 `[Medium]` 定义并明确规格外外部标准/RFC 边角细节在无具体安全/数据损坏/故障反例时必须标 `[Low]` 供主会话延期，不得上调为 `[Medium]`/`[High]`。
+- [ ] 3. 更新 `assets/skills/flowforge-implement/SKILL.md`：在 §3b 补充 `flowforge verify` 退出码 `5`（命中未豁免收敛硬上限 `review-round-cap` / `round0-recheck-cap` / `fix-change-cap` 时立即停止并返回 `STATUS: BLOCKED` 交主会话裁决）、单票 `64 KiB`（`review.max_ticket_bytes`）与非票面 `256 KiB` 阈值及 `fix-change-cap`（>10）说明；在 §3d 确立单节 `## Implementation note` 纪律（整票仅在 `## Review rounds` 之前维护一个 `## Implementation note`，多轮 Fix 回验只更新或追加紧凑的 `###` 子节，严禁在 `## Review rounds` 之后新建 `## Implementation note ...` 二级标题）。
+- [ ] 4. 更新 `assets/skills/_shared/ARTIFACT-CONTRACT.md` 与 `assets/agents/issue-tracker.md`：同步双轨上限（`review-round-cap` + `round0-recheck-cap`）、Fix 两级阶梯（`fix-change-sprawl` >5 警告 + `fix-change-cap` >10 阻断）、单票 `64 KiB` / 非票面 `256 KiB` 体积阈值、`flowforge verify` 退出码 `5`、`pending-verify` 豁免列表、精确 waiver 写法（`target: cli-convergence-gates`）及单节 `## Implementation note` 放置规则。
+- [ ] 5. 执行 `make sync-assets` 同步 `assets/` 到 `internal/command/assets/`，并在 `internal/command/assets_deploy_test.go` 新增 `TestConvergenceHardeningAntiDriftContracts`（保留既有 `TestConvergenceAndPlainCommsContracts` 零破坏），子句级断言 Round 0 复验范围锁、原文条款锚定、收窄 `[Medium]` 定义、`round0-recheck-cap`、`fix-change-cap`、`64 KiB`、`exit code 5` 及单节 `## Implementation note` 纪律。
+
+## Constraints
+
+- must not 修改 Issue Schema 头规范或破坏现有 CLI 参数签名与既有 `0/1/2/3/4` 退出码语义 — [AGENTS.md](../../../../AGENTS.md#boundaries)
+- must not 在 `assets/` 中写入本仓库专用的双机拓扑、本机路径或 Repo ID — [AGENTS.md](../../../../AGENTS.md#boundaries)
+- must 修改 `assets/` 后同步 `internal/command/assets/`（`make sync-assets`）并保证 `go test ./internal/...` 全绿 — [AGENTS.md](../../../../AGENTS.md#commands)
+- must 保持 `check` 与 `frontier` 默认紧凑输出满足 `MaxAgentOutputBytes = 16KB` 预算锁定约束 — [output_budget.go](../../../../internal/command/output_budget.go)
+- must 保留 `TestConvergenceAndPlainCommsContracts`、`TestCostAwareContinuousDeliveryContracts` 与 `TestPackagedSkillPointersResolve` 锁定的既有受管资产条款与锚点指针 — [assets_deploy_test.go](../../../../internal/command/assets_deploy_test.go)
+- Write set: `assets/skills/flowforge-review/SKILL.md`, `assets/skills/flowforge-implement/SKILL.md`, `assets/skills/_shared/ARTIFACT-CONTRACT.md`, `assets/agents/issue-tracker.md`, `assets/subagents/flowforge-reviewer.md`, `assets/subagents/flowforge-reviewer-lite.md`, `internal/command/assets/`, `internal/command/assets_deploy_test.go`
+
+## Done and verify
+
+- 内嵌资产镜像完全一致：`make sync-assets && diff -rq assets internal/command/assets` — 退出码 0、零差异。
+- 受管资产契约与指针测试通过：`GOPROXY=https://goproxy.cn,direct go test -v ./internal/command -run "TestConvergence|TestPackagedSkill|TestCostAware|TestAgentRules"` — 0 失败。
+- 全量回归与静态检查通过：`GOPROXY=https://goproxy.cn,direct go test ./internal/... && go vet ./cmd/... ./internal/...` — 0 失败。
+
+### Verification schedule
+
+本票 5 项 Changes 组成 1 个连续实现组：完成全部文档编辑、执行 `make sync-assets` 并补齐 `assets_deploy_test.go` 后，在组末集中运行上述三条验收命令，结果一并记录在 `## Implementation note`。
+
+---
+
+## Execution detail
+
+### Verified contracts
+
+- `assets/skills/flowforge-review/SKILL.md`：
+  - §3b（L78-90）定义 Round 0 审计、输出分类与进入双轴条件；
+  - §5（L111-120）定义 `## Standards`/`## Spec` 汇总与 `[Critical]`/`[High]`/`[Medium]`/`[Low]` 严重度标签（L115 当前写 `**[Medium]** (edge case/boundary)`）；
+  - §6（L121-198）定义 Fix planning、非阻塞 `[Low]` 收敛规则（L150-156）与 Review rounds 模板（L160-179）。
+- `assets/subagents/flowforge-reviewer.md:28-35` 与 `assets/subagents/flowforge-reviewer-lite.md:30-37`：均含 `## Severity labels` 小节，当前将 `[Medium]` 写为 `(edge case/boundary)`。
+- `assets/skills/flowforge-implement/SKILL.md`：
+  - §3b（L73-90）定义 `flowforge verify` 退出码（L83 当前列出 `1`/`2`/`3`/`4`）与防验证膨胀红线（L85 当前写 `256 KiB` 与 `fix-change-sprawl`）；
+  - §3d（L95-105）定义 `## Implementation note` 写作要求（L97 当前仅写 `(after the --- separator, before Review rounds if present)`，未明文禁止多轮 Fix 追加新二级标题）。
+- `assets/skills/_shared/ARTIFACT-CONTRACT.md`：
+  - L84-85 定义 `Implementation note` 与 `Review rounds` 角色；
+  - L99 定义非阻塞 `[Low]` 收敛与 `review-round-cap`；
+  - L116 定义 `pending-verify` 对收敛诊断的豁免；
+  - L128 定义 `flowforge verify` 退出码 `1`/`2`/`3`/`4`。
+- `assets/agents/issue-tracker.md`：
+  - L46 定义 `pending-verify` 对收敛诊断的豁免；
+  - L50 定义 `flowforge verify` 写集守卫与退出码 `4`；
+  - L87-95 定义 `### Review convergence and anti-bloat diagnostics`（含 `review-round-cap`、`fix-change-sprawl`、`verification-artifact-bloat` 与精确 waiver `target: cli-convergence-gates`）。
+- `Makefile:15-17`：`sync-assets` 目标执行 `rm -rf internal/command/assets && cp -R assets internal/command/assets`。
+- `internal/command/assets_deploy_test.go:1003-1070`：`TestConvergenceAndPlainCommsContracts` 锁定了 `flowforge-review/SKILL.md` 的 `**Round 1**`、`**Round 2 and later**`、`**Round cap**`、`one-line reason`、`- Deferred:`、`**If zero blocking findings` 等短语，以及 6 个资产文件的既有子句（修改时必须保留）。
+
+### Execution scenarios
+
+- **受管文档子句完备**：6 个受管资产文件全部包含设计权威要求的新条款（原文条款锚定、Round 0 复验范围锁与 2 次上限、`### Round 0 (recheck N)`、收窄 `[Medium]` 定义、`round0-recheck-cap`、`fix-change-cap`、单票 `64 KiB` / 非票面 `256 KiB`、`flowforge verify` 退出码 `5`、单节 `## Implementation note` 纪律），且不引入任何本仓双机拓扑/本机路径/Repo ID。
+- **内嵌资产同步一致**：执行 `make sync-assets` 后 `diff -rq assets internal/command/assets` 返回退出码 `0` 且无任何差异。
+- **既有与新增契约测试全绿**：`TestConvergenceAndPlainCommsContracts`、`TestCostAwareContinuousDeliveryContracts`、`TestPackagedSkillPointersResolve` 与新增 `TestConvergenceHardeningAntiDriftContracts` 全部通过；删掉任一新增核心条款都会导致新增契约测试失败。
+
+### Expected tests
+
+- `internal/command/assets_deploy_test.go`：新增 `TestConvergenceHardeningAntiDriftContracts(t *testing.T)`，子句级验证：
+  - `assets/skills/flowforge-review/SKILL.md` 含 Round 0 复验范围锁、原文条款锚定（外部标准/RFC 边角需具体安全/数据损坏/故障反例否则归 `[Low]`）、`round0-recheck-cap`、`### Round 0 (recheck N)`、收窄 `[Medium]` 定义、`fix-change-cap` 与 `exit code 5`（或 `exit 5`）；
+  - `assets/subagents/flowforge-reviewer.md` 与 `assets/subagents/flowforge-reviewer-lite.md` 含收窄 `[Medium]` 定义与外部标准/RFC 原文条款锚定要求；
+  - `assets/skills/flowforge-implement/SKILL.md` 含退出码 `5`、`round0-recheck-cap`、`fix-change-cap`、`64 KiB` 单票预算及单节 `## Implementation note` 纪律（禁止在 `## Review rounds` 后新建 `## Implementation note` 二级标题）；
+  - `assets/skills/_shared/ARTIFACT-CONTRACT.md` 与 `assets/agents/issue-tracker.md` 含 `round0-recheck-cap`、`fix-change-cap`、`64 KiB`、退出码 `5` 与单节 `## Implementation note` 说明。
+- 全量既有资产与包回归：`TestConvergence|TestPackagedSkill|TestCostAware|TestAgentRules` 与 `go test ./internal/... && go vet ./cmd/... ./internal/...` 全部通过。
+
+### Generated artifacts
+
+- 生产者：`assets/` 下 6 个受管 Markdown 文件 → 同步命令：`make sync-assets` → 产物：`internal/command/assets/` 全量镜像 → 消费者：`internal/command/embed.go`（`//go:embed`）与 `internal/command/assets_deploy_test.go`。验收断言：`diff -rq assets internal/command/assets` 退出码 `0` 且无输出。
+
+### Conventions
+
+- must 主输出写往 `cmd.OutOrStdout()` / `stdout`，诊断、警告与错误写往 `cmd.ErrOrStderr()` / `stderr` — [root.go](../../../../internal/command/root.go)
+- 所有受管 `assets/` 文件使用英文撰写以与既有资产保持一致，严禁写入本仓主机拓扑（MacBook/NUC）、本机绝对路径或 Repo ID。
+- 修改 `assets/skills/flowforge-review/SKILL.md`、`ARTIFACT-CONTRACT.md`、`flowforge-implement/SKILL.md`、`issue-tracker.md`、`flowforge-reviewer*.md` 时，保留 `TestConvergenceAndPlainCommsContracts`、`TestCostAwareContinuousDeliveryContracts` 与 `TestPackagedSkillPointersResolve` 断言的所有既有短语与相对锚点。
