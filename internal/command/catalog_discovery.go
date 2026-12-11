@@ -8,6 +8,27 @@ import (
 	"flowforge/internal/tracker"
 )
 
+// trackerOptionsFromConfig translates loaded project configuration into
+// tracker.Options so `check`, `frontier`, and `verify` share one threshold
+// projection with identical zero-value fallbacks.
+func trackerOptionsFromConfig(cfg *config.Config) tracker.Options {
+	if cfg == nil {
+		return tracker.Options{}
+	}
+	return tracker.Options{
+		ExemptProposals:          cfg.Evidence.ExemptProposals,
+		StandardsExemptProposals: cfg.Standards.ExemptProposals,
+		JournalMigrated:          cfg.Journal.Migrated,
+		MaxReviewRounds:          cfg.Review.MaxRounds,
+		MaxRound0Rechecks:        cfg.Review.MaxRound0Rechecks,
+		MaxFixChanges:            cfg.Review.MaxFixChanges,
+		MaxFixChangesHard:        cfg.Review.MaxFixChangesHard,
+		MaxArtifactBytes:         cfg.Review.MaxArtifactBytes,
+		MaxTicketBytes:           cfg.Review.MaxTicketBytes,
+		MaxActiveTickets:         cfg.Plan.MaxActiveTickets,
+	}
+}
+
 // discoverProposalCatalog discovers proposal artifacts for a scan directory,
 // applying project-level evidence exemptions when a FlowForge project config
 // is discoverable. The project root is resolved from the scanned directory
@@ -19,13 +40,7 @@ func discoverProposalCatalog(dir string) (*tracker.Catalog, error) {
 	opts := tracker.Options{}
 	if projectRoot, err := config.FindProjectRoot(dir); err == nil {
 		if cfg, err := config.Load(projectRoot); err == nil {
-			opts.ExemptProposals = cfg.Evidence.ExemptProposals
-			opts.StandardsExemptProposals = cfg.Standards.ExemptProposals
-			opts.JournalMigrated = cfg.Journal.Migrated
-			opts.MaxReviewRounds = cfg.Review.MaxRounds
-			opts.MaxFixChanges = cfg.Review.MaxFixChanges
-			opts.MaxArtifactBytes = cfg.Review.MaxArtifactBytes
-			opts.MaxActiveTickets = cfg.Plan.MaxActiveTickets
+			opts = trackerOptionsFromConfig(cfg)
 		} else if !os.IsNotExist(err) {
 			fmt.Fprintf(os.Stderr, "warning: loading %s: %v (evidence exemptions ignored)\n", config.ConfigPath(projectRoot), err)
 		}

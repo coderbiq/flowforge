@@ -42,11 +42,31 @@ See the design authority at [cli-convergence-hardening](../design.md#cli-converg
 
 ## Changes
 
-- [ ] 1. 在 `internal/config/config.go` 的 `ReviewConfig` 新增 `MaxRound0Rechecks int`（`yaml:"max_round0_rechecks,omitempty" mapstructure:"max_round0_rechecks"`）、`MaxFixChangesHard int`（`yaml:"max_fix_changes_hard,omitempty" mapstructure:"max_fix_changes_hard"`）与 `MaxTicketBytes int64`（`yaml:"max_ticket_bytes,omitempty" mapstructure:"max_ticket_bytes"`）；在 `internal/config/config_test.go` 扩展 `TestReviewConfigLoadSave` 覆盖新字段的 `Load`/`Save` 往返保真与未配置零值行为。
-- [ ] 2. 在 `internal/tracker/catalog.go` 新增 `DiagnosticRound0RecheckCap DiagnosticCode = "round0-recheck-cap"` 与 `DiagnosticFixChangeCap DiagnosticCode = "fix-change-cap"`；在 `internal/tracker/catalog_evidence.go` 的 `Options` 新增 `MaxRound0Rechecks int`、`MaxFixChangesHard int` 与 `MaxTicketBytes int64`。
-- [ ] 3. 在 `internal/tracker/catalog_convergence.go` 新增默认常量 `DefaultMaxRound0Rechecks = 2`、`DefaultMaxFixChangesHard = 10`、`DefaultMaxTicketBytes int64 = 64 * 1024`，实现 `reviewRoundsTail`（自首个 `## Review rounds` 至 `## Completion evidence` 或 EOF，并过滤围栏代码块行），改造 `discoverConvergenceDiagnostics` 为双轨轮次（`review-round-cap` + `round0-recheck-cap` 含 `roundCount == 0` 守卫）与两级 Fix 门禁（`fix-change-sprawl` warning + `fix-change-cap` gap，当仅配置 `max_fix_changes > 10` 时默认硬上限自动对齐为不低于 `max_fix_changes`），改造 `discoverProposalBloatDiagnostics` 对 `issues/*.md` 应用 `maxTicketBytes`、对其余活跃文件应用 `maxArtifactBytes`，并新增 `CheckTicketConvergenceCaps(ticketPath string, opts Options) ([]Diagnostic, error)` 复用 `discoverArtifact` 与精确 waiver 过滤逻辑。
-- [ ] 4. 在 `internal/command/catalog_discovery.go` 提取 `trackerOptionsFromConfig(cfg *config.Config) tracker.Options` 透传全部 `cfg.Review` 字段；在 `internal/command/exit_error.go` 新增 `exitCodeConvergenceCap = 5`；在 `internal/command/verify.go` 的 `verifyOutput` 新增 `ConvergenceGaps []string`（`json:"convergence_gaps,omitempty"`），在 `runVerify` 完成参数与 Change 编号校验之后、`InspectWorkspace` 与熔断器读写之前加载配置并调用 `tracker.CheckTicketConvergenceCaps`，命中未豁免硬上限时拒绝执行外部命令、不修改票面、不触碰熔断器、输出 stderr 解除指引与 JSON 结构化拒绝并返回退出码 `5`，同步更新 `newVerifyCmd` 的 `Long` 退出码说明。
-- [ ] 5. 补充并通过全部单元与集成测试：`internal/tracker/catalog_convergence_test.go`（交错 `## Implementation note` 抗截断、代码块不误判、`round0-recheck-cap` 含 `roundCount == 0` 守卫、`fix-change-cap` 与警告分离、精确 waiver 与 `*` 拒绝、64 KiB/256 KiB 分轨与 `closed/` 跳过、`CheckTicketConvergenceCaps`）、`internal/command/catalog_discovery_test.go`、`internal/command/frontier_test.go`（两项新 `gap` 归入 `GAPS` 且不破 16KB 预算）与 `internal/command/verify_test.go`（未豁免硬上限退出码 `5` 且零执行/零写票/零动熔断器、精确 waiver 放行）。
+- [x] 1. 在 `internal/config/config.go` 的 `ReviewConfig` 新增 `MaxRound0Rechecks int`（`yaml:"max_round0_rechecks,omitempty" mapstructure:"max_round0_rechecks"`）、`MaxFixChangesHard int`（`yaml:"max_fix_changes_hard,omitempty" mapstructure:"max_fix_changes_hard"`）与 `MaxTicketBytes int64`（`yaml:"max_ticket_bytes,omitempty" mapstructure:"max_ticket_bytes"`）；在 `internal/config/config_test.go` 扩展 `TestReviewConfigLoadSave` 覆盖新字段的 `Load`/`Save` 往返保真与未配置零值行为。
+  - cmd: env GOPROXY=https://goproxy.cn,direct go test -v ./internal/config -run TestReviewConfig
+  - exit: 0
+  - output: ok flowforge/internal/config 0.467s [head=0a2c44c] (log: .flowforge/verify-logs/review-convergence-hardening/01-cli-convergence-hardening-and-verify-gate-20261212-004546.log)
+  - artifact: internal/config/config.go
+- [x] 2. 在 `internal/tracker/catalog.go` 新增 `DiagnosticRound0RecheckCap DiagnosticCode = "round0-recheck-cap"` 与 `DiagnosticFixChangeCap DiagnosticCode = "fix-change-cap"`；在 `internal/tracker/catalog_evidence.go` 的 `Options` 新增 `MaxRound0Rechecks int`、`MaxFixChangesHard int` 与 `MaxTicketBytes int64`。
+  - cmd: env GOPROXY=https://goproxy.cn,direct go test -v ./internal/tracker -run TestConvergence|TestProposalBloat|TestCheckTicketConvergence
+  - exit: 0
+  - output: ok flowforge/internal/tracker 0.450s [head=0a2c44c] (log: .flowforge/verify-logs/review-convergence-hardening/01-cli-convergence-hardening-and-verify-gate-20261212-004554.log)
+  - artifact: internal/tracker/catalog_convergence.go
+- [x] 3. 在 `internal/tracker/catalog_convergence.go` 新增默认常量 `DefaultMaxRound0Rechecks = 2`、`DefaultMaxFixChangesHard = 10`、`DefaultMaxTicketBytes int64 = 64 * 1024`，实现 `reviewRoundsTail`（自首个 `## Review rounds` 至 `## Completion evidence` 或 EOF，并过滤围栏代码块行），改造 `discoverConvergenceDiagnostics` 为双轨轮次（`review-round-cap` + `round0-recheck-cap` 含 `roundCount == 0` 守卫）与两级 Fix 门禁（`fix-change-sprawl` warning + `fix-change-cap` gap，当仅配置 `max_fix_changes > 10` 时默认硬上限自动对齐为不低于 `max_fix_changes`），改造 `discoverProposalBloatDiagnostics` 对 `issues/*.md` 应用 `maxTicketBytes`、对其余活跃文件应用 `maxArtifactBytes`，并新增 `CheckTicketConvergenceCaps(ticketPath string, opts Options) ([]Diagnostic, error)` 复用 `discoverArtifact` 与精确 waiver 过滤逻辑。
+  - cmd: env GOPROXY=https://goproxy.cn,direct go test -v ./internal/tracker -run TestConvergence|TestProposalBloat|TestCheckTicketConvergence
+  - exit: 0
+  - output: ok flowforge/internal/tracker 0.450s [head=0a2c44c] (log: .flowforge/verify-logs/review-convergence-hardening/01-cli-convergence-hardening-and-verify-gate-20261212-004554.log)
+  - artifact: internal/tracker/catalog_convergence.go
+- [x] 4. 在 `internal/command/catalog_discovery.go` 提取 `trackerOptionsFromConfig(cfg *config.Config) tracker.Options` 透传全部 `cfg.Review` 字段；在 `internal/command/exit_error.go` 新增 `exitCodeConvergenceCap = 5`；在 `internal/command/verify.go` 的 `verifyOutput` 新增 `ConvergenceGaps []string`（`json:"convergence_gaps,omitempty"`），在 `runVerify` 完成参数与 Change 编号校验之后、`InspectWorkspace` 与熔断器读写之前加载配置并调用 `tracker.CheckTicketConvergenceCaps`，命中未豁免硬上限时拒绝执行外部命令、不修改票面、不触碰熔断器、输出 stderr 解除指引与 JSON 结构化拒绝并返回退出码 `5`，同步更新 `newVerifyCmd` 的 `Long` 退出码说明。
+  - cmd: env GOPROXY=https://goproxy.cn,direct go test -v ./internal/command -run TestCatalogDiscovery|TestFrontier|TestVerify|TestAgentFacingChannelsWithinBudget|TestMaxAgentOutputBytesLocked
+  - exit: 0
+  - output: ok flowforge/internal/command 6.240s [head=0a2c44c] (log: .flowforge/verify-logs/review-convergence-hardening/01-cli-convergence-hardening-and-verify-gate-20261212-004605.log)
+  - artifact: internal/command/verify.go
+- [x] 5. 补充并通过全部单元与集成测试：`internal/tracker/catalog_convergence_test.go`（交错 `## Implementation note` 抗截断、代码块不误判、`round0-recheck-cap` 含 `roundCount == 0` 守卫、`fix-change-cap` 与警告分离、精确 waiver 与 `*` 拒绝、64 KiB/256 KiB 分轨与 `closed/` 跳过、`CheckTicketConvergenceCaps`）、`internal/command/catalog_discovery_test.go`、`internal/command/frontier_test.go`（两项新 `gap` 归入 `GAPS` 且不破 16KB 预算）与 `internal/command/verify_test.go`（未豁免硬上限退出码 `5` 且零执行/零写票/零动熔断器、精确 waiver 放行）。
+  - cmd: sh -c GOPROXY=https://goproxy.cn,direct go test ./internal/... && go vet ./cmd/... ./internal/...
+  - exit: 0
+  - output: ? flowforge/internal/version [no test files] [head=0a2c44c] (log: .flowforge/verify-logs/review-convergence-hardening/01-cli-convergence-hardening-and-verify-gate-20261212-004626.log)
+  - artifact: internal/command/verify_test.go
 
 ## Constraints
 
@@ -121,3 +141,27 @@ See the design authority at [cli-convergence-hardening](../design.md#cli-converg
 - must 主输出写往 `cmd.OutOrStdout()` / `stdout`，诊断、警告与错误写往 `cmd.ErrOrStderr()` / `stderr` — [root.go](../../../../internal/command/root.go)
 - `discoverProposalBloatDiagnostics` 复用 `internal/tracker/catalog.go` 的 `warning(code, path, msg)` helper 构造无 Area 警告；票级收敛诊断（`review-round-cap`、`round0-recheck-cap`、`fix-change-sprawl`、`fix-change-cap`）统一携带 `Area: convergenceArea`（`"cli-convergence-gates"`）以接入精确 waiver 匹配链。
 - 测试中运行 Go 命令统一使用 `GOPROXY=https://goproxy.cn,direct`，避免直接 `go build ./...` 触发历史归档目录内的 `.throwaway.go` 样本编译。
+
+## Implementation note
+
+### Execution confirmation
+
+- **Group & verification entry**: 单一连续实现组覆盖 Changes 1–5（`Verification schedule`）；组末依次执行 4 条 `flowforge verify` 验收命令（对应 `Done and verify` 第 1–4 项：`internal/config`、`internal/tracker`、`internal/command`、全量 `go test ./internal/... && go vet ./cmd/... ./internal/...`），紧随运行 `go run ./cmd/flowforge check --dir ff-wiki/proposals --full` 核验零新增收敛/膨胀噪音。
+- **Write set & constraints**: 严格限定修改 `Constraints` 声明的 12 个 Go 文件及本票面；不修改 `assets/`、Issue Schema 头规范、现有 CLI 参数签名及既有 `0/1/2/3/4` 退出码语义；保持 `check`/`frontier` 16KB 输出预算与既有测试契约；预设测试仅扩展/新增，不弱化既有断言；遇未定义命令、契约冲突或需设计裁决时即刻停止并记录 `## Blocked evidence` 返回 `STATUS: BLOCKED`。
+- **Exceptions**: 无（全部 5 项 Changes 均在本轮覆盖，无复用历史证据）。
+
+### Delivery summary
+
+- **Completed Changes**: 1, 2, 3, 4, 5（全部完成并经 `flowforge verify` 勾选留痕；无未完成项）。
+- **Files modified (12 Go files + ticket)**:
+  - `internal/config/config.go`, `internal/config/config_test.go`
+  - `internal/tracker/catalog.go`, `internal/tracker/catalog_evidence.go`, `internal/tracker/catalog_convergence.go`, `internal/tracker/catalog_convergence_test.go`
+  - `internal/command/catalog_discovery.go`, `internal/command/catalog_discovery_test.go`, `internal/command/exit_error.go`, `internal/command/verify.go`, `internal/command/verify_test.go`, `internal/command/frontier_test.go`
+  - `ff-wiki/proposals/review-convergence-hardening/issues/01-cli-convergence-hardening-and-verify-gate.md`
+- **Write-set compliance**: All modifications within write set（未触碰 `assets/` 或其他任何文件）。
+- **Verification runs (group 1, baseline `head=0a2c44c`)**:
+  1. Change 1 — `env GOPROXY=https://goproxy.cn,direct go test -v ./internal/config -run TestReviewConfig`: exit `0` (`ok flowforge/internal/config 0.467s`, log `.flowforge/verify-logs/review-convergence-hardening/01-cli-convergence-hardening-and-verify-gate-20261212-004546.log`).
+  2. Changes 2, 3 (shared run) — `env GOPROXY=https://goproxy.cn,direct go test -v ./internal/tracker -run TestConvergence|TestProposalBloat|TestCheckTicketConvergence`: exit `0` (`ok flowforge/internal/tracker 0.450s`, log `.flowforge/verify-logs/review-convergence-hardening/01-cli-convergence-hardening-and-verify-gate-20261212-004554.log`).
+  3. Change 4 — `env GOPROXY=https://goproxy.cn,direct go test -v ./internal/command -run TestCatalogDiscovery|TestFrontier|TestVerify|TestAgentFacingChannelsWithinBudget|TestMaxAgentOutputBytesLocked`: exit `0` (`ok flowforge/internal/command 6.240s`, log `.flowforge/verify-logs/review-convergence-hardening/01-cli-convergence-hardening-and-verify-gate-20261212-004605.log`).
+  4. Change 5 — `sh -c GOPROXY=https://goproxy.cn,direct go test ./internal/... && go vet ./cmd/... ./internal/...`: exit `0` (all `./internal/...` packages pass & `go vet` clean, log `.flowforge/verify-logs/review-convergence-hardening/01-cli-convergence-hardening-and-verify-gate-20261212-004626.log`).
+  5. 本仓真实零新增噪音核验 — `go run ./cmd/flowforge check --dir ff-wiki/proposals --full`: exit `0`（`Checked 127 issues in ff-wiki/proposals`，`✓ Dependency graph is healthy. No cycles or dangling references found.`；全仓 0 条 `review-round-cap`、`round0-recheck-cap`、`fix-change-cap`、`fix-change-sprawl`、`verification-artifact-bloat` 诊断，`review-convergence-hardening` 提案 0 条诊断）。

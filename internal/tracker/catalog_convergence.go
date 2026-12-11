@@ -10,28 +10,40 @@ import (
 	"strings"
 )
 
-// Review convergence and anti-bloat gates (design cli-convergence-gates 1.2).
-// Thresholds are plain data: a zero Options field always means "use the
-// shipped default", so an unconfigured repository behaves exactly like the
-// documented 2 rounds / 5 Fix changes / 256 KiB budgets.
+// Review convergence and anti-bloat gates (design cli-convergence-gates 1.2,
+// cli-convergence-hardening 1.2-1.3). Thresholds are plain data: a zero
+// Options field always means "use the shipped default", so an unconfigured
+// repository behaves exactly like the documented 2 rounds / 2 Round 0 rechecks
+// / 5 warn & 10 hard Fix changes / 256 KiB artifact & 64 KiB ticket budgets.
 const (
 	// DefaultReviewRoundCap is the number of recorded positive review rounds a
 	// non-terminal ticket may accumulate before review-round-cap fires: Round 1
 	// (first review) plus Round 2 (one repair review).
 	DefaultReviewRoundCap = 2
+	// DefaultMaxRound0Rechecks is the number of Round 0 rechecks (after the
+	// initial Round 0 audit) a non-terminal ticket may accumulate before
+	// round0-recheck-cap fires.
+	DefaultMaxRound0Rechecks = 2
 	// DefaultMaxFixChanges is the per-ticket Fix: Change budget above which
 	// fix-change-sprawl suggests a repair ticket or a design return.
 	DefaultMaxFixChanges = 5
-	// DefaultMaxArtifactBytes is the per-file budget inside an active proposal
-	// directory; 256 KiB keeps raw command output out of the proposal tree.
+	// DefaultMaxFixChangesHard is the per-ticket Fix: Change hard cap above
+	// which fix-change-cap (gap) blocks automated continuation.
+	DefaultMaxFixChangesHard = 10
+	// DefaultMaxArtifactBytes is the per-file budget for non-ticket files
+	// inside an active proposal directory; 256 KiB keeps raw command output
+	// out of the proposal tree.
 	DefaultMaxArtifactBytes int64 = 256 * 1024
+	// DefaultMaxTicketBytes is the per-file budget for active proposal ticket
+	// files (`issues/*.md`); 64 KiB flags ticket bloat before cache reads spike.
+	DefaultMaxTicketBytes int64 = 64 * 1024
 	// DefaultMaxActiveTickets is the per-proposal budget above which
 	// ticket-batch-sprawl suggests slicing the work into waves instead of one
 	// batch. It bounds how many tickets one planning round hands downstream.
 	DefaultMaxActiveTickets = 6
 )
 
-// convergenceArea is the Area carried by the two ticket-level convergence
+// convergenceArea is the Area carried by the ticket-level convergence
 // diagnostics. A persistent waiver matches on Artifact + Code + Area
 // (catalog_semantics.go applyWaiver), and the repository convention is that
 // Area names a consumed authority identity: this is the design area anchor the
@@ -43,19 +55,81 @@ const (
 const convergenceArea = "cli-convergence-gates"
 
 var (
-	reviewRoundsSectionRe = regexp.MustCompile(`(?mi)^##\s+Review rounds\s*$`)
-	// reviewRoundHeadingRe deliberately starts at 1: the Round 0 audit is not a
-	// review round and never counts toward the cap.
+	reviewRoundsSectionRe       = regexp.MustCompile(`(?mi)^##\s+Review rounds\s*$`)
+	completionEvidenceSectionRe = regexp.MustCompile(`(?mi)^##\s+Completion evidence\s*$`)
+	// reviewRoundHeadingRe deliberately starts at 1: the Round 0 audit is
+	// tracked on its own round0-recheck-cap rail.
 	reviewRoundHeadingRe = regexp.MustCompile(`(?mi)^###\s+Round\s+([1-9][0-9]*)\b`)
+	round0HeadingRe      = regexp.MustCompile(`(?mi)^###\s+Round\s+0\b`)
 	fixChangeRe          = regexp.MustCompile(`(?mi)^\s*-\s+\[( |x)\]\s+[0-9]+\.\s+Fix:`)
 )
 
-// discoverConvergenceDiagnostics reports the review round cap (gap) and the Fix
-// sprawl (warning) of one executable ticket. Terminal tickets are skipped so
-// every archived proposal stays silent. pending-verify tickets are skipped too:
-// their work is delivered and statically reviewed, so a recorded round count or
-// an open Fix item is no longer convergence pressure (design
-// pending-verify-and-batch-design 1.1).
+// reviewRoundsTail extracts all non-fenced lines from the first
+// `## Review rounds` heading through `## Completion evidence` (or EOF). Unlike
+// sectionBetween, it does not truncate at interleaved `## Implementation note`
+// headings, and it skips fenced code blocks (``` / ~~~) so example headings
+// inside code fences never skew round counts.
+func reviewRoundsTail(body string) string {
+	lines := strings.Split(body, "\n")
+	var b strings.Builder
+	inSection := false
+	var fenceChar byte
+	var fenceLen int
+	for _, rawLine := range lines {
+		line := strings.TrimSuffix(rawLine, "\r")
+		if fenceChar != 0 {
+			if ch, n, rest := parseFenceMarker(line); ch == fenceChar && n >= fenceLen && strings.TrimSpace(rest) == "" {
+				fenceChar = 0
+				fenceLen = 0
+			}
+			continue
+		}
+		if ch, n, rest := parseFenceMarker(line); n >= 3 && (ch == '~' || !strings.ContainsRune(rest, '`')) {
+			fenceChar = ch
+			fenceLen = n
+			continue
+		}
+		if !inSection {
+			if reviewRoundsSectionRe.MatchString(line) {
+				inSection = true
+			}
+			continue
+		}
+		if completionEvidenceSectionRe.MatchString(line) {
+			break
+		}
+		b.WriteString(line)
+		b.WriteByte('\n')
+	}
+	return b.String()
+}
+
+func parseFenceMarker(line string) (byte, int, string) {
+	trimmed := strings.TrimLeft(line, " \t")
+	if len(trimmed) < 3 {
+		return 0, 0, ""
+	}
+	ch := trimmed[0]
+	if ch != '`' && ch != '~' {
+		return 0, 0, ""
+	}
+	n := 0
+	for n < len(trimmed) && trimmed[n] == ch {
+		n++
+	}
+	if n < 3 {
+		return 0, 0, ""
+	}
+	return ch, n, trimmed[n:]
+}
+
+// discoverConvergenceDiagnostics reports the dual-track review round caps
+// (`review-round-cap`, `round0-recheck-cap`) and two-tier Fix change gates
+// (`fix-change-sprawl` warning, `fix-change-cap` gap) of one executable ticket.
+// Terminal tickets are skipped so every archived proposal stays silent.
+// pending-verify tickets are skipped too: their work is delivered and
+// statically reviewed, so a recorded round count or an open Fix item is no
+// longer convergence pressure (design pending-verify-and-batch-design 1.1).
 func discoverConvergenceDiagnostics(path, body string, status Status, opts Options) []Diagnostic {
 	if status.IsTerminal() || status == StatusPendingVerify {
 		return nil
@@ -64,13 +138,25 @@ func discoverConvergenceDiagnostics(path, body string, status Status, opts Optio
 	if maxRounds <= 0 {
 		maxRounds = DefaultReviewRoundCap
 	}
+	maxRound0Rechecks := opts.MaxRound0Rechecks
+	if maxRound0Rechecks <= 0 {
+		maxRound0Rechecks = DefaultMaxRound0Rechecks
+	}
 	maxFixChanges := opts.MaxFixChanges
 	if maxFixChanges <= 0 {
 		maxFixChanges = DefaultMaxFixChanges
 	}
+	maxFixChangesHard := opts.MaxFixChangesHard
+	if maxFixChangesHard <= 0 {
+		maxFixChangesHard = DefaultMaxFixChangesHard
+		if maxFixChanges > maxFixChangesHard {
+			maxFixChangesHard = maxFixChanges
+		}
+	}
 
+	tail := reviewRoundsTail(body)
 	rounds := map[int]bool{}
-	for _, match := range reviewRoundHeadingRe.FindAllStringSubmatch(sectionBetween(body, reviewRoundsSectionRe), -1) {
+	for _, match := range reviewRoundHeadingRe.FindAllStringSubmatch(tail, -1) {
 		round, err := strconv.Atoi(match[1])
 		if err != nil {
 			continue
@@ -78,6 +164,13 @@ func discoverConvergenceDiagnostics(path, body string, status Status, opts Optio
 		rounds[round] = true
 	}
 	roundCount := len(rounds)
+
+	round0Count := len(round0HeadingRe.FindAllStringIndex(tail, -1))
+	round0Rechecks := 0
+	if round0Count > 1 {
+		round0Rechecks = round0Count - 1
+	}
+
 	totalFixChanges, uncheckedFixChanges := countFixChanges(sectionBetween(body, changesSectionRe))
 
 	var diagnostics []Diagnostic
@@ -92,6 +185,17 @@ func discoverConvergenceDiagnostics(path, body string, status Status, opts Optio
 			Source: SourceLocation{Path: path},
 		})
 	}
+	if round0Rechecks > maxRound0Rechecks || (round0Rechecks >= maxRound0Rechecks && uncheckedFixChanges > 0 && roundCount == 0) {
+		diagnostics = append(diagnostics, Diagnostic{
+			Code:     DiagnosticRound0RecheckCap,
+			Severity: SeverityGap,
+			Artifact: path,
+			Area:     convergenceArea,
+			Message: fmt.Sprintf("Ticket recorded %d Round 0 recheck(s) (cap %d) with %d unchecked Fix change(s); pause the automated loop: escalate with needs-repair, return to solution-design, or add an exact waiver",
+				round0Rechecks, maxRound0Rechecks, uncheckedFixChanges),
+			Source: SourceLocation{Path: path},
+		})
+	}
 	if totalFixChanges > maxFixChanges {
 		diagnostics = append(diagnostics, Diagnostic{
 			Code:     DiagnosticFixChangeSprawl,
@@ -103,7 +207,62 @@ func discoverConvergenceDiagnostics(path, body string, status Status, opts Optio
 			Source: SourceLocation{Path: path},
 		})
 	}
+	if totalFixChanges > maxFixChangesHard {
+		diagnostics = append(diagnostics, Diagnostic{
+			Code:     DiagnosticFixChangeCap,
+			Severity: SeverityGap,
+			Artifact: path,
+			Area:     convergenceArea,
+			Message: fmt.Sprintf("Ticket carries %d Fix changes (hard cap %d); pause the automated loop: split a repair ticket, return to solution-design, or add an exact waiver",
+				totalFixChanges, maxFixChangesHard),
+			Source: SourceLocation{Path: path},
+		})
+	}
 	return diagnostics
+}
+
+// CheckTicketConvergenceCaps evaluates one ticket file against the convergence
+// hard-cap gates (`review-round-cap`, `round0-recheck-cap`, `fix-change-cap`)
+// and returns only unwaived gap-severity diagnostics. Non-executable artifacts,
+// terminal tickets, and pending-verify tickets return nil, nil.
+func CheckTicketConvergenceCaps(ticketPath string, opts Options) ([]Diagnostic, error) {
+	artifact, _, err := discoverArtifact(ticketPath)
+	if err != nil {
+		return nil, err
+	}
+	if !artifact.Executable || artifact.Ticket == nil {
+		return nil, nil
+	}
+	if artifact.Ticket.Status.IsTerminal() || artifact.Ticket.Status == StatusPendingVerify {
+		return nil, nil
+	}
+	all := discoverConvergenceDiagnostics(ticketPath, artifact.Body, artifact.Ticket.Status, opts)
+	var unwaived []Diagnostic
+	for _, d := range all {
+		if d.Severity != SeverityGap {
+			continue
+		}
+		if hasExactConvergenceWaiver(artifact.Waivers, d) {
+			continue
+		}
+		unwaived = append(unwaived, d)
+	}
+	return unwaived, nil
+}
+
+// hasExactConvergenceWaiver mirrors Catalog.applyWaiver's exact matching rules
+// so single-ticket verify checks honor the same waiver contract as full catalog
+// discovery: blank fields and blanket "*" targets are rejected.
+func hasExactConvergenceWaiver(waivers []Waiver, d Diagnostic) bool {
+	for _, w := range waivers {
+		if w.Diagnostic == "" || w.Target == "" || strings.TrimSpace(w.Reason) == "" || w.Target == "*" {
+			continue
+		}
+		if w.Diagnostic == d.Code && w.Target == d.Area {
+			return true
+		}
+	}
+	return false
 }
 
 // countFixChanges returns the total and unchecked Fix: Change counts of a
@@ -120,8 +279,10 @@ func countFixChanges(changes string) (total, unchecked int) {
 }
 
 // discoverProposalBloatDiagnostics reports every regular file inside an active
-// proposal directory that exceeds the per-file budget. `closed/` is an archive:
-// it is skipped both when scanning the proposals root and when `--dir` points
+// proposal directory that exceeds its per-file budget: ticket Markdown files
+// (`issues/*.md`) use maxTicketBytes (default 64 KiB) while other regular files
+// use maxArtifactBytes (default 256 KiB). `closed/` is an archive: it is
+// skipped both when scanning the proposals root and when `--dir` points
 // directly at an archived proposal, while `--dir <single-proposal>` still scans
 // files sitting directly in that proposal's root directory.
 func discoverProposalBloatDiagnostics(root string, opts Options) []Diagnostic {
@@ -131,6 +292,10 @@ func discoverProposalBloatDiagnostics(root string, opts Options) []Diagnostic {
 	maxArtifactBytes := opts.MaxArtifactBytes
 	if maxArtifactBytes <= 0 {
 		maxArtifactBytes = DefaultMaxArtifactBytes
+	}
+	maxTicketBytes := opts.MaxTicketBytes
+	if maxTicketBytes <= 0 {
+		maxTicketBytes = DefaultMaxTicketBytes
 	}
 	var diagnostics []Diagnostic
 	walkErr := filepath.Walk(root, func(path string, info os.FileInfo, err error) error {
@@ -149,6 +314,15 @@ func discoverProposalBloatDiagnostics(root string, opts Options) []Diagnostic {
 			return nil
 		}
 		if info.IsDir() || !info.Mode().IsRegular() {
+			return nil
+		}
+		isTicketFile := filepath.Base(filepath.Dir(path)) == "issues" && strings.HasSuffix(strings.ToLower(info.Name()), ".md")
+		if isTicketFile {
+			if info.Size() > maxTicketBytes {
+				diagnostics = append(diagnostics, warning(DiagnosticVerificationArtifactBloat, path,
+					fmt.Sprintf("Proposal ticket is %d bytes (budget %d); keep a single compact `## Implementation note` section and let `flowforge verify` store raw output under .flowforge/verify-logs/",
+						info.Size(), maxTicketBytes)))
+			}
 			return nil
 		}
 		if info.Size() > maxArtifactBytes {

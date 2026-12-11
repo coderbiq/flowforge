@@ -151,16 +151,23 @@ func TestCatalogDiscoveryReviewThresholdsFromConfig(t *testing.T) {
 		t.Fatal(err)
 	}
 	ticket := "---\nflowforge:\n  schema: 1\n  role: ticket\n---\n# 01: capped\n\n**Status:** open\n**Blocked by:** None\n\n" +
-		"## Review rounds\n\n### Round 0\n\n- axis: standards\n\n### Round 1\n\n- axis: standards\n\n### Round 2\n\n- axis: standards\n\n" +
+		"## Review rounds\n\n### Round 0\n\n- axis: standards\n\n### Round 0 (recheck 1)\n\n- axis: standards\n\n### Round 0 (recheck 2)\n\n- axis: standards\n\n### Round 0 (recheck 3)\n\n- axis: standards\n\n### Round 1\n\n- axis: standards\n\n### Round 2\n\n- axis: standards\n\n" +
 		"## Changes\n\n" +
 		"- [ ] 2. Fix: repair the round two finding\n" +
 		"- [ ] 3. Fix: repair the artifact bloat finding\n" +
 		"- [ ] 4. Fix: narrow the diagnostic message\n" +
 		"- [ ] 5. Fix: keep the waiver target exact\n" +
 		"- [ ] 6. Fix: document the raised threshold\n" +
-		"- [ ] 7. Fix: re-run the focused suite\n\n" +
-		"## Constraints\n\n- must keep behavior\n- Write set: internal/tracker/\n"
-	if err := os.WriteFile(filepath.Join(issues, "01-capped.md"), []byte(ticket), 0o644); err != nil {
+		"- [ ] 7. Fix: re-run the focused suite\n" +
+		"- [ ] 8. Fix: repair seven\n" +
+		"- [ ] 9. Fix: repair eight\n" +
+		"- [ ] 10. Fix: repair nine\n" +
+		"- [ ] 11. Fix: repair ten\n" +
+		"- [ ] 12. Fix: repair eleven\n\n" +
+		"## Constraints\n\n- must keep behavior\n- Write set: internal/tracker/\n\n" +
+		"## Notes\n\n" + strings.Repeat("n", 70*1024) + "\n"
+	ticketPath := filepath.Join(issues, "01-capped.md")
+	if err := os.WriteFile(ticketPath, []byte(ticket), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
@@ -168,14 +175,15 @@ func TestCatalogDiscoveryReviewThresholdsFromConfig(t *testing.T) {
 	if err := os.MkdirAll(evidence, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(evidence, "dump.json"), []byte(strings.Repeat("x", 300*1024)), 0o644); err != nil {
+	dumpPath := filepath.Join(evidence, "dump.json")
+	if err := os.WriteFile(dumpPath, []byte(strings.Repeat("x", 300*1024)), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
 	scanDir := filepath.Join(projectRoot, "docs", "proposals")
 
-	// Shipped defaults: the capped ticket and the 300 KiB artifact both report,
-	// and the six Fix: Changes exceed the default budget of five.
+	// Shipped defaults: all five convergence/bloat diagnostics fire (including
+	// ticket-level 64 KiB bloat and non-ticket 256 KiB bloat).
 	if err := os.WriteFile(configPath, []byte("version: 5.0.0\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -183,15 +191,34 @@ func TestCatalogDiscoveryReviewThresholdsFromConfig(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, code := range []string{"review-round-cap", "fix-change-sprawl", "verification-artifact-bloat"} {
+	for _, code := range []string{
+		"review-round-cap",
+		"round0-recheck-cap",
+		"fix-change-sprawl",
+		"fix-change-cap",
+		"verification-artifact-bloat",
+	} {
 		if !hasEvidenceCode(defaults.Diagnostics, code) {
 			t.Fatalf("default review.* thresholds must report %s: %v", code, defaults.Diagnostics)
 		}
 	}
+	var ticketBloated, dumpBloated bool
+	for _, d := range defaults.Diagnostics {
+		if d.Code == tracker.DiagnosticVerificationArtifactBloat {
+			if d.Artifact == ticketPath {
+				ticketBloated = true
+			}
+			if d.Artifact == dumpPath {
+				dumpBloated = true
+			}
+		}
+	}
+	if !ticketBloated || !dumpBloated {
+		t.Fatalf("default budgets must warn on both 70 KiB ticket (%v) and 300 KiB dump (%v)", ticketBloated, dumpBloated)
+	}
 
-	// Raised thresholds: the same notebook stays quiet, including the Fix
-	// sprawl budget raised from five to eight.
-	raised := "version: 5.0.0\nreview:\n  max_rounds: 3\n  max_fix_changes: 8\n  max_artifact_bytes: 524288\n"
+	// Raised thresholds: all five diagnostics stay silent.
+	raised := "version: 5.0.0\nreview:\n  max_rounds: 3\n  max_round0_rechecks: 4\n  max_fix_changes: 12\n  max_fix_changes_hard: 14\n  max_artifact_bytes: 524288\n  max_ticket_bytes: 131072\n"
 	if err := os.WriteFile(configPath, []byte(raised), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -199,7 +226,13 @@ func TestCatalogDiscoveryReviewThresholdsFromConfig(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, code := range []string{"review-round-cap", "fix-change-sprawl", "verification-artifact-bloat"} {
+	for _, code := range []string{
+		"review-round-cap",
+		"round0-recheck-cap",
+		"fix-change-sprawl",
+		"fix-change-cap",
+		"verification-artifact-bloat",
+	} {
 		if hasEvidenceCode(configured.Diagnostics, code) {
 			t.Fatalf("configured review.* thresholds must silence %s: %v", code, configured.Diagnostics)
 		}

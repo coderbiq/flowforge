@@ -699,7 +699,7 @@ func TestReviewConfigLoadSave(t *testing.T) {
 		t.Fatal(err)
 	}
 	configPath := filepath.Join(configDir, ConfigFileName)
-	raw := "version: 5.0.0\nreview:\n  max_rounds: 3\n  max_fix_changes: 8\n  max_artifact_bytes: 524288\n"
+	raw := "version: 5.0.0\nreview:\n  max_rounds: 3\n  max_round0_rechecks: 4\n  max_fix_changes: 8\n  max_fix_changes_hard: 14\n  max_artifact_bytes: 524288\n  max_ticket_bytes: 131072\n"
 	if err := os.WriteFile(configPath, []byte(raw), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -708,7 +708,14 @@ func TestReviewConfigLoadSave(t *testing.T) {
 	if err != nil {
 		t.Fatalf("failed to load config: %v", err)
 	}
-	want := ReviewConfig{MaxRounds: 3, MaxFixChanges: 8, MaxArtifactBytes: 524288}
+	want := ReviewConfig{
+		MaxRounds:         3,
+		MaxRound0Rechecks: 4,
+		MaxFixChanges:     8,
+		MaxFixChangesHard: 14,
+		MaxArtifactBytes:  524288,
+		MaxTicketBytes:    131072,
+	}
 	if loaded.Review != want {
 		t.Fatalf("Load review = %+v, want %+v", loaded.Review, want)
 	}
@@ -720,7 +727,14 @@ func TestReviewConfigLoadSave(t *testing.T) {
 	if err != nil {
 		t.Fatalf("failed to reread config: %v", err)
 	}
-	for _, key := range []string{"max_rounds: 3", "max_fix_changes: 8", "max_artifact_bytes: 524288"} {
+	for _, key := range []string{
+		"max_rounds: 3",
+		"max_round0_rechecks: 4",
+		"max_fix_changes: 8",
+		"max_fix_changes_hard: 14",
+		"max_artifact_bytes: 524288",
+		"max_ticket_bytes: 131072",
+	} {
 		if !strings.Contains(string(saved), key) {
 			t.Fatalf("Save must persist review.%s, got:\n%s", key, saved)
 		}

@@ -26,10 +26,15 @@ const (
 	// so callers and the breaker can tell "green command, dirty tree" apart from
 	// "the command failed" (2) and "bad arguments" (1).
 	exitCodeWriteSetViolation = 4
+	// exitCodeConvergenceCap — the ticket has reached an unwaived review
+	// convergence hard cap (`review-round-cap`, `round0-recheck-cap`, or
+	// `fix-change-cap`), so verify refused before running the command, touching
+	// the ticket, or advancing the circuit breaker.
+	exitCodeConvergenceCap = 5
 )
 
 // ExitError carries a process exit code with its underlying error so
-// cmd/flowforge/main.go can preserve richer exit contracts (0/1/2/3/4) instead
+// cmd/flowforge/main.go can preserve richer exit contracts (0/1/2/3/4/5) instead
 // of collapsing every failure into 1.
 type ExitError struct {
 	// Code is the process exit code to return.

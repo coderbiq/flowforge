@@ -25,13 +25,25 @@ type Options struct {
 	// ticket may accumulate before review-round-cap fires. Zero falls back to
 	// DefaultReviewRoundCap.
 	MaxReviewRounds int
+	// MaxRound0Rechecks caps the recorded Round 0 rechecks a non-terminal
+	// ticket may accumulate before round0-recheck-cap fires. Zero falls back
+	// to DefaultMaxRound0Rechecks.
+	MaxRound0Rechecks int
 	// MaxFixChanges caps the Fix: Change count a non-terminal ticket may carry
 	// before fix-change-sprawl fires. Zero falls back to DefaultMaxFixChanges.
 	MaxFixChanges int
-	// MaxArtifactBytes caps one active-proposal file size before
+	// MaxFixChangesHard caps the Fix: Change count a non-terminal ticket may
+	// carry before fix-change-cap (gap) fires. Zero falls back to
+	// DefaultMaxFixChangesHard (or MaxFixChanges if higher).
+	MaxFixChangesHard int
+	// MaxArtifactBytes caps one active-proposal non-ticket file size before
 	// verification-artifact-bloat fires. Zero falls back to
 	// DefaultMaxArtifactBytes.
 	MaxArtifactBytes int64
+	// MaxTicketBytes caps one active-proposal ticket file (`issues/*.md`) size
+	// before verification-artifact-bloat fires. Zero falls back to
+	// DefaultMaxTicketBytes.
+	MaxTicketBytes int64
 	// MaxActiveTickets caps how many non-terminal tickets one active proposal
 	// may carry before ticket-batch-sprawl fires. Zero falls back to
 	// DefaultMaxActiveTickets.

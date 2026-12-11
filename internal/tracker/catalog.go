@@ -67,7 +67,9 @@ const (
 	DiagnosticStandardsClausesMissing     DiagnosticCode = "standards-clauses-missing"
 	DiagnosticRoadmapDeadLink             DiagnosticCode = "roadmap-dead-link"
 	DiagnosticReviewRoundCap              DiagnosticCode = "review-round-cap"
+	DiagnosticRound0RecheckCap            DiagnosticCode = "round0-recheck-cap"
 	DiagnosticFixChangeSprawl             DiagnosticCode = "fix-change-sprawl"
+	DiagnosticFixChangeCap                DiagnosticCode = "fix-change-cap"
 	DiagnosticTicketBatchSprawl           DiagnosticCode = "ticket-batch-sprawl"
 	DiagnosticVerificationArtifactBloat   DiagnosticCode = "verification-artifact-bloat"
 )

@@ -51,13 +51,18 @@ type JournalConfig struct {
 }
 
 // ReviewConfig carries the review convergence thresholds consumed by the
-// deterministic catalog gates (design cli-convergence-gates 1.1). A zero value
+// deterministic catalog gates and verify pre-check (design
+// cli-convergence-gates 1.1, cli-convergence-hardening 1.1). A zero value
 // means "use the tracker default", so an unconfigured repository keeps the
-// shipped 2 rounds / 5 Fix changes / 256 KiB budgets.
+// shipped 2 rounds / 2 Round 0 rechecks / 5 warn & 10 hard Fix changes /
+// 256 KiB artifact & 64 KiB ticket budgets.
 type ReviewConfig struct {
-	MaxRounds        int   `yaml:"max_rounds,omitempty" mapstructure:"max_rounds"`
-	MaxFixChanges    int   `yaml:"max_fix_changes,omitempty" mapstructure:"max_fix_changes"`
-	MaxArtifactBytes int64 `yaml:"max_artifact_bytes,omitempty" mapstructure:"max_artifact_bytes"`
+	MaxRounds         int   `yaml:"max_rounds,omitempty" mapstructure:"max_rounds"`
+	MaxRound0Rechecks int   `yaml:"max_round0_rechecks,omitempty" mapstructure:"max_round0_rechecks"`
+	MaxFixChanges     int   `yaml:"max_fix_changes,omitempty" mapstructure:"max_fix_changes"`
+	MaxFixChangesHard int   `yaml:"max_fix_changes_hard,omitempty" mapstructure:"max_fix_changes_hard"`
+	MaxArtifactBytes  int64 `yaml:"max_artifact_bytes,omitempty" mapstructure:"max_artifact_bytes"`
+	MaxTicketBytes    int64 `yaml:"max_ticket_bytes,omitempty" mapstructure:"max_ticket_bytes"`
 }
 
 // PlanConfig carries the progressive ticket-slicing budgets consumed by the

@@ -3,13 +3,16 @@ package command
 import (
 	"encoding/json"
 	"fmt"
+	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
 
 	"flowforge/internal/config"
+	"flowforge/internal/tracker"
 	"flowforge/internal/verify"
 )
 
@@ -30,9 +33,10 @@ type verifyOutput struct {
 	Tripped       bool     `json:"tripped"`
 	Refused       bool     `json:"refused"`
 	Reason        string   `json:"reason,omitempty"`
-	GitHead       string   `json:"git_head"`
-	GitDirty      bool     `json:"git_dirty"`
-	OutOfWriteSet []string `json:"out_of_write_set"`
+	GitHead         string   `json:"git_head"`
+	GitDirty        bool     `json:"git_dirty"`
+	OutOfWriteSet   []string `json:"out_of_write_set"`
+	ConvergenceGaps []string `json:"convergence_gaps,omitempty"`
 }
 
 // verifyRunOptions carries the parsed command line of one verify invocation.
@@ -96,8 +100,15 @@ breaker (default 3) that refuses to run again until the working tree changes or
 --reset-breaker is passed, and that appends a "## Blocked evidence" section to
 the ticket.
 
+Before executing the command, verify checks whether the ticket carries an
+unwaived convergence hard cap (review-round-cap, round0-recheck-cap, or
+fix-change-cap). When capped, verify refuses to run the command, leaves the
+ticket and circuit breaker untouched, prints the waiver/escalation guidance on
+stderr, and exits 5.
+
 Exit codes: 0 success, 1 usage/IO error, 2 verification command failed,
-3 circuit breaker tripped, 4 files outside the ticket's Write set.`,
+3 circuit breaker tripped, 4 files outside the ticket's Write set,
+5 convergence hard cap reached.`,
 		Example: `  flowforge verify ff-wiki/proposals/demo/issues/01.md --changes 1-3 \
     --artifact internal/foo/foo.go --check -- go test ./internal/foo`,
 		Args: cobra.MinimumNArgs(2),
@@ -180,6 +191,39 @@ func runVerify(cmd *cobra.Command, opts verifyRunOptions) error {
 
 	commandLine := verify.NormalizeCommand(strings.Join(opts.Command, " "))
 	result.Command = commandLine
+
+	// Pre-flight convergence hard-cap gate (design cli-convergence-hardening
+	// 1.3): run before workspace inspection, breaker reads/writes, or external
+	// command execution so a capped ticket cannot silently loop through verify.
+	trackerOpts := tracker.Options{}
+	if cfg, cfgErr := config.Load(projectRoot); cfgErr == nil {
+		trackerOpts = trackerOptionsFromConfig(cfg)
+	} else if !os.IsNotExist(cfgErr) {
+		_, _ = fmt.Fprintf(cmd.ErrOrStderr(),
+			"warning: loading %s: %v (using default review convergence thresholds)\n",
+			config.ConfigPath(projectRoot), cfgErr)
+	}
+	convergenceGaps, capErr := tracker.CheckTicketConvergenceCaps(ticketPath, trackerOpts)
+	if capErr != nil {
+		return newExitError(exitCodeUsage, "verify: checking convergence caps for %s: %v", ticketRel, capErr)
+	}
+	if len(convergenceGaps) > 0 {
+		codes := make([]string, 0, len(convergenceGaps))
+		for _, g := range convergenceGaps {
+			codes = append(codes, string(g.Code))
+		}
+		sort.Strings(codes)
+		result.Refused = true
+		result.ExitCode = exitCodeConvergenceCap
+		result.Reason = "convergence-cap"
+		result.ConvergenceGaps = codes
+		reportConvergenceCapRefusal(cmd, ticketRel, convergenceGaps)
+		emitVerifyOutput(cmd, result, opts.JSON)
+		return newExitError(exitCodeConvergenceCap,
+			"verify: refused to run `%s`: ticket %s hit unwaived convergence cap(s): %s",
+			commandLine, ticketRel, strings.Join(codes, ", "))
+	}
+
 	key := verify.BreakerKey(ticketRel, commandLine)
 
 	// Snapshot the fixed point before anything runs: the recorded HEAD must be
@@ -376,6 +420,20 @@ func runVerify(cmd *cobra.Command, opts verifyRunOptions) error {
 	}
 }
 
+// reportConvergenceCapRefusal prints the unwaived convergence hard-cap
+// diagnostics and escalation/waiver guidance on stderr, keeping stdout clean
+// for the structured (or text) verify report.
+func reportConvergenceCapRefusal(cmd *cobra.Command, ticketRel string, gaps []tracker.Diagnostic) {
+	_, _ = fmt.Fprintf(cmd.ErrOrStderr(),
+		"verify: convergence hard cap reached on %s; refusing to run command or modify ticket:\n",
+		ticketRel)
+	for _, g := range gaps {
+		_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "  - gap:%s (%s): %s\n", g.Code, g.Area, g.Message)
+	}
+	_, _ = fmt.Fprintf(cmd.ErrOrStderr(),
+		"verify: pause the automated loop and ask the user to decide, split a repair ticket (needs-repair), return to flowforge-solution-design, or add an exact waiver (waivers: [{diagnostic: <code>, target: cli-convergence-gates, reason: \"...\"}])\n")
+}
+
 // reportWriteSetViolation prints the out-of-write-set list and the escape hatch
 // on stderr, keeping stdout reserved for the (optionally JSON) run report.
 func reportWriteSetViolation(cmd *cobra.Command, outside []string) {
@@ -452,5 +510,8 @@ func emitVerifyOutput(cmd *cobra.Command, out *verifyOutput, asJSON bool) {
 	}
 	if out.Tripped {
 		cmd.Printf("  breaker: tripped (threshold %d)\n", out.MaxFailures)
+	}
+	if len(out.ConvergenceGaps) > 0 {
+		cmd.Printf("  refused: convergence-cap (%s)\n", strings.Join(out.ConvergenceGaps, ", "))
 	}
 }

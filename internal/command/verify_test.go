@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -11,6 +12,7 @@ import (
 	"testing"
 
 	"flowforge/internal/tracker"
+	"flowforge/internal/verify"
 )
 
 // verifyTicketBody is the minimal executable ticket used by the verify CLI
@@ -817,6 +819,189 @@ func TestExitCodeMapsErrors(t *testing.T) {
 	if err := (&ExitError{Code: 2, Err: errors.New("inner")}); !strings.Contains(err.Error(), "inner") {
 		t.Fatalf("ExitError should expose its cause, got %q", err.Error())
 	}
+	if got := ExitCode(&ExitError{Code: exitCodeConvergenceCap, Err: errors.New("convergence cap")}); got != 5 {
+		t.Fatalf("ExitCode(exitCodeConvergenceCap) = %d, want 5", got)
+	}
+}
+
+func TestVerifyConvergenceCapGate(t *testing.T) {
+	buildTicket := func(waiver, extraChanges, reviewSection string) string {
+		fm := "---\nflowforge:\n  schema: 1\n  role: ticket\n"
+		if waiver != "" {
+			fm += "  waivers:\n" + waiver
+		}
+		fm += "---\n\n"
+		return fm + "# 01: Verify convergence sample\n\n" +
+			"**Blocked by:** None\n**Status:** open\n**Mode:** lightweight\n\n" +
+			"## Delivery\n\nRuns a verification command and records the evidence.\n\n" +
+			"## Changes\n\n- [ ] 1. First thing.\n" + extraChanges + "\n" +
+			"## Constraints\n\n- must not break existing CLI signatures\n- Write set: `internal/foo/`\n\n" +
+			"## Done and verify\n\n- go test ./internal/foo\n\n" +
+			reviewSection
+	}
+
+	var elevenFixesBuilder strings.Builder
+	for i := 2; i <= 12; i++ {
+		elevenFixesBuilder.WriteString(fmt.Sprintf("- [ ] %d. Fix: repair item %d\n", i, i))
+	}
+	elevenFixes := elevenFixesBuilder.String()
+
+	sixFixes := "- [ ] 2. Fix: one\n- [ ] 3. Fix: two\n- [ ] 4. Fix: three\n- [ ] 5. Fix: four\n- [ ] 6. Fix: five\n- [ ] 7. Fix: six\n"
+
+	cases := []struct {
+		name          string
+		ticketBody    string
+		wantGapCode   string
+	}{
+		{
+			name: "review-round-cap-with-interleaved-impl-note",
+			ticketBody: buildTicket("", "- [ ] 2. Fix: repair round two\n",
+				"## Review rounds\n\n### Round 1\n\n- axis: standards\n\n"+
+					"## Implementation note — Fix 2\n\n- updated\n\n"+
+					"### Round 2\n\n- axis: standards\n"),
+			wantGapCode: "review-round-cap",
+		},
+		{
+			name: "round0-recheck-cap",
+			ticketBody: buildTicket("", "- [ ] 2. Fix: close round 0\n",
+				"## Review rounds\n\n### Round 0\n\n- partial\n\n### Round 0 (recheck 1)\n\n- partial\n\n### Round 0 (recheck 2)\n\n- partial\n"),
+			wantGapCode: "round0-recheck-cap",
+		},
+		{
+			name: "fix-change-cap",
+			ticketBody: buildTicket("", elevenFixes,
+				"## Review rounds\n\n### Round 1\n\n- axis: standards\n"),
+			wantGapCode: "fix-change-cap",
+		},
+		{
+			name: "blanket-star-waiver-rejected",
+			ticketBody: buildTicket(
+				"    - {diagnostic: review-round-cap, target: '*', reason: \"blanket\"}\n",
+				"- [ ] 2. Fix: repair round two\n",
+				"## Review rounds\n\n### Round 1\n\n### Round 2\n",
+			),
+			wantGapCode: "review-round-cap",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newVerifyFixture(t)
+			writeCommandFile(t, f.ticketPath, tc.ticketBody)
+			beforeTicket := f.read(t)
+
+			// Pre-seed a breaker state file to verify convergence refusal does
+			// not read-modify-write or advance it.
+			breakerPath := filepath.Join(f.root, filepath.FromSlash(verify.StateFileRelPath))
+			seedBreaker := `{"existing":{"count":1}}`
+			writeCommandFile(t, breakerPath, seedBreaker)
+
+			sentinel := filepath.Join(f.root, "command-ran")
+			stdout, stderr, err := f.execute(t,
+				f.ticketRel, "--changes", "1", "--artifact", f.artifactRel, "--check", "--json",
+				"--", "sh", "-c", "touch command-ran; echo should-not-run",
+			)
+			if code := ExitCode(err); code != 5 {
+				t.Fatalf("ExitCode = %d, want 5 (stdout: %q stderr: %q err: %v)", code, stdout, stderr, err)
+			}
+			if _, statErr := os.Stat(sentinel); !errors.Is(statErr, os.ErrNotExist) {
+				t.Fatalf("command must not execute when convergence cap fires (stat err: %v)", statErr)
+			}
+			if got := f.read(t); got != beforeTicket {
+				t.Fatalf("ticket must stay byte-identical on convergence refusal")
+			}
+			if gotBreaker, readErr := os.ReadFile(breakerPath); readErr != nil || string(gotBreaker) != seedBreaker {
+				t.Fatalf("breaker state must stay untouched: %q (err: %v)", string(gotBreaker), readErr)
+			}
+			logs, globErr := filepath.Glob(filepath.Join(f.root, ".flowforge/verify-logs/demo/*.log"))
+			if globErr != nil || len(logs) != 0 {
+				t.Fatalf("convergence refusal must not create verify logs: %v (%v)", logs, globErr)
+			}
+
+			var payload map[string]any
+			if unmarshalErr := json.Unmarshal([]byte(stdout), &payload); unmarshalErr != nil {
+				t.Fatalf("stdout must be valid JSON: %v (%q)", unmarshalErr, stdout)
+			}
+			if payload["refused"] != true || payload["exit_code"] != float64(5) || payload["reason"] != "convergence-cap" {
+				t.Fatalf("unexpected JSON refusal payload: %v", payload)
+			}
+			gapsRaw, ok := payload["convergence_gaps"].([]any)
+			if !ok || !containsJSONPath(gapsRaw, tc.wantGapCode) {
+				t.Fatalf("convergence_gaps = %v, want %q", payload["convergence_gaps"], tc.wantGapCode)
+			}
+			if !strings.Contains(stderr, tc.wantGapCode) || !strings.Contains(stderr, "waivers:") {
+				t.Fatalf("stderr must explain cap and exact waiver path: %q", stderr)
+			}
+		})
+	}
+
+	t.Run("exact-waiver-releases-gate", func(t *testing.T) {
+		f := newVerifyFixture(t)
+		body := buildTicket(
+			"    - {diagnostic: review-round-cap, target: cli-convergence-gates, reason: \"User approved round 3\"}\n",
+			"- [ ] 2. Fix: repair round two\n",
+			"## Review rounds\n\n### Round 1\n\n### Round 2\n",
+		)
+		writeCommandFile(t, f.ticketPath, body)
+		stdout, stderr, err := f.execute(t,
+			f.ticketRel, "--changes", "1", "--artifact", f.artifactRel, "--check", "--json",
+			"--", "sh", "-c", "echo waived-ok",
+		)
+		if code := ExitCode(err); code != 0 {
+			t.Fatalf("exact waiver must allow verify to run, got exit %d (stdout: %q stderr: %q err: %v)", code, stdout, stderr, err)
+		}
+		if !strings.Contains(f.read(t), "- [x] 1. First thing.") {
+			t.Fatalf("exact waiver run must check Change 1:\n%s", f.read(t))
+		}
+	})
+
+	t.Run("config-threshold-override-allows-run", func(t *testing.T) {
+		f := newVerifyFixture(t)
+		writeCommandFile(t, filepath.Join(f.root, ".flowforge", "config.yaml"),
+			"version: 5.0.0\ndocs_dir: ff-wiki\nreview:\n  max_round0_rechecks: 3\n")
+		body := buildTicket("", "- [ ] 2. Fix: close round 0\n",
+			"## Review rounds\n\n### Round 0\n\n### Round 0 (recheck 1)\n\n### Round 0 (recheck 2)\n")
+		writeCommandFile(t, f.ticketPath, body)
+		stdout, stderr, err := f.execute(t,
+			f.ticketRel, "--changes", "1", "--artifact", f.artifactRel, "--check",
+			"--", "sh", "-c", "echo config-ok",
+		)
+		if code := ExitCode(err); code != 0 {
+			t.Fatalf("raised review.max_round0_rechecks must allow verify, got exit %d (stdout: %q stderr: %q)", code, stdout, stderr)
+		}
+	})
+
+	t.Run("warning-only-fix-sprawl-does-not-block-verify", func(t *testing.T) {
+		f := newVerifyFixture(t)
+		body := buildTicket("", sixFixes, "## Review rounds\n\n### Round 1\n")
+		writeCommandFile(t, f.ticketPath, body)
+		stdout, stderr, err := f.execute(t,
+			f.ticketRel, "--changes", "1", "--artifact", f.artifactRel, "--check",
+			"--", "sh", "-c", "echo warn-ok",
+		)
+		if code := ExitCode(err); code != 0 {
+			t.Fatalf("warning-only fix-change-sprawl must not block verify, got exit %d (stdout: %q stderr: %q)", code, stdout, stderr)
+		}
+	})
+
+	t.Run("text-mode-reports-refusal-cleanly", func(t *testing.T) {
+		f := newVerifyFixture(t)
+		body := buildTicket("", "- [ ] 2. Fix: repair round two\n", "## Review rounds\n\n### Round 1\n\n### Round 2\n")
+		writeCommandFile(t, f.ticketPath, body)
+		stdout, stderr, err := f.execute(t,
+			f.ticketRel, "--changes", "1", "--artifact", f.artifactRel, "--check",
+			"--", "sh", "-c", "echo should-not-run",
+		)
+		if code := ExitCode(err); code != 5 {
+			t.Fatalf("text mode ExitCode = %d, want 5 (stdout: %q stderr: %q)", code, stdout, stderr)
+		}
+		if !strings.Contains(stdout, "refused: convergence-cap (review-round-cap)") {
+			t.Fatalf("text stdout must note convergence-cap refusal: %q", stdout)
+		}
+		if !strings.Contains(stderr, "review-round-cap") {
+			t.Fatalf("text stderr must explain review-round-cap: %q", stderr)
+		}
+	})
 }
 
 func writeCommandFile(t *testing.T, path, body string) {

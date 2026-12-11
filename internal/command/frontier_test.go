@@ -1366,3 +1366,109 @@ func TestFrontierRoutesReviewRoundCapTicketsToGaps(t *testing.T) {
 		t.Fatalf("a waived ticket must leave gaps: %v", waived["gaps"])
 	}
 }
+
+// TestFrontierRoutesConvergenceHardCapsToGaps pins design
+// cli-convergence-hardening 1.2: unwaived `round0-recheck-cap` and
+// `fix-change-cap` tickets automatically route into GAPS (never READY or
+// NEEDS REFINE) without modifying classifyReady, stay within the 16KB output
+// budget, and leave GAPS once exact waivers are applied.
+func TestFrontierRoutesConvergenceHardCapsToGaps(t *testing.T) {
+	buildFixture := func(waived bool) string {
+		t.Helper()
+		root := t.TempDir()
+		issues := filepath.Join(root, "feature", "issues")
+		if err := os.MkdirAll(issues, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		execContract := "## Execution detail\n\n### Verified contracts\n\n- catalog_convergence.go owns the convergence caps.\n\n### Execution scenarios\n\n- Success: waived tickets leave gaps.\n- Failure: unwaived caps land in gaps.\n\n### Expected tests\n\n- go test ./internal/command/...\n\n### Generated artifacts\n\n- Not applicable — diagnostics are computed at runtime.\n\n### Conventions\n\n- Reuse the existing gap projection.\n"
+		constraints := "\n## Constraints\n\n- must keep behavior\n- Write set: internal/tracker/\n"
+
+		clean := "---\nflowforge:\n  schema: 1\n  role: ticket\n---\n# 01-clean.md\n**Status:** open\n**Blocked by:** None\n\n" + execContract + constraints
+		if err := os.WriteFile(filepath.Join(issues, "01-clean.md"), []byte(clean), 0o644); err != nil {
+			t.Fatal(err)
+		}
+
+		r0FM := "---\nflowforge:\n  schema: 1\n  role: ticket\n"
+		if waived {
+			r0FM += "  waivers:\n    - {diagnostic: round0-recheck-cap, target: cli-convergence-gates, reason: \"User approved extra Round 0 recheck\"}\n"
+		}
+		r0FM += "---\n"
+		round0Capped := r0FM + "# 02-round0-capped.md\n**Status:** open\n**Blocked by:** None\n\n" + execContract +
+			"\n## Review rounds\n\n### Round 0\n\n- status: partial\n\n### Round 0 (recheck 1)\n\n- status: partial\n\n### Round 0 (recheck 2)\n\n- status: partial\n\n" +
+			"## Changes\n\n- [ ] 2. Fix: close round 0 gap\n" + constraints
+		if err := os.WriteFile(filepath.Join(issues, "02-round0-capped.md"), []byte(round0Capped), 0o644); err != nil {
+			t.Fatal(err)
+		}
+
+		fixFM := "---\nflowforge:\n  schema: 1\n  role: ticket\n"
+		if waived {
+			fixFM += "  waivers:\n    - {diagnostic: fix-change-cap, target: cli-convergence-gates, reason: \"User approved fix continuation\"}\n"
+		}
+		fixFM += "---\n"
+		var fixes strings.Builder
+		for i := 1; i <= 11; i++ {
+			fixes.WriteString(fmt.Sprintf("- [ ] %d. Fix: repair item %d\n", i, i))
+		}
+		fixCapped := fixFM + "# 03-fix-capped.md\n**Status:** open\n**Blocked by:** None\n\n" + execContract +
+			"\n## Review rounds\n\n### Round 1\n\n- axis: standards\n\n## Changes\n\n" + fixes.String() + constraints
+		if err := os.WriteFile(filepath.Join(issues, "03-fix-capped.md"), []byte(fixCapped), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return root
+	}
+
+	runJSON := func(root string) map[string][]frontierQueueEntry {
+		t.Helper()
+		cmd := newFrontierCmd()
+		frontierDir, frontierJSON, frontierQuiet, frontierStrict = root, true, false, false
+		frontierIncludeGaps, frontierFeature, frontierFull, frontierPiWorkflow = false, "", false, false
+		var stdout, stderr bytes.Buffer
+		cmd.SetOut(&stdout)
+		cmd.SetErr(&stderr)
+		if err := cmd.RunE(cmd, nil); err != nil {
+			t.Fatalf("frontier failed: %v stderr=%q", err, stderr.String())
+		}
+		if len(stdout.Bytes()) > MaxAgentOutputBytes {
+			t.Fatalf("frontier JSON emitted %d bytes > MaxAgentOutputBytes %d", len(stdout.Bytes()), MaxAgentOutputBytes)
+		}
+		var out struct {
+			Ready             []frontierQueueEntry `json:"ready"`
+			ReadyWithWarnings []frontierQueueEntry `json:"ready_with_warnings"`
+			NeedsRefine       []frontierQueueEntry `json:"needs_refine"`
+			Gaps              []frontierQueueEntry `json:"gaps"`
+		}
+		if err := json.Unmarshal(stdout.Bytes(), &out); err != nil {
+			t.Fatalf("frontier JSON unmarshal: %v (%s)", err, stdout.String())
+		}
+		return map[string][]frontierQueueEntry{
+			"ready":               out.Ready,
+			"ready_with_warnings": out.ReadyWithWarnings,
+			"needs_refine":        out.NeedsRefine,
+			"gaps":                out.Gaps,
+		}
+	}
+
+	blocked := runJSON(buildFixture(false))
+	if !queueHasFilePath(blocked["ready"], "01-clean.md") {
+		t.Fatalf("clean ticket must stay ready: %v", blocked["ready"])
+	}
+	for _, name := range []string{"02-round0-capped.md", "03-fix-capped.md"} {
+		if !queueHasFilePath(blocked["gaps"], name) {
+			t.Fatalf("%s must land in gaps: %v", name, blocked["gaps"])
+		}
+		if queueHasFilePath(blocked["ready"], name) || queueHasFilePath(blocked["ready_with_warnings"], name) || queueHasFilePath(blocked["needs_refine"], name) {
+			t.Fatalf("%s must stay out of ready/ready_with_warnings/needs_refine", name)
+		}
+	}
+
+	waived := runJSON(buildFixture(true))
+	if !queueHasFilePath(waived["ready"], "02-round0-capped.md") {
+		t.Fatalf("waived round0-recheck-cap ticket must return to ready: %v", waived["ready"])
+	}
+	if !queueHasFilePath(waived["ready_with_warnings"], "03-fix-capped.md") {
+		t.Fatalf("waived fix-change-cap ticket (still warning fix-change-sprawl) must move to ready_with_warnings: %v", waived["ready_with_warnings"])
+	}
+	if queueHasFilePath(waived["gaps"], "02-round0-capped.md") || queueHasFilePath(waived["gaps"], "03-fix-capped.md") {
+		t.Fatalf("waived tickets must leave gaps: %v", waived["gaps"])
+	}
+}
