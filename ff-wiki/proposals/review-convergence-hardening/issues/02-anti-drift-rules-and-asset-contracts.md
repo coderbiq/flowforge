@@ -12,7 +12,7 @@ flowforge:
 # 02: 受管资产反目标漂移、复验范围锁、单节纪律与契约测试
 
 **Blocked by:** None
-**Status:** open
+**Status:** closed
 **Mode:** lightweight
 
 ## Delivery
@@ -190,3 +190,26 @@ See the design authority at [review-anti-drift-assets](../design.md#review-anti-
 - Repair: none
 - Deferred: none
 - Counts: 3 review invocations (Round 0 + Standards + Spec) / 1 Fix batch dispatched / 0 recurrences
+
+### Round 2
+
+- Fixed point: `d04a49ebfd8edad3d91ccd381c719cbb67f8ae33`（diff `1f9f109...d04a49e`）
+- Fix verification: none, no Fix this round
+- Standards: RESOLVED（0 violations, 0 new findings；`SKILL.md:104` 已移除过宽括号禁令，票面维持单一 `## Implementation note`，`diff -rq assets internal/command/assets` 零差异）
+- Spec: RESOLVED（0 findings；`SKILL.md:88` 已消除首轮 Round 0 复验 off-by-one 歧义，与 L89 及 `issue-tracker.md:92` 一致）
+- Fix changes: none
+- Design returns: none
+- Repair: none
+- Deferred: none
+- Counts: 1 review invocation (Round 2 dual-axis recheck) / 0 Fix batches dispatched / 0 recurrences
+
+## Completion evidence
+
+- **Delivered behavior**: 在 6 个受管英文资产（`flowforge-review/SKILL.md`、`flowforge-implement/SKILL.md`、`flowforge-reviewer.md`、`flowforge-reviewer-lite.md`、`_shared/ARTIFACT-CONTRACT.md`、`agents/issue-tracker.md`）中补齐原文条款锚定（反外部标准/RFC 蔓延）、Round 0 复验范围锁与默认 2 次上限（`round0-recheck-cap`、`### Round 0 (recheck N)`）、收窄后的 `[Medium]` 严重度定义、单节 `## Implementation note` 纪律、`fix-change-cap`（>10 阻断）、单票 `64 KiB` / 非票面 `256 KiB` 阈值、`pending-verify` 四项豁免与 `flowforge verify` 退出码 `5` 说明；同步 `internal/command/assets/` 并新增 `TestConvergenceHardeningAntiDriftContracts` 子句级契约测试。
+- **Commands run & observed results**:
+  - `sh -c "make sync-assets && diff -rq assets internal/command/assets"` — exit `0`（零差异，log `.flowforge/verify-logs/review-convergence-hardening/02-anti-drift-rules-and-asset-contracts-20261212-005735.log`）
+  - `sh -c "GOPROXY=https://goproxy.cn,direct go test -v ./internal/command -run 'TestConvergence|TestPackagedSkill|TestCostAware|TestAgentRules' && GOPROXY=https://goproxy.cn,direct go test ./internal/... && go vet ./cmd/... ./internal/..."` — exit `0`（全部契约测试、全量 `./internal/...` 与 `go vet` 0 失败，log `.flowforge/verify-logs/review-convergence-hardening/02-anti-drift-rules-and-asset-contracts-20261212-005746.log`）
+  - Fix 6 联合回归：`sh -c "make sync-assets && diff -rq assets internal/command/assets && GOPROXY=https://goproxy.cn,direct go test -v ./internal/command -run 'TestConvergence|TestPackagedSkill|TestCostAware|TestAgentRules' && GOPROXY=https://goproxy.cn,direct go test ./internal/... && go vet ./cmd/... ./internal/..."` — exit `0`（log `.flowforge/verify-logs/review-convergence-hardening/02-anti-drift-rules-and-asset-contracts-20261212-010435.log`）
+- **Review axes & dispositions**: Round 0 审计 `ROUND_0_GAPS=0`；Round 1 Standards/Spec 两轴均 0 阻塞缺陷、发现 2 处同源 `[Low]` 提示词内部措辞矛盾，经 Fix Change 6 修复后 Round 2 双轴全部 RESOLVED、0 新发现、0 Deferred。
+- **Deviations**: 无设计或规格偏差。
+- **Implementation reference**: commits `1f9f109763922c8ee87d5eb43df049da989bf733`（Changes 1–5）与 `d04a49ebfd8edad3d91ccd381c719cbb67f8ae33`（Fix Change 6）。
