@@ -12,7 +12,7 @@ flowforge:
 # 01: CLI 收敛解析加固、双轨/两级硬上限与 `verify` 前置拦截
 
 **Blocked by:** None
-**Status:** open
+**Status:** closed
 **Mode:** lightweight
 
 ## Delivery
@@ -165,3 +165,39 @@ See the design authority at [cli-convergence-hardening](../design.md#cli-converg
   3. Change 4 — `env GOPROXY=https://goproxy.cn,direct go test -v ./internal/command -run TestCatalogDiscovery|TestFrontier|TestVerify|TestAgentFacingChannelsWithinBudget|TestMaxAgentOutputBytesLocked`: exit `0` (`ok flowforge/internal/command 6.240s`, log `.flowforge/verify-logs/review-convergence-hardening/01-cli-convergence-hardening-and-verify-gate-20261212-004605.log`).
   4. Change 5 — `sh -c GOPROXY=https://goproxy.cn,direct go test ./internal/... && go vet ./cmd/... ./internal/...`: exit `0` (all `./internal/...` packages pass & `go vet` clean, log `.flowforge/verify-logs/review-convergence-hardening/01-cli-convergence-hardening-and-verify-gate-20261212-004626.log`).
   5. 本仓真实零新增噪音核验 — `go run ./cmd/flowforge check --dir ff-wiki/proposals --full`: exit `0`（`Checked 127 issues in ff-wiki/proposals`，`✓ Dependency graph is healthy. No cycles or dangling references found.`；全仓 0 条 `review-round-cap`、`round0-recheck-cap`、`fix-change-cap`、`fix-change-sprawl`、`verification-artifact-bloat` 诊断，`review-convergence-hardening` 提案 0 条诊断）。
+
+## Review rounds
+
+### Round 0
+
+- Gaps: none（missing 0 / partial 0 / contradicts 0 / unrequested 0；4 份 `.flowforge/verify-logs/` 实跑日志与本仓 `check --full` 零新增噪音均核实吻合）
+- Disposition: none
+- Escalated to dual axes: yes
+
+### Round 1
+
+- Fixed point: `7849346b6a1aa74744fb4636fae72edf3fb4e284`（diff base `0a2c44c981ccdfddc034784c119976c68c0a41e3`）
+- Fix verification: none, no Fix this round
+- Standards: 0 hard violations; 3 `[Low]` judgement-call smells（均非阻塞，转入 Deferred）
+- Spec: none（0 findings，全部需求与设计条款逐项吻合）
+- Fix changes: none
+- Design returns: none
+- Repair: none
+- Deferred:
+  - `[Low]` `internal/tracker/catalog_convergence.go:256-266`（Duplicated Code：`hasExactConvergenceWaiver` 与 `catalog_semantics.go:109,116` 校验条件重复）— 理由：`catalog_semantics.go` 不在本票 Write set 内且两处逻辑语义完全等价、均有单测锁定，无缺陷风险，留待后续重构共享 helper。
+  - `[Low]` `internal/command/verify.go:434`（Primitive Obsession：`reportConvergenceCapRefusal` 中硬编码 `"target: cli-convergence-gates"` 而非读取 `gaps[0].Area`）— 理由：所有收敛诊断均使用同一稳定锚点 `cli-convergence-gates` 且输出完全准确，属样式偏好而非功能缺陷。
+  - `[Low]` `internal/command/frontier_test.go:1420-1449`（Duplicated Code：测试内联 `runJSON` 与 `runReviewRoundCapFrontier` 相似）— 理由：仅限测试文件内小段辅助函数，不影响生产代码或断言覆盖，按 Round 1 纯 `[Low]` 规则延期收口。
+- Counts: 3 review invocations (Round 0 + Standards + Spec) / 0 Fix batches dispatched / 0 recurrences
+
+## Completion evidence
+
+- **Delivered behavior**: 修复 `review-round-cap` 被交错 `## Implementation note` 截断的解析缺陷（`reviewRoundsTail` + 围栏代码块跳过），新增 Round 0 复验硬上限（`round0-recheck-cap`，默认 2 次，含 `roundCount == 0` 守卫）、Fix 两级硬上限（`fix-change-cap`，默认 >10，含 `MaxFixChanges > 10` 防倒挂抬升）、单票 `64 KiB` / 非票面 `256 KiB` 体积分轨、`ReviewConfig` 配置往返与 `trackerOptionsFromConfig` 共享透传，以及 `flowforge verify` 退出码 `5`（`exitCodeConvergenceCap`）前置收敛拦截（拒绝执行外部命令、不写票、不动熔断器，精确 waiver 放行）。
+- **Commands run & observed results**:
+  - `env GOPROXY=https://goproxy.cn,direct go test -v ./internal/config -run TestReviewConfig` — exit `0` (`ok flowforge/internal/config 0.467s`, log `.flowforge/verify-logs/review-convergence-hardening/01-cli-convergence-hardening-and-verify-gate-20261212-004546.log`)
+  - `env GOPROXY=https://goproxy.cn,direct go test -v ./internal/tracker -run "TestConvergence|TestProposalBloat|TestCheckTicketConvergence"` — exit `0` (`ok flowforge/internal/tracker 0.450s`, 9 top-level tests pass, log `.flowforge/verify-logs/review-convergence-hardening/01-cli-convergence-hardening-and-verify-gate-20261212-004554.log`)
+  - `env GOPROXY=https://goproxy.cn,direct go test -v ./internal/command -run "TestCatalogDiscovery|TestFrontier|TestVerify|TestAgentFacingChannelsWithinBudget|TestMaxAgentOutputBytesLocked"` — exit `0` (`ok flowforge/internal/command 6.240s`, 16KB budget & exit-5 gate pass, log `.flowforge/verify-logs/review-convergence-hardening/01-cli-convergence-hardening-and-verify-gate-20261212-004605.log`)
+  - `sh -c "GOPROXY=https://goproxy.cn,direct go test ./internal/... && go vet ./cmd/... ./internal/..."` — exit `0` (all `./internal/...` packages pass, `go vet` clean, log `.flowforge/verify-logs/review-convergence-hardening/01-cli-convergence-hardening-and-verify-gate-20261212-004626.log`)
+  - `go run ./cmd/flowforge check --dir ff-wiki/proposals --full` — exit `0` (`Checked 127 issues in ff-wiki/proposals`, 0 convergence/bloat diagnostics across all active and closed proposals)
+- **Review axes & dispositions**: Round 0 审计 `ROUND_0_GAPS=0`；Round 1 Standards 轴 0 项硬违规 / 3 项 `[Low]` 异味（全部带单行理由记入 `- Deferred:`），Spec 轴 0 项发现；零阻塞项直接收敛关票。
+- **Deviations**: 无设计或规格偏差。
+- **Implementation reference**: commit `7849346b6a1aa74744fb4636fae72edf3fb4e284`（diff `0a2c44c..7849346`，12 个 Write set Go 文件 + 本票）。
