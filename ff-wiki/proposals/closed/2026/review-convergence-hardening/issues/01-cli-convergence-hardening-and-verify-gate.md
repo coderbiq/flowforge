@@ -70,11 +70,11 @@ See the design authority at [cli-convergence-hardening](../design.md#cli-converg
 
 ## Constraints
 
-- must not 修改 Issue Schema 头规范或破坏现有 CLI 参数签名与既有 `0/1/2/3/4` 退出码语义 — [AGENTS.md](../../../../AGENTS.md#boundaries)
-- must not 在 `assets/` 中写入本仓库专用的双机拓扑、本机路径或 Repo ID — [AGENTS.md](../../../../AGENTS.md#boundaries)
-- must 修改 `assets/` 后同步 `internal/command/assets/`（`make sync-assets`）并保证 `go test ./internal/...` 全绿 — [AGENTS.md](../../../../AGENTS.md#commands)
-- must 保持 `check` 与 `frontier` 默认紧凑输出满足 `MaxAgentOutputBytes = 16KB` 预算锁定约束 — [output_budget.go](../../../../internal/command/output_budget.go)
-- must 保留 `TestConvergenceAndPlainCommsContracts`、`TestCostAwareContinuousDeliveryContracts` 与 `TestPackagedSkillPointersResolve` 锁定的既有受管资产条款与锚点指针 — [assets_deploy_test.go](../../../../internal/command/assets_deploy_test.go)
+- must not 修改 Issue Schema 头规范或破坏现有 CLI 参数签名与既有 `0/1/2/3/4` 退出码语义 — [AGENTS.md](../../../../../../AGENTS.md#boundaries)
+- must not 在 `assets/` 中写入本仓库专用的双机拓扑、本机路径或 Repo ID — [AGENTS.md](../../../../../../AGENTS.md#boundaries)
+- must 修改 `assets/` 后同步 `internal/command/assets/`（`make sync-assets`）并保证 `go test ./internal/...` 全绿 — [AGENTS.md](../../../../../../AGENTS.md#commands)
+- must 保持 `check` 与 `frontier` 默认紧凑输出满足 `MaxAgentOutputBytes = 16KB` 预算锁定约束 — [output_budget.go](../../../../../../internal/command/output_budget.go)
+- must 保留 `TestConvergenceAndPlainCommsContracts`、`TestCostAwareContinuousDeliveryContracts` 与 `TestPackagedSkillPointersResolve` 锁定的既有受管资产条款与锚点指针 — [assets_deploy_test.go](../../../../../../internal/command/assets_deploy_test.go)
 - `discoverConvergenceDiagnostics` 与 `CheckTicketConvergenceCaps` 必须跳过终态票（`closed`/`resolved`/`wontfix`）与 `pending-verify` 票；`discoverProposalBloatDiagnostics` 必须跳过 `closed/` 归档目录。
 - Write set: `internal/config/config.go`, `internal/config/config_test.go`, `internal/tracker/catalog.go`, `internal/tracker/catalog_evidence.go`, `internal/tracker/catalog_convergence.go`, `internal/tracker/catalog_convergence_test.go`, `internal/command/catalog_discovery.go`, `internal/command/catalog_discovery_test.go`, `internal/command/exit_error.go`, `internal/command/verify.go`, `internal/command/verify_test.go`, `internal/command/frontier_test.go`
 
@@ -138,7 +138,7 @@ See the design authority at [cli-convergence-hardening](../design.md#cli-converg
 
 ### Conventions
 
-- must 主输出写往 `cmd.OutOrStdout()` / `stdout`，诊断、警告与错误写往 `cmd.ErrOrStderr()` / `stderr` — [root.go](../../../../internal/command/root.go)
+- must 主输出写往 `cmd.OutOrStdout()` / `stdout`，诊断、警告与错误写往 `cmd.ErrOrStderr()` / `stderr` — [root.go](../../../../../../internal/command/root.go)
 - `discoverProposalBloatDiagnostics` 复用 `internal/tracker/catalog.go` 的 `warning(code, path, msg)` helper 构造无 Area 警告；票级收敛诊断（`review-round-cap`、`round0-recheck-cap`、`fix-change-sprawl`、`fix-change-cap`）统一携带 `Area: convergenceArea`（`"cli-convergence-gates"`）以接入精确 waiver 匹配链。
 - 测试中运行 Go 命令统一使用 `GOPROXY=https://goproxy.cn,direct`，避免直接 `go build ./...` 触发历史归档目录内的 `.throwaway.go` 样本编译。
 

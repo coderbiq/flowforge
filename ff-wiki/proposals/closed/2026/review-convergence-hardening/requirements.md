@@ -8,7 +8,7 @@ flowforge:
 <a id="review-convergence-hardening-requirements"></a>
 # 审查收敛硬加固与防目标漂移
 
-来源方向：[FlowForge 自治工程](../../roadmap/flowforge-self.md) — **审查收敛硬加固与防目标漂移**
+来源方向：[FlowForge 自治工程](../../../../roadmap/flowforge-self.md) — **审查收敛硬加固与防目标漂移**
 
 ## 问题与证据
 

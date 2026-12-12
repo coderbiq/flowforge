@@ -43,7 +43,7 @@ flowforge:
     → [review-convergence-gates](../proposals/closed/2026/review-convergence-gates/README.md)
   - **审查收敛硬加固与防目标漂移**: 修复收敛解析盲区、补齐 Round 0 与 Fix 硬上限及 `verify` 联动拦截，并在审查/执行规范层封堵外部标准蔓延与复验升格
     承接 `tangram-v2` `shopping-cart-delegated-capture` 实测暴露的 v5.17.0 收敛失效根因，把被交错 `## Implementation note` 截断的轮次计数、免计数的 Round 0 复验、纯软警告的 Fix 蔓延、过宽的 `[Medium]` 边界与跳过 `frontier` 直奔 `verify` 的后门一并闭环。
-    → [review-convergence-hardening](../proposals/review-convergence-hardening/README.md)
+    → [review-convergence-hardening](../proposals/closed/2026/review-convergence-hardening/README.md)
   - **CLI 确定性验收与编排下沉**: 将验收命令执行、证据采集、连续失败熔断与变更失效判断从主 LLM 下沉为确定性 CLI 能力
     CLI 边界前移的核心落点：把机械编排、命令取证与重复失败阻断交由确定性程序执行，减少昂贵主会话手工抄写与代跑复验，并消除骨架票预检撞墙的冗余往返。
     → [cli-deterministic-verification](../proposals/closed/2026/cli-deterministic-verification/README.md)
