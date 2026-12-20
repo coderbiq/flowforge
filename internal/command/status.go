@@ -3,6 +3,7 @@ package command
 import (
 	"fmt"
 	"path/filepath"
+	"sort"
 
 	"github.com/spf13/cobra"
 
@@ -12,13 +13,14 @@ import (
 
 var (
 	statusDir string
+	statusAll bool
 )
 
 func newStatusCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "status",
-		Short: "Display progress overview of all features and tickets in proposals",
-		RunE: func(cmd *cobra.Command, args []string) error {
+		Short: "Display progress overview of proposals and tickets",
+		RunE: func(cmd *cobra.Command, _ []string) error {
 			dir := statusDir
 			if dir == "" {
 				var err error
@@ -28,24 +30,22 @@ func newStatusCmd() *cobra.Command {
 				}
 			}
 
-			issues, err := tracker.DiscoverIssues(dir)
+			cat, err := discoverProposalCatalogWithOpts(dir, statusAll)
 			if err != nil {
-				return fmt.Errorf("discovering issues: %w", err)
+				return fmt.Errorf("discovering proposals: %w", err)
 			}
+			issues := cat.Tickets
 
-			// Roadmap direction tree view (when <docs_dir>/roadmap exists)
-			// renders before the flat feature view, even with zero issues.
 			renderRoadmapAndReconcile(cmd, filepath.Dir(dir), dir, issues)
 
 			if len(issues) == 0 {
-				cmd.Println("No features or issues found in", dir)
+				cmd.Println("No active tickets found in", dir)
 				return nil
 			}
 
 			g := tracker.BuildGraph(issues)
 			frontier := g.ComputeFrontier()
 
-			// Group by feature
 			byFeature := make(map[string][]*tracker.Issue)
 			for _, issue := range issues {
 				f := issue.Feature
@@ -54,65 +54,70 @@ func newStatusCmd() *cobra.Command {
 				}
 				byFeature[f] = append(byFeature[f], issue)
 			}
+			var features []string
+			for f := range byFeature {
+				features = append(features, f)
+			}
+			sort.Strings(features)
 
-			totalResolved := 0
+			totalDone := 0
 			for _, issue := range issues {
 				if issue.Status.IsTerminal() {
-					totalResolved++
+					totalDone++
 				}
 			}
+			pct := (totalDone * 100) / len(issues)
 
-			pct := 0
-			if len(issues) > 0 {
-				pct = (totalResolved * 100) / len(issues)
+			cmd.Printf("FlowForge Status: %d/%d done (%d%%)\n", totalDone, len(issues), pct)
+			cmd.Printf("Ready: %d | In Progress: %d | Pending Verify: %d | Needs Repair: %d | Draft: %d | Upstream Changed: %d | Blocked: %d\n\n",
+				len(frontier.Ready), len(frontier.InProgress), len(frontier.PendingVerify),
+				len(frontier.NeedsRepair), len(frontier.Draft), len(frontier.UpstreamChanged), len(frontier.Blocked))
+
+			readySet := map[string]bool{}
+			for _, r := range frontier.Ready {
+				readySet[r.Feature+"/"+r.ID] = true
 			}
 
-			cmd.Printf("FlowForge Local Tracker Status: %d/%d resolved (%d%%)\n", totalResolved, len(issues), pct)
-			pendingSummary := ""
-			if len(frontier.PendingVerify) > 0 {
-				pendingSummary = fmt.Sprintf(" | Pending Verify: %d", len(frontier.PendingVerify))
-			}
-			cmd.Printf("Frontier Ready: %d | In Progress: %d | Blocked: %d%s\n\n", len(frontier.Ready), len(frontier.Claimed), len(frontier.Blocked), pendingSummary)
-
-			for feat, list := range byFeature {
-				resCount := 0
+			for _, feat := range features {
+				list := byFeature[feat]
+				doneCount := 0
 				for _, it := range list {
 					if it.Status.IsTerminal() {
-						resCount++
+						doneCount++
 					}
 				}
-				cmd.Printf("• Feature: %s [%d/%d done]\n", feat, resCount, len(list))
+				cmd.Printf("• Proposal: %s [%d/%d done]\n", feat, doneCount, len(list))
 				for _, it := range list {
-					icon := "⚪"
-					if it.Status.IsTerminal() {
+					st := tracker.NormalizeStatus(it.Status)
+					icon := "⛔"
+					switch {
+					case st.IsTerminal():
 						icon = "✅"
-					} else if it.Status == tracker.StatusClaimed {
+					case st == tracker.StatusInProgress || st == tracker.StatusVerifying:
 						icon = "⏳"
-					} else if it.Status == tracker.StatusPendingVerify {
+					case st == tracker.StatusPendingVerify:
 						icon = "⏸"
-					} else {
-						// check if ready or blocked
-						isReady := false
-						for _, r := range frontier.Ready {
-							if r.ID == it.ID && r.Feature == it.Feature {
-								isReady = true
-								break
-							}
-						}
-						if isReady {
-							icon = "🟢"
-						} else {
-							icon = "⛔"
-						}
+					case st == tracker.StatusNeedsRepair:
+						icon = "🔧"
+					case st == tracker.StatusDraft:
+						icon = "📝"
+					case it.UpstreamChanged:
+						icon = "⚠️"
+					case readySet[it.Feature+"/"+it.ID]:
+						icon = "🟢"
 					}
-					cmd.Printf("    %s #%s %s (%s)\n", icon, it.ID, it.Title, it.Status)
+					capLabel := it.Capability
+					if capLabel != "" {
+						capLabel = " [" + capLabel + "]"
+					}
+					cmd.Printf("    %s #%s %s (%s)%s\n", icon, it.ID, it.Title, st, capLabel)
 				}
 			}
-
 			return nil
 		},
 	}
 
-	cmd.Flags().StringVarP(&statusDir, "dir", "d", "", "Directory to scan for issues (default: <docs_dir>/proposals)")
+	cmd.Flags().StringVarP(&statusDir, "dir", "d", "", "Directory to scan (default: <docs_dir>/proposals)")
+	cmd.Flags().BoolVar(&statusAll, "all", false, "Include non-active proposals")
 	return cmd
 }

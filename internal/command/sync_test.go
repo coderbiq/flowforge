@@ -226,10 +226,6 @@ func TestSyncDryRunHasZeroSideEffects(t *testing.T) {
 	if err := os.WriteFile(agentsMD, []byte("<!-- FLOWFORGE:START -->\nstale\n<!-- FLOWFORGE:END -->\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	piExt := filepath.Join(projectRoot, piExtensionRelPath)
-	if err := os.WriteFile(piExt, []byte("stale-ext"), 0o644); err != nil {
-		t.Fatal(err)
-	}
 
 	// Default dry-run: preserves customisable docs, mutates nothing.
 	cmd := newSyncCmd()
@@ -251,7 +247,7 @@ func TestSyncDryRunHasZeroSideEffects(t *testing.T) {
 		"customisable agent docs: would preserve",
 		"standards.md",
 		"AGENTS.md: would update managed block",
-		"subagents: would sync",
+		"subagents: up to date",
 		"No files were modified.",
 	} {
 		if !strings.Contains(out, want) {
@@ -271,9 +267,6 @@ func TestSyncDryRunHasZeroSideEffects(t *testing.T) {
 	}
 	if _, err := os.Stat(staleSkillDir); err != nil {
 		t.Fatalf("dry-run deleted stale skill dir: %v", err)
-	}
-	if got, _ := os.ReadFile(piExt); string(got) != "stale-ext" {
-		t.Fatalf("dry-run mutated pi extension: %q", got)
 	}
 
 	// Dry-run with --overwrite-agents reports overwrite intent without writing.
@@ -457,7 +450,6 @@ func TestSyncDryRunDetectsDeselectedHostSubagentRemovals(t *testing.T) {
 	}
 
 	piAgentFile := filepath.Join(projectRoot, ".pi", "agents", "flowforge-reviewer.md")
-	piExtFile := filepath.Join(projectRoot, piExtensionRelPath)
 	if _, err := os.Stat(piAgentFile); err != nil {
 		t.Fatalf("expected seeded pi subagent %s: %v", piAgentFile, err)
 	}
@@ -474,15 +466,12 @@ func TestSyncDryRunDetectsDeselectedHostSubagentRemovals(t *testing.T) {
 	if strings.Contains(out, "Project is already up to date") {
 		t.Fatalf("dry-run falsely reported up-to-date despite deselected host files:\n%s", out)
 	}
-	if !strings.Contains(out, "remove "+piAgentFile) || !strings.Contains(out, "remove "+piExtFile) {
+	if !strings.Contains(out, "remove "+piAgentFile) {
 		t.Fatalf("dry-run missing deselected host removal entries:\n%s", out)
 	}
 	// Files must remain untouched on disk after dry-run.
 	if _, err := os.Stat(piAgentFile); err != nil {
 		t.Fatalf("dry-run removed %s", piAgentFile)
-	}
-	if _, err := os.Stat(piExtFile); err != nil {
-		t.Fatalf("dry-run removed %s", piExtFile)
 	}
 
 	// Real sync removes them, then dry-run reports up to date.
@@ -495,9 +484,6 @@ func TestSyncDryRunDetectsDeselectedHostSubagentRemovals(t *testing.T) {
 	}
 	if _, err := os.Stat(piAgentFile); !os.IsNotExist(err) {
 		t.Fatalf("real sync did not remove deselected %s", piAgentFile)
-	}
-	if _, err := os.Stat(piExtFile); !os.IsNotExist(err) {
-		t.Fatalf("real sync did not remove deselected %s", piExtFile)
 	}
 }
 

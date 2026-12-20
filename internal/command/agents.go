@@ -344,50 +344,9 @@ func validateModelValueForHost(where, value, host string) error {
 // host, so it must satisfy each such host's format rule; a failure points
 // at agents.models_by_host for host-specific configuration. The host order
 // is fixed so the reported error is deterministic.
-// piExtensionRelPath is the host-scoped pi extension deployed alongside
-// the .pi/agents files whenever the pi host is enabled. It provides the
-// implementer's test-file guard and the flowforge_frontier/flowforge_check
-// native tools for the whole project, so its lifecycle is bound to the host
-// selection, not to any single subagent definition.
-var piExtensionRelPath = filepath.Join(".pi", "extensions", "flowforge.ts")
-
-// deployPiExtension writes the managed flowforge extension from assets to
-// .pi/extensions/flowforge.ts when pi is an enabled host. The write is
-// deterministic (managed source always wins), matching the semantics of
-// other host-scoped managed assets.
-func deployPiExtension(projectRoot string, hosts []hostTarget) error {
-	enabled := false
-	for _, h := range hosts {
-		if h.key == "pi" {
-			enabled = true
-			break
-		}
-	}
-	if !enabled {
-		return nil
-	}
-	assetsDir, cleanup, err := locateAssetsDir()
-	if err != nil {
-		return fmt.Errorf("locating assets: %w", err)
-	}
-	defer cleanup()
-	src, err := os.ReadFile(filepath.Join(assetsDir, "pi", "flowforge.ts"))
-	if err != nil {
-		return fmt.Errorf("reading pi extension source: %w", err)
-	}
-	if err := os.MkdirAll(filepath.Join(projectRoot, ".pi", "extensions"), 0755); err != nil {
-		return fmt.Errorf("creating .pi/extensions directory: %w", err)
-	}
-	dst := filepath.Join(projectRoot, piExtensionRelPath)
-	if err := os.WriteFile(dst, src, 0644); err != nil {
-		return fmt.Errorf("writing %s: %w", dst, err)
-	}
-	return nil
-}
-
-// findDeselectedHostCleanupPaths lists managed subagent files (and the pi
-// extension when pi is not selected) that exist on disk under deselected hosts.
-// Project-owned files and host directories themselves are excluded.
+// findDeselectedHostCleanupPaths lists managed subagent files that exist on
+// disk under deselected hosts. Project-owned files and host directories
+// themselves are excluded.
 func findDeselectedHostCleanupPaths(projectRoot string, selected []hostTarget, allDefs []*subagent.Definition) []string {
 	selectedKeys := make(map[string]bool, len(selected))
 	for _, h := range selected {
@@ -404,14 +363,6 @@ func findDeselectedHostCleanupPaths(projectRoot string, selected []hostTarget, a
 			if _, err := os.Stat(path); err == nil {
 				paths = append(paths, path)
 			}
-		}
-	}
-	// The pi extension is a host-scoped managed resource: converge it the
-	// same way per-agent files converge — present iff pi is selected.
-	if !selectedKeys["pi"] {
-		ext := filepath.Join(projectRoot, piExtensionRelPath)
-		if _, err := os.Stat(ext); err == nil {
-			paths = append(paths, ext)
 		}
 	}
 	return paths
@@ -432,10 +383,7 @@ func cleanDeselectedHosts(projectRoot string, selected []hostTarget, allDefs []*
 // deploySubagents discovers, compiles, and writes subagent definitions to the
 // enabled host directories. If targetName is non-empty, deploys only that
 // subagent. Otherwise deploys all non-disabled. Managed files in deselected
-// hosts are cleaned. Before overwriting an existing deployed file, a local
-// `model:` frontmatter value the fresh compile would not reproduce is
-// preserved (config-pinned models always win). Returns the list of deployed
-// subagent names.
+// hosts are cleaned. Returns the list of deployed subagent names.
 func deploySubagents(projectRoot string, cfg *config.Config, targetName string) ([]string, error) {
 	prepared, err := prepareSubagents(projectRoot, cfg, targetName)
 	if err != nil {
@@ -457,13 +405,7 @@ func deploySubagents(projectRoot string, cfg *config.Config, targetName string) 
 			fmt.Fprintln(os.Stderr, hint)
 		}
 	}
-	if err := deployPiExtension(projectRoot, prepared.hosts); err != nil {
-		return nil, err
-	}
 	if err := cleanDeselectedHosts(projectRoot, prepared.hosts, prepared.allDefs); err != nil {
-		return nil, err
-	}
-	if err := writeAgentModelState(projectRoot, prepared.stateBytes); err != nil {
 		return nil, err
 	}
 	var deployed []string

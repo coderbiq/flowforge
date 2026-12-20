@@ -2,7 +2,6 @@ package subagent
 
 import (
 	"bytes"
-	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -23,22 +22,14 @@ func TestParseDirReturnsSixDefinitions(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ParseDir: %v", err)
 	}
-	if len(definitions) != 12 {
-		t.Fatalf("expected 12 definitions, got %d", len(definitions))
+	if len(definitions) != 4 {
+		t.Fatalf("expected 4 inner definitions, got %d", len(definitions))
 	}
 	expectedNames := []string{
-		"flowforge-analyst",
-		"flowforge-architect",
-		"flowforge-batch-analyst",
-		"flowforge-executor",
-		"flowforge-frontend-implementer",
-		"flowforge-frontend-reviewer",
 		"flowforge-implementer",
 		"flowforge-investigator",
 		"flowforge-planner",
 		"flowforge-reviewer",
-		"flowforge-reviewer-lite",
-		"flowforge-scribe",
 	}
 	for i, expected := range expectedNames {
 		if definitions[i].Name != expected {
@@ -319,10 +310,6 @@ func TestCompileCodexReplacesSkillInvocation(t *testing.T) {
 		if !strings.Contains(content, "developer_instructions") {
 			t.Errorf("CompileCodex(%s): missing 'developer_instructions'", def.Name)
 		}
-		expectedDirective := fmt.Sprintf("Read and follow `.agents/skills/%s/SKILL.md`", def.DefaultSkill)
-		if !strings.Contains(content, expectedDirective) {
-			t.Errorf("CompileCodex(%s): missing expected file read directive %q", def.Name, expectedDirective)
-		}
 	}
 }
 
@@ -552,12 +539,12 @@ func TestIsReadOnlyPermissionMatchesBothLabels(t *testing.T) {
 // workspace-write role keeps a writable sandbox and no PI allowlist.
 func TestFrontendReviewerCompilesReadOnly(t *testing.T) {
 	dir := testAssetsDir(t)
-	def, err := Parse(filepath.Join(dir, "flowforge-frontend-reviewer.md"))
+	def, err := Parse(filepath.Join(dir, "flowforge-reviewer.md"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if def.Permission != "review-read-only" {
-		t.Fatalf("fixture drift: permission = %q, want review-read-only", def.Permission)
+	if def.Permission != "read-only" {
+		t.Fatalf("fixture drift: permission = %q, want read-only", def.Permission)
 	}
 
 	piOut, err := CompilePi(def)

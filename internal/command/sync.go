@@ -16,12 +16,14 @@ type projectUpgradeOptions struct {
 	TargetDir       string
 	DryRun          bool
 	OverwriteAgents bool
+	CoreOnly        bool
 	SuccessMessage  string
 }
 
 func newSyncCmd() *cobra.Command {
 	var dryRun bool
 	var overwriteAgents bool
+	var coreOnly bool
 
 	cmd := &cobra.Command{
 		Use:   "sync [path]",
@@ -45,6 +47,7 @@ and host subagents.`,
 				TargetDir:       targetDir,
 				DryRun:          dryRun,
 				OverwriteAgents: overwriteAgents,
+				CoreOnly:        coreOnly,
 				SuccessMessage:  "✓ Project skills, agent rules, and subagents synchronized.",
 			})
 		},
@@ -54,6 +57,8 @@ and host subagents.`,
 		"preview project upgrade changes without modifying files")
 	cmd.Flags().BoolVar(&overwriteAgents, "overwrite-agents", false,
 		"overwrite project-customisable <docs_dir>/agents/ templates with bundled defaults")
+	cmd.Flags().BoolVar(&coreOnly, "core-only", false,
+		"deploy only the 5 core delivery skills")
 
 	return cmd
 }
@@ -115,25 +120,24 @@ func runProjectUpgrade(cmd *cobra.Command, opts projectUpgradeOptions) error {
 
 	if err := deployManagedAssetsWithOptions(projectRoot, cfg.DocsRoot(projectRoot), deployAssetsOptions{
 		OverwriteCustomisableAgents: opts.OverwriteAgents,
+		CoreOnly:                    opts.CoreOnly,
 		Stderr:                      cmd.ErrOrStderr(),
 	}); err != nil {
 		return fmt.Errorf("failed to synchronize project assets: %w", err)
 	}
 
-	comparison, err := verifyManagedAssets(projectRoot)
-	if err != nil {
-		return fmt.Errorf("failed to verify synchronized project assets: %w", err)
-	}
-	if !comparison.IsCurrent() {
-		return fmt.Errorf("project assets remain missing or drifted after synchronization: %s", comparison.DivergenceMessage())
+	if !opts.CoreOnly {
+		comparison, err := verifyManagedAssets(projectRoot)
+		if err != nil {
+			return fmt.Errorf("failed to verify synchronized project assets: %w", err)
+		}
+		if !comparison.IsCurrent() {
+			return fmt.Errorf("project assets remain missing or drifted after synchronization: %s", comparison.DivergenceMessage())
+		}
 	}
 
 	if _, err := deploySubagents(projectRoot, cfg, ""); err != nil {
 		return fmt.Errorf("failed to synchronize subagents: %w", err)
-	}
-
-	if len(cfg.Evidence.ExemptProposals) == 0 {
-		fmt.Fprintln(cmd.OutOrStdout(), "Hint: `flowforge check --strict` now validates checked-change evidence quadruples; legacy proposals can opt out via `evidence.exempt_proposals` in .flowforge/config.yaml.")
 	}
 
 	successMsg := opts.SuccessMessage
@@ -267,23 +271,6 @@ func previewProjectUpgrade(cmd *cobra.Command, projectRoot string, cfg *config.C
 	prepared, err := prepareSubagents(projectRoot, cfg, "")
 	if err != nil {
 		return fmt.Errorf("preparing subagents: %w", err)
-	}
-	piEnabled := false
-	for _, h := range prepared.hosts {
-		if h.key == "pi" {
-			piEnabled = true
-			break
-		}
-	}
-	if piEnabled {
-		piExtTarget := filepath.Join(projectRoot, piExtensionRelPath)
-		piState, stateErr := compareManagedAsset(filepath.Join(assetsDir, "pi", "flowforge.ts"), piExtTarget)
-		if stateErr != nil {
-			return fmt.Errorf("checking pi extension: %w", stateErr)
-		}
-		if piState == managedAssetMissing || piState == managedAssetDrifted {
-			subagentPending = append(subagentPending, fmt.Sprintf("%s %s", piState, piExtTarget))
-		}
 	}
 	for _, removePath := range findDeselectedHostCleanupPaths(projectRoot, prepared.hosts, prepared.allDefs) {
 		subagentPending = append(subagentPending, fmt.Sprintf("remove %s", removePath))

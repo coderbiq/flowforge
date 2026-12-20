@@ -2,59 +2,128 @@ package tracker
 
 import "time"
 
-// Status represents the lifecycle status of an issue/ticket.
+// Status represents the lifecycle status of a v6 ticket.
 type Status string
 
 const (
+	StatusDraft         Status = "draft"
 	StatusOpen          Status = "open"
+	StatusInProgress    Status = "in_progress"
+	StatusVerifying     Status = "verifying"
+	StatusBlocked       Status = "blocked"
+	StatusPendingVerify Status = "pending_verify"
+	StatusNeedsRepair   Status = "needs_repair"
+	StatusDone          Status = "done"
+	StatusSuperseded    Status = "superseded"
+	StatusCancelled     Status = "cancelled"
+
+	// Legacy status aliases kept solely for normalizing older ticket headers.
 	StatusNeedsTriage   Status = "needs-triage"
 	StatusNeedsInfo     Status = "needs-info"
-	StatusNeedsRepair   Status = "needs-repair"
 	StatusReadyForAgent Status = "ready-for-agent"
 	StatusReadyForHuman Status = "ready-for-human"
 	StatusClaimed       Status = "claimed"
-	// StatusPendingVerify is the legal intermediate state of a ticket whose
-	// work is delivered and statically reviewed but whose real-environment
-	// acceptance check has not run yet (design pending-verify-and-batch-design
-	// 1.1). It is neither terminal nor executable: it is never dispatched to a
-	// coding agent, and any ticket blocked by it stays blocked.
-	StatusPendingVerify Status = "pending-verify"
 	StatusResolved      Status = "resolved"
 	StatusClosed        Status = "closed"
 	StatusWontfix       Status = "wontfix"
 )
 
-// IsTerminal returns true if the status represents a finished task.
+// NormalizeStatus maps legacy hyphenated/synonym status strings to canonical v6 values.
+func NormalizeStatus(s Status) Status {
+	switch s {
+	case "pending-verify":
+		return StatusPendingVerify
+	case "needs-repair":
+		return StatusNeedsRepair
+	case "in-progress":
+		return StatusInProgress
+	case StatusClosed, StatusResolved:
+		return StatusDone
+	case StatusWontfix:
+		return StatusCancelled
+	case StatusReadyForAgent:
+		return StatusOpen
+	case StatusClaimed:
+		return StatusInProgress
+	case StatusNeedsTriage, StatusNeedsInfo, StatusReadyForHuman:
+		return StatusDraft
+	case "":
+		return StatusOpen
+	default:
+		return s
+	}
+}
+
+// IsTerminal returns true if the status represents a finished ticket.
 func (s Status) IsTerminal() bool {
-	return s == StatusResolved || s == StatusClosed || s == StatusWontfix
+	switch NormalizeStatus(s) {
+	case StatusDone, StatusSuperseded, StatusCancelled:
+		return true
+	default:
+		return false
+	}
 }
 
-// IsExecutable returns true if the status indicates it's ready to be picked up by an agent.
+// IsExecutable returns true if the ticket is eligible for dispatch when DAG blockers clear.
 func (s Status) IsExecutable() bool {
-	return s == StatusOpen || s == StatusReadyForAgent
+	return NormalizeStatus(s) == StatusOpen
 }
 
-// Issue represents a ticket or spec parsed from a markdown file.
+// Issue represents a v6 ticket parsed from Markdown + YAML frontmatter.
 type Issue struct {
-	ID        string    `json:"id"`         // e.g. "01"
-	Slug      string    `json:"slug"`       // e.g. "database-schema"
-	FilePath  string    `json:"file_path"`  // relative path from repo root
-	Feature   string    `json:"feature"`    // feature or effort slug (directory name)
-	Title     string    `json:"title"`      // parsed from "# <ID>: <Title>" or first header
-	Status    Status    `json:"status"`     // parsed from "**Status:** <status>"
-	Type      string    `json:"type"`       // "ticket", "spec", "task", "bug", etc.
-	BlockedBy []string  `json:"blocked_by"` // list of blocker IDs
-	Assignee  string    `json:"assignee"`   // parsed from "**Assignee:** <name>"
-	Labels    []string  `json:"labels"`     // parsed from "**Labels:** a, b"
-	RepairOf  string    `json:"repair_of"`  // parsed from "**Repair of:** <id>" — provenance, not a DAG edge
-	Body      string    `json:"body"`       // Markdown content excluding front metadata
-	ModTime   time.Time `json:"mod_time"`   // File modification time
+	ID               string    `json:"id"`
+	Slug             string    `json:"slug"`
+	FilePath         string    `json:"file_path"`
+	ProposalDir      string    `json:"proposal_dir,omitempty"`
+	Feature          string    `json:"feature"` // proposal ID (e.g. 2026/12/slug or flat slug)
+	Title            string    `json:"title"`
+	Status           Status    `json:"status"`
+	Type             string    `json:"type"`
+	BlockedBy        []string  `json:"blocked_by"`
+	Assignee         string    `json:"assignee,omitempty"`
+	Labels           []string  `json:"labels,omitempty"`
+	Capability       string    `json:"capability,omitempty"`
+	Mode             string    `json:"mode,omitempty"`       // guided (default) | autonomous
+	VerifyEnv        string    `json:"verify_env,omitempty"` // auto (default) | real-auto | local-physical
+	StandardsChecked bool      `json:"standards_checked,omitempty"`
+	DesignRev        int       `json:"design_rev,omitempty"`
+	TicketRev        int       `json:"ticket_rev,omitempty"`
+	RepairOf         string    `json:"repair_of,omitempty"`
+	RepairedBy       []string  `json:"repaired_by,omitempty"`
+	SupersededBy     string    `json:"superseded_by,omitempty"`
+	BlockedReason    string    `json:"blocked_reason,omitempty"`
+	WriteSet         []string  `json:"write_set,omitempty"`
+	ProtectedTests   []string  `json:"protected_tests,omitempty"`
+	VerifyCmd        []string  `json:"verify_cmd,omitempty"`
+	CommitSHA        string    `json:"commit_sha,omitempty"`
+	VerifiedAt       string    `json:"verified_at,omitempty"`
+	UpstreamChanged  bool      `json:"upstream_changed,omitempty"`
+	Body             string    `json:"body,omitempty"`
+	ModTime          time.Time `json:"mod_time"`
 }
 
-// IssueGraph represents the DAG of all issues across features or within a feature.
+// EffectiveMode returns the ticket execution mode ("guided" by default).
+func (i *Issue) EffectiveMode() string {
+	if i.Mode == "autonomous" {
+		return "autonomous"
+	}
+	return "guided"
+}
+
+// EffectiveVerifyEnv returns the verification environment ("auto" by default).
+func (i *Issue) EffectiveVerifyEnv() string {
+	switch i.VerifyEnv {
+	case "real-auto", "local-physical":
+		return i.VerifyEnv
+	default:
+		return "auto"
+	}
+}
+
+// IssueGraph represents the DAG of tickets across or within proposals.
 type IssueGraph struct {
-	Issues map[string]*Issue          // Key: Issue ID (or feature/ID if multi-feature)
-	Edges  map[string]map[string]bool // Adjacency list: u -> set of nodes that u depends on (u is blocked by v)
+	Issues map[string]*Issue
+	Edges  map[string]map[string]bool
 }
 
 // CheckResult represents the diagnostic result of dependency validation.
@@ -71,19 +140,19 @@ type Dangling struct {
 	BlockerID string `json:"blocker_id"`
 }
 
-// FrontierResult represents ready and blocked issues.
+// FrontierResult classifies non-terminal tickets by scheduling eligibility.
 type FrontierResult struct {
-	Ready   []*Issue      `json:"ready"`
-	Claimed []*Issue      `json:"claimed"`
-	Blocked []BlockedInfo `json:"blocked"`
-	// PendingVerify carries tickets in StatusPendingVerify: delivered and
-	// statically reviewed, awaiting their real-environment check. They are not
-	// ready to execute, so they ride their own group.
-	PendingVerify []*Issue `json:"pending_verify"`
+	Ready           []*Issue      `json:"ready"`
+	InProgress      []*Issue      `json:"in_progress"`
+	PendingVerify   []*Issue      `json:"pending_verify"`
+	NeedsRepair     []*Issue      `json:"needs_repair"`
+	Draft           []*Issue      `json:"draft"`
+	UpstreamChanged []*Issue      `json:"upstream_changed"`
+	Blocked         []BlockedInfo `json:"blocked"`
 }
 
-// BlockedInfo details why an issue is blocked.
+// BlockedInfo details why an executable ticket is waiting on blockers.
 type BlockedInfo struct {
 	Issue     *Issue   `json:"issue"`
-	WaitingOn []string `json:"waiting_on"` // List of blocker IDs not yet resolved
+	WaitingOn []string `json:"waiting_on"`
 }

@@ -8,13 +8,13 @@ import (
 
 func TestParseValidDefinition(t *testing.T) {
 	dir := testAssetsDir(t)
-	path := filepath.Join(dir, "flowforge-analyst.md")
+	path := filepath.Join(dir, "flowforge-planner.md")
 	def, err := Parse(path)
 	if err != nil {
 		t.Fatalf("Parse: %v", err)
 	}
-	if def.Name != "flowforge-analyst" {
-		t.Errorf("expected name 'flowforge-analyst', got %q", def.Name)
+	if def.Name != "flowforge-planner" {
+		t.Errorf("expected name 'flowforge-planner', got %q", def.Name)
 	}
 	if def.DefaultSkill == "" {
 		t.Error("expected non-empty DefaultSkill")

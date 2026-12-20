@@ -189,48 +189,34 @@ func readLocalModelFields(path, host string) (config.ModelValue, error) {
 	if err != nil {
 		return config.ModelValue{}, fmt.Errorf("reading %s: %w", path, err)
 	}
-	fields, err := parseNativeModelFields(data, host)
-	if err != nil {
-		return config.ModelValue{}, fmt.Errorf("reading %s: %w", path, err)
-	}
-	return config.ModelValue{Model: fields.Model.Value, ReasoningEffort: fields.Effort.Value}, nil
-}
-
-func parseNativeModelFields(data []byte, host string) (nativeModelFields, error) {
-	var fields nativeModelFields
 	var header map[string]any
-	var err error
 	if host == "codex" {
-		err = toml.Unmarshal(data, &header)
+		if err := toml.Unmarshal(data, &header); err != nil {
+			return config.ModelValue{}, fmt.Errorf("reading %s: %w", path, err)
+		}
 	} else {
 		normalized := bytes.ReplaceAll(data, []byte("\r\n"), []byte("\n"))
 		if !bytes.HasPrefix(normalized, []byte("---\n")) {
-			return fields, nil
+			return config.ModelValue{}, nil
 		}
 		rest := normalized[4:]
 		end := bytes.Index(rest, []byte("\n---\n"))
 		if end < 0 {
-			return fields, fmt.Errorf("unclosed YAML frontmatter")
+			return config.ModelValue{}, fmt.Errorf("reading %s: unclosed YAML frontmatter", path)
 		}
-		err = yaml.Unmarshal(rest[:end], &header)
-	}
-	if err != nil {
-		return fields, err
+		if err := yaml.Unmarshal(rest[:end], &header); err != nil {
+			return config.ModelValue{}, fmt.Errorf("reading %s: %w", path, err)
+		}
 	}
 	field := map[string]string{"codex": "model_reasoning_effort", "claude": "effort", "opencode": "reasoningEffort", "pi": "thinking"}[host]
-	for _, entry := range []struct {
-		key    string
-		target *modelFieldValue
-	}{{"model", &fields.Model}, {field, &fields.Effort}} {
-		if value, present := header[entry.key]; present {
-			str, ok := value.(string)
-			if !ok {
-				return fields, fmt.Errorf("%s must be a string", entry.key)
-			}
-			*entry.target = modelFieldValue{Present: true, Value: str}
-		}
+	mv := config.ModelValue{}
+	if v, ok := header["model"].(string); ok {
+		mv.Model = v
 	}
-	return fields, nil
+	if v, ok := header[field].(string); ok {
+		mv.ReasoningEffort = v
+	}
+	return mv, nil
 }
 
 type preparedOutput struct {
@@ -242,7 +228,6 @@ type preparedSubagents struct {
 	hosts                []hostTarget
 	allDefs, definitions []*subagent.Definition
 	outputs              []preparedOutput
-	stateBytes           []byte
 }
 
 func prepareSubagents(root string, cfg *config.Config, target string) (preparedSubagents, error) {
@@ -286,10 +271,6 @@ func prepareSubagents(root string, cfg *config.Config, target string) (preparedS
 	if target != "" && len(result.definitions) == 0 {
 		return result, fmt.Errorf("subagent %q not found in built-in or project sources", target)
 	}
-	state, err := readAgentModelState(root)
-	if err != nil {
-		return result, err
-	}
 	for _, def := range result.definitions {
 		for _, h := range hosts {
 			opts, err := resolveCompileOptions(&effective, def, h.key)
@@ -297,65 +278,12 @@ func prepareSubagents(root string, cfg *config.Config, target string) (preparedS
 				return result, err
 			}
 			path := filepath.Join(root, h.relDir, def.Name+h.ext)
-			actual, exists, err := readNativeModelFields(path, h.key)
-			if err != nil {
-				return result, err
-			}
-			relPath := filepath.ToSlash(filepath.Join(h.relDir, def.Name+h.ext))
-			previous := state.Paths[relPath]
-			if !exists {
-				previous = nil
-			}
-			record := captureModelState(previous, actual)
-			pin := config.ModelValue{}
-			if record.Model.RetainedLocal != nil {
-				pin.Model = record.Model.RetainedLocal.Value
-			}
-			if record.Effort.RetainedLocal != nil {
-				pin.ReasoningEffort = record.Effort.RetainedLocal.Value
-			}
-			var hints []string
-			defaultModel, defaultEffort := "", ""
-			switch h.key {
-			case "claude":
-				defaultModel = def.ModelProfile.ClaudeModel()
-			case "codex":
-				defaultEffort = def.ModelProfile.CodexReasoningEffort()
-			case "pi":
-				defaultEffort = def.ModelProfile.PiThinking()
-			}
-			if opts.Model == "" && pin.Model != "" {
-				opts.FallbackModel = pin.Model
-				if pin.Model != defaultModel {
-					hints = append(hints, fmt.Sprintf("  info: preserved local model %q for %s (set agents.models_by_name/models_by_host in .flowforge/config.yaml to pin explicitly)", pin.Model, filepath.Join(h.relDir, def.Name+h.ext)))
-				}
-			}
-			if !opts.EffortConfigured && pin.ReasoningEffort != "" {
-				opts.FallbackEffort = pin.ReasoningEffort
-				if pin.ReasoningEffort != defaultEffort {
-					hints = append(hints, fmt.Sprintf("  info: preserved local reasoning_effort %q for %s", pin.ReasoningEffort, filepath.Join(h.relDir, def.Name+h.ext)))
-				}
-			}
 			content, err := h.compile(def, opts)
 			if err != nil {
 				return result, fmt.Errorf("compiling %s for %s: %w", def.Name, h.key, err)
 			}
-			generated, err := parseNativeModelFields(content, h.key)
-			if err != nil {
-				return result, fmt.Errorf("reading compiled %s: %w", path, err)
-			}
-			record.Model.LastGenerated = &generated.Model
-			record.Effort.LastGenerated = &generated.Effort
-			state.Paths[relPath] = record
-			result.outputs = append(result.outputs, preparedOutput{path: path, host: h.key, content: content, hints: hints})
+			result.outputs = append(result.outputs, preparedOutput{path: path, host: h.key, content: content})
 		}
-	}
-	if err := pruneCleanedModelState(root, hosts, defs, state); err != nil {
-		return result, err
-	}
-	result.stateBytes, err = serializeAgentModelState(state)
-	if err != nil {
-		return result, fmt.Errorf("serializing %s: %w", agentModelStatePath(root), err)
 	}
 	return result, nil
 }

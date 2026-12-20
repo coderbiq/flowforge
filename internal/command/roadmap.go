@@ -117,23 +117,39 @@ func DeriveNodeState(node *RoadmapNode, directionPath string, issues []*tracker.
 		return "死链"
 	}
 	feature := filepath.Base(dir)
-	if _, err := os.Stat(filepath.Join(dir, "requirements.md")); err != nil {
-		return "已孵化·分析中"
+	cleanDir := filepath.Clean(dir)
+	if prop, err := tracker.LoadProposalDir(cleanDir, ""); err == nil && prop.Status == tracker.ProposalCompleted {
+		return "已交付"
 	}
-	if _, err := os.Stat(filepath.Join(dir, "design.md")); err != nil {
+	if _, err := os.Stat(filepath.Join(dir, "requirements.md")); err != nil {
+		// Compact proposals may skip requirements.md/design.md and go straight to tickets.
+		if _, terr := os.Stat(filepath.Join(dir, "tickets")); terr != nil {
+			return "已孵化·分析中"
+		}
+	} else if _, err := os.Stat(filepath.Join(dir, "design.md")); err != nil {
 		return "分析完成"
 	}
-	total, done := 0, 0
+	total, done, allStamped := 0, 0, true
 	for _, issue := range issues {
-		if issue.Feature == feature {
-			total++
-			if issue.Status.IsTerminal() {
-				done++
+		match := (issue.ProposalDir != "" && filepath.Clean(issue.ProposalDir) == cleanDir) ||
+			issue.Feature == feature ||
+			filepath.Base(issue.Feature) == feature
+		if !match {
+			continue
+		}
+		total++
+		if issue.Status.IsTerminal() {
+			done++
+			if issue.CommitSHA == "" && issue.VerifiedAt == "" {
+				allStamped = false
 			}
 		}
 	}
 	if total > 0 && done == total {
-		if hasDirectionCompletionEvidence(dir) {
+		if _, err := os.Stat(filepath.Join(dir, "EVIDENCE.md")); err == nil {
+			return "已交付"
+		}
+		if allStamped || hasDirectionCompletionEvidence(dir) {
 			return "已交付"
 		}
 	}
@@ -269,27 +285,26 @@ type RoadmapSummary struct {
 	MultiLinked []string
 }
 
-// Orphans returns live proposal directories not linked from any direction.
+// Orphans returns active proposal IDs not linked from any direction.
 func (s *RoadmapSummary) Orphans(proposalsRoot string) []string {
 	if s == nil {
 		return nil
 	}
 	linked := map[string]bool{}
 	for _, p := range s.LinkedDir {
-		linked[p] = true
+		linked[filepath.Clean(p)] = true
 	}
-	var orphans []string
-	entries, err := os.ReadDir(proposalsRoot)
+	proposals, err := tracker.DiscoverProposals(proposalsRoot)
 	if err != nil {
 		return nil
 	}
-	for _, e := range entries {
-		if !e.IsDir() || e.Name() == "closed" {
+	var orphans []string
+	for _, p := range proposals {
+		if !p.IsActive() {
 			continue
 		}
-		p := filepath.Join(proposalsRoot, e.Name())
-		if !linked[p] {
-			orphans = append(orphans, e.Name())
+		if !linked[filepath.Clean(p.DirPath)] {
+			orphans = append(orphans, p.ID)
 		}
 	}
 	sort.Strings(orphans)

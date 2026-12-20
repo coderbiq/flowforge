@@ -43,12 +43,23 @@ type WorkspaceStatus struct {
 	// DirtyFiles lists every changed, staged, renamed, copied and untracked
 	// file, with rename/copy source and target paths kept as separate entries.
 	DirtyFiles []string
-	// WriteSet is the ticket's parsed `Write set:` paths (empty when the
-	// ticket declares none).
+	// WriteSet is the ticket's parsed `Write set:` / `write_set` paths.
 	WriteSet []string
-	// OutOfWriteSet lists the dirty files that are neither inside the Write set
-	// nor exempt, sorted ascending.
+	// ProtectedTests is the ticket's `protected_tests` deny patterns.
+	ProtectedTests []string
+	// OutOfWriteSet lists dirty/committed files outside WriteSet (excluding exemptions).
 	OutOfWriteSet []string
+	// ProtectedViolations lists dirty/committed files matching ProtectedTests.
+	ProtectedViolations []string
+}
+
+// GuardRules specifies v6 write-boundary rules evaluated across both dirty
+// working-tree files and (when BaseSHA is set) committed diff BaseSHA..HEAD.
+type GuardRules struct {
+	WriteSet         []string
+	ProtectedTests   []string
+	BaseSHA          string
+	AdditionalExempt []string
 }
 
 // ParseWriteSet extracts the paths declared by a ticket's `## Constraints`
@@ -230,10 +241,19 @@ func normalizeWriteSetPath(value string) string {
 // error instead of an empty DirtyFiles/OutOfWriteSet list, because an unknown
 // tree must never look like a clean one (verify-writeset-guard-design rev 3).
 func InspectWorkspace(projectRoot, ticketPath string) (WorkspaceStatus, error) {
+	return InspectWorkspaceWithRules(projectRoot, ticketPath, GuardRules{})
+}
+
+// InspectWorkspaceWithRules snapshots dirty working-tree files and, when
+// rules.BaseSHA is non-empty, unions them with files changed in BaseSHA..HEAD,
+// then validates the union against write_set and protected_tests.
+func InspectWorkspaceWithRules(projectRoot, ticketPath string, rules GuardRules) (WorkspaceStatus, error) {
 	status := WorkspaceStatus{
-		DirtyFiles:    []string{},
-		WriteSet:      []string{},
-		OutOfWriteSet: []string{},
+		DirtyFiles:          []string{},
+		WriteSet:            []string{},
+		ProtectedTests:      []string{},
+		OutOfWriteSet:       []string{},
+		ProtectedViolations: []string{},
 	}
 	inGitRepo, err := probeGitWorkTree(projectRoot)
 	if err != nil {
@@ -259,21 +279,54 @@ func InspectWorkspace(projectRoot, ticketPath string) (WorkspaceStatus, error) {
 	if err != nil {
 		return WorkspaceStatus{}, fmt.Errorf("verify: inspecting workspace: git status --porcelain -z -uall: %w", err)
 	}
-	status.DirtyFiles = parsePorcelainZ(raw)
-
-	content, err := os.ReadFile(ticketPath)
-	if err != nil {
-		return WorkspaceStatus{}, fmt.Errorf("verify: inspecting workspace: reading ticket %s: %w", ticketPath, err)
+	seen := map[string]bool{}
+	for _, f := range parsePorcelainZ(raw) {
+		if f != "" && !seen[f] {
+			seen[f] = true
+			status.DirtyFiles = append(status.DirtyFiles, f)
+		}
 	}
-	status.WriteSet = ParseWriteSet(string(content))
-	if len(status.WriteSet) == 0 {
-		return status, nil
+
+	if rules.BaseSHA != "" {
+		diffRaw, err := gitOutput(projectRoot, "diff", "--name-only", "-z", rules.BaseSHA+"..HEAD")
+		if err != nil {
+			return WorkspaceStatus{}, fmt.Errorf("verify: inspecting workspace: git diff --name-only -z %s..HEAD: %w", rules.BaseSHA, err)
+		}
+		for _, f := range strings.Split(diffRaw, "\x00") {
+			if f != "" && !seen[f] {
+				seen[f] = true
+				status.DirtyFiles = append(status.DirtyFiles, f)
+			}
+		}
+	}
+
+	if len(rules.WriteSet) > 0 {
+		status.WriteSet = append([]string(nil), rules.WriteSet...)
+	} else if ticketPath != "" {
+		content, err := os.ReadFile(ticketPath)
+		if err != nil {
+			return WorkspaceStatus{}, fmt.Errorf("verify: inspecting workspace: reading ticket %s: %w", ticketPath, err)
+		}
+		status.WriteSet = ParseWriteSet(string(content))
+	}
+	if len(rules.ProtectedTests) > 0 {
+		status.ProtectedTests = append([]string(nil), rules.ProtectedTests...)
 	}
 
 	projectPrefix := relativeDirPrefix(gitTopLevel, projectRoot)
 	exempt := writeSetExemptions(gitTopLevel, projectPrefix, ticketPath)
+	exempt = append(exempt, rules.AdditionalExempt...)
 	effectiveWriteSet := scopedWriteSet(status.WriteSet, projectPrefix)
+	effectiveProtected := scopedWriteSet(status.ProtectedTests, projectPrefix)
+
 	for _, file := range status.DirtyFiles {
+		// ProtectedTests ALWAYS wins as a deny rule (even when inside write_set).
+		if len(effectiveProtected) > 0 && matchWriteSetPattern(file, effectiveProtected) {
+			status.ProtectedViolations = append(status.ProtectedViolations, file)
+		}
+		if len(effectiveWriteSet) == 0 {
+			continue
+		}
 		if isExemptFromWriteSet(file, exempt) {
 			continue
 		}
@@ -283,6 +336,7 @@ func InspectWorkspace(projectRoot, ticketPath string) (WorkspaceStatus, error) {
 		status.OutOfWriteSet = append(status.OutOfWriteSet, file)
 	}
 	sort.Strings(status.OutOfWriteSet)
+	sort.Strings(status.ProtectedViolations)
 	return status, nil
 }
 
@@ -500,6 +554,9 @@ func writeSetExemptions(gitTopLevel, projectPrefix, ticketPath string) []string 
 		exemptions = append(exemptions, workspaceExemptPrefix)
 	}
 
+	if ticketPath == "" {
+		return exemptions
+	}
 	rel, err := filepath.Rel(evalSymlinksFallback(gitTopLevel), evalSymlinksFallback(ticketPath))
 	if err != nil {
 		return exemptions
@@ -511,7 +568,7 @@ func writeSetExemptions(gitTopLevel, projectPrefix, ticketPath string) []string 
 	exemptions = append(exemptions, rel)
 
 	dir := path.Dir(rel)
-	if path.Base(dir) == "issues" {
+	if path.Base(dir) == "issues" || path.Base(dir) == "tickets" {
 		dir = path.Dir(dir)
 	}
 	if dir != "." && dir != "/" && dir != "" {
@@ -538,14 +595,23 @@ func isExemptFromWriteSet(file string, exemptions []string) bool {
 // path: an exact path, a directory (`dir/` or `dir`) containing it, or a Git
 // `/`-separated glob such as `internal/other/*.go`.
 func matchWriteSetPattern(file string, writeSet []string) bool {
-	// file is Git's raw `-z` path: it is already `/` separated and its other
-	// bytes are filename characters, so a raw `\` on Unix must never be
-	// rewritten into a directory separator here, and `path.Match` enforces `/`
-	// boundaries consistently on both Unix and Windows.
 	file = strings.TrimPrefix(file, "./")
 	for _, pattern := range writeSet {
+		pattern = strings.TrimPrefix(pattern, "./")
 		if file == pattern {
 			return true
+		}
+		if strings.HasSuffix(pattern, "/**") {
+			base := strings.TrimSuffix(pattern, "/**")
+			if base == "" || base == "." || file == base || strings.HasPrefix(file, base+"/") {
+				return true
+			}
+		}
+		if strings.Contains(pattern, "**") {
+			if matchDoubleStar(pattern, file) {
+				return true
+			}
+			continue
 		}
 		dir := strings.TrimSuffix(pattern, "/")
 		if dir != "" && strings.HasPrefix(file, dir+"/") {
@@ -556,6 +622,38 @@ func matchWriteSetPattern(file string, writeSet []string) bool {
 				return true
 			}
 		}
+	}
+	return false
+}
+
+func matchDoubleStar(pattern, file string) bool {
+	parts := strings.Split(pattern, "**")
+	if len(parts) == 2 {
+		prefix := parts[0]
+		suffix := parts[1]
+		if !strings.HasPrefix(file, prefix) {
+			return false
+		}
+		rest := file[len(prefix):]
+		if suffix == "" {
+			return true
+		}
+		// Match suffix anywhere inside rest (including zero intervening segments).
+		if strings.HasPrefix(suffix, "/") {
+			trimmed := suffix[1:]
+			if matched, _ := path.Match(trimmed, rest); matched {
+				return true
+			}
+			for i := 0; i < len(rest); i++ {
+				if rest[i] == '/' {
+					if matched, _ := path.Match(trimmed, rest[i+1:]); matched {
+						return true
+					}
+				}
+			}
+			return false
+		}
+		return strings.HasSuffix(rest, suffix)
 	}
 	return false
 }

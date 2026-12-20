@@ -14,7 +14,15 @@ import (
 
 type deployAssetsOptions struct {
 	OverwriteCustomisableAgents bool
+	CoreOnly                    bool
 	Stderr                      io.Writer
+}
+
+var optionalSkillDirs = map[string]bool{
+	"flowforge-diagnose": true,
+	"flowforge-roadmap":  true,
+	"flowforge-triage":   true,
+	"flowforge-research": true,
 }
 
 // isCustomisableAgentDoc reports whether a relative path under <docs_dir>/agents/
@@ -51,6 +59,11 @@ func deployManagedAssetsWithOptions(targetDir string, docsRoot string, opts depl
 	// Deploy skills into .agents/skills/
 	if err := copyDirWithWriter(filepath.Join(assetsDir, "skills"), filepath.Join(targetDir, ".agents", "skills"), true, stderr); err != nil {
 		return fmt.Errorf("deploying skills: %w", err)
+	}
+	if opts.CoreOnly {
+		for optName := range optionalSkillDirs {
+			_ = os.RemoveAll(filepath.Join(targetDir, ".agents", "skills", optName))
+		}
 	}
 
 	// Clean up skill directories that were removed from source (design gap-1).
@@ -101,16 +114,14 @@ func deployManagedAssetsWithOptions(targetDir string, docsRoot string, opts depl
 // single-file on purpose: the rest of .flowforge/ (e.g. subagents/ custom
 // sources) stays committable.
 var managedDeployArtifactEntries = []string{
-	".flowforge/agent-model-state.json",
 	".flowforge/model-set.active",
-	".flowforge/test-author-grants/",
+	".flowforge/runs/",
 	".flowforge/verify-logs/",
 	".flowforge/verify-state.json",
 	".claude/agents/",
 	".opencode/agent/",
 	".codex/agents/",
 	".pi/agents/",
-	".pi/extensions/",
 	".agents/",
 	".flowforge/config.yaml",
 }

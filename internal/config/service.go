@@ -2,14 +2,12 @@ package config
 
 import (
 	"fmt"
-	"strconv"
 	"strings"
 )
 
 type ConfigService struct {
 	projectRoot string
 	fileStore   *fileConfigStore
-	sideEffects *sideEffectRegistry
 }
 
 func New(startDir string) (*ConfigService, error) {
@@ -21,7 +19,6 @@ func New(startDir string) (*ConfigService, error) {
 	return &ConfigService{
 		projectRoot: fileStore.ProjectRoot(),
 		fileStore:   fileStore,
-		sideEffects: newSideEffectRegistry(),
 	}, nil
 }
 
@@ -45,53 +42,32 @@ func (s *ConfigService) Get(key string) (string, error) {
 			return guide, nil
 		}
 		return DefaultStandardsGuide, nil
-	case key == "journal.migrated":
-		return fmt.Sprintf("%t", s.fileStore.Config().Journal.Migrated), nil
 	default:
 		return "", fmt.Errorf("unknown config key: %s", key)
 	}
 }
 
 func (s *ConfigService) Set(key, value string) error {
-	old, _ := s.Get(key)
 	switch {
 	case strings.HasPrefix(key, "project."):
-		if err := s.setProjectConfig(key, value); err != nil {
-			return err
-		}
+		return s.setProjectConfig(key, value)
 	case key == "version_check":
-		if err := s.setVersionCheck(value); err != nil {
-			return err
-		}
+		return s.setVersionCheck(value)
 	case key == "docs_dir" || key == "docsDir":
 		if strings.TrimSpace(value) == "" {
 			return fmt.Errorf("docs_dir must not be empty")
 		}
 		s.fileStore.Config().DocsDir = value
-		if err := s.fileStore.Save(); err != nil {
-			return err
-		}
+		return s.fileStore.Save()
 	case key == "standards.guide":
 		if strings.TrimSpace(value) == "" {
 			return fmt.Errorf("standards.guide must not be empty")
 		}
 		s.fileStore.Config().Standards.Guide = value
-		if err := s.fileStore.Save(); err != nil {
-			return err
-		}
-	case key == "journal.migrated":
-		migrated, err := strconv.ParseBool(strings.TrimSpace(value))
-		if err != nil {
-			return fmt.Errorf("journal.migrated must be true or false, got: %s", value)
-		}
-		s.fileStore.Config().Journal.Migrated = migrated
-		if err := s.fileStore.Save(); err != nil {
-			return err
-		}
+		return s.fileStore.Save()
 	default:
 		return fmt.Errorf("unknown config key: %s", key)
 	}
-	return s.sideEffects.trigger(s, key, old, value)
 }
 
 func (s *ConfigService) List() (map[string]string, error) {
@@ -110,7 +86,6 @@ func (s *ConfigService) List() (map[string]string, error) {
 		guide = DefaultStandardsGuide
 	}
 	result["standards.guide"] = guide
-	result["journal.migrated"] = fmt.Sprintf("%t", s.fileStore.Config().Journal.Migrated)
 	return result, nil
 }
 

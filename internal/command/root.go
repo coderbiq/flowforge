@@ -39,9 +39,13 @@ for the FlowForge engineering skills methodology.`,
 		newAssetsCmd(),
 		newAgentsCmd(),
 		newModelSetCmd(),
-		newJournalCmd(),
 		newProposalCmd(),
+		newTicketCmd(),
+		newBriefCmd(),
 		newVerifyCmd(),
+		newRoutingCmd(),
+		newHandoffCmd(),
+		newRunCmd(),
 	)
 
 	return cmd

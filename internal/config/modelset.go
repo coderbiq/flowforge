@@ -16,6 +16,7 @@ type ModelSetConfig struct {
 	Models             map[string]ModelValue            `yaml:"models,omitempty" mapstructure:"models"`
 	ModelOverrides     map[string]ModelValue            `yaml:"models_by_name,omitempty" mapstructure:"models_by_name"`
 	ModelHostOverrides map[string]map[string]ModelValue `yaml:"models_by_host,omitempty" mapstructure:"models_by_host"`
+	Routing            map[string]RouteRule             `yaml:"routing,omitempty" mapstructure:"routing"`
 }
 
 // activeModelSetFile holds the per-machine active model-set pointer inside

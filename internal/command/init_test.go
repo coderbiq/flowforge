@@ -18,16 +18,14 @@ import (
 // subagents/ custom sources — stays committable, so a bare `.flowforge/`
 // entry is wrong).
 var wantManagedGitignoreEntries = []string{
-	".flowforge/agent-model-state.json",
 	".flowforge/model-set.active",
-	".flowforge/test-author-grants/",
+	".flowforge/runs/",
 	".flowforge/verify-logs/",
 	".flowforge/verify-state.json",
 	".claude/agents/",
 	".opencode/agent/",
 	".codex/agents/",
 	".pi/agents/",
-	".pi/extensions/",
 	".agents/",
 	".flowforge/config.yaml",
 }

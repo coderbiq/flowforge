@@ -59,13 +59,13 @@ func TestInitPreservesConfiguredDocsDirUnderForce(t *testing.T) {
 			t.Fatalf("expected initialized path %s: %v", path, err)
 		}
 	}
-	for _, skill := range []string{"flowforge-review", "flowforge-setup"} {
+	for _, skill := range []string{"flowforge-align", "flowforge-roadmap"} {
 		data, err := os.ReadFile(filepath.Join(projectRoot, ".agents", "skills", skill, "SKILL.md"))
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !strings.Contains(string(data), "<docs_dir>/agents/") || strings.Contains(string(data), "`docs/agents/") {
-			t.Fatalf("%s does not resolve configured agent rules:\n%s", skill, data)
+		if !strings.Contains(string(data), "<docs_dir>/") || strings.Contains(string(data), "`docs/agents/") {
+			t.Fatalf("%s does not use configured <docs_dir>:\n%s", skill, data)
 		}
 	}
 }
@@ -89,7 +89,7 @@ func TestConfigListIsStableAndIncludesDocsDir(t *testing.T) {
 	if err := cmd.RunE(cmd, nil); err != nil {
 		t.Fatal(err)
 	}
-	if got, want := output.String(), "Project Config:\n  docs_dir = wiki\n  journal.migrated = false\n  standards.guide = agents/standards.md\n  version_check = true\n"; got != want {
+	if got, want := output.String(), "Project Config:\n  docs_dir = wiki\n  standards.guide = agents/standards.md\n  version_check = true\n"; got != want {
 		t.Fatalf("config list output:\n%s\nwant:\n%s", got, want)
 	}
 
@@ -149,7 +149,7 @@ func TestGraphCommandsResolveConfiguredDocsDirFromNestedPath(t *testing.T) {
 	if err := checkCmd.RunE(checkCmd, nil); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(checkOutput.String(), "Checked 1 issues") {
+	if !strings.Contains(checkOutput.String(), "Checked 1 ticket(s)") {
 		t.Fatalf("check did not use configured docs_dir: %s", checkOutput.String())
 	}
 

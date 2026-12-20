@@ -11,26 +11,25 @@ import (
 )
 
 var (
-	checkDir    string
-	checkJSON   bool
-	checkStrict bool
+	checkDir     string
+	checkJSON    bool
+	checkStrict  bool
 	checkFeature string
 	checkFull    bool
+	checkAll     bool
 )
 
 func newCheckCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "check",
-		Short: "Validate issue dependency graph for cycles, deadlocks, and dangling links",
-		Long: `Scans proposal artifacts, constructs the ticket dependency DAG, and detects:
-1. Circular dependencies (deadlocks)
-2. Dangling references (blocked by non-existent tickets)
-3. Self-dependencies
-4. Artifact metadata, authority, semantic-link, waiver, scoped-gap, and completion-evidence diagnostics
-5. Checked-change evidence quadruple diagnostics (missing/incomplete/non-zero exit/absent artifact)
-6. Repeated failure diagnostics (same command reporting non-zero exit 3+ times in one ticket)
-7. Blocked evidence diagnostics (open ticket still carrying a "## Blocked evidence" section awaiting refine-ticket consumption)`,
-		RunE: func(cmd *cobra.Command, args []string) error {
+		Short: "Validate proposal contracts, ticket DAG, and deterministic v6 checks",
+		Long: `Scans active proposals (or all proposals with --all), constructs the ticket
+DAG, and runs deterministic v6 checks:
+1. Cycles, dangling references, and self-dependencies
+2. Required metadata, routing capability validity, upstream design_rev mismatch
+3. External-runtime real verification presence, repair_of provenance
+4. Wave budget (ticket-batch-sprawl), ready write_set overlaps, roadmap dead links`,
+		RunE: func(cmd *cobra.Command, _ []string) error {
 			dir := checkDir
 			if dir == "" {
 				var err error
@@ -40,7 +39,7 @@ func newCheckCmd() *cobra.Command {
 				}
 			}
 
-			catalog, err := discoverProposalCatalog(dir)
+			catalog, err := discoverProposalCatalogWithOpts(dir, checkAll)
 			if err != nil {
 				return fmt.Errorf("discovering artifacts in %s: %w", dir, err)
 			}
@@ -48,26 +47,21 @@ func newCheckCmd() *cobra.Command {
 
 			g := tracker.BuildGraph(issues)
 			result := g.CheckDependencies()
-			// --feature scopes only the reported diagnostics; the validity
-			// computation below stays on the full unwaived set so a scoped
-			// view never relaxes the graph gate.
 			scopedDiagnostics := filterDiagnosticsByFeature(catalog.Diagnostics, checkFeature)
 
 			isValid := !result.HasCycles && len(result.Dangling) == 0 && len(result.SelfBlocked) == 0
 			for _, diagnostic := range catalog.Diagnostics {
-				if diagnostic.Waiver != nil {
-					continue
-				}
 				if diagnostic.Severity == tracker.SeverityBlocker || (checkStrict && (diagnostic.Severity == tracker.SeverityGap || diagnostic.Severity == tracker.SeverityWarning)) {
 					isValid = false
 				}
 			}
 
 			if checkJSON {
-				var out map[string]interface{}
+				var out map[string]any
 				if checkFull {
-					out = map[string]interface{}{
+					out = map[string]any{
 						"valid":           isValid,
+						"proposals_count": len(catalog.Proposals),
 						"issues_count":    len(issues),
 						"cycles":          result.Cycles,
 						"dangling":        result.Dangling,
@@ -76,8 +70,9 @@ func newCheckCmd() *cobra.Command {
 						"artifacts_count": len(catalog.Artifacts),
 					}
 				} else {
-					out = map[string]interface{}{
+					out = map[string]any{
 						"valid":           isValid,
+						"proposals_count": len(catalog.Proposals),
 						"issues_count":    len(issues),
 						"cycles":          result.Cycles,
 						"dangling":        result.Dangling,
@@ -87,8 +82,6 @@ func newCheckCmd() *cobra.Command {
 						"detail":          "pass --full for complete diagnostics",
 					}
 				}
-				// Compact default keeps the agent-facing channel inside
-				// MaxAgentOutputBytes; --full keeps the indented legacy form.
 				var data []byte
 				if checkFull {
 					data, err = json.MarshalIndent(out, "", "  ")
@@ -105,14 +98,14 @@ func newCheckCmd() *cobra.Command {
 				return nil
 			}
 
-			cmd.Printf("Checked %d issues in %s\n", len(issues), dir)
+			cmd.Printf("Checked %d ticket(s) across %d proposal(s) in %s\n", len(issues), len(catalog.Proposals), dir)
 			if checkFeature != "" {
 				cmd.Printf("(diagnostics scoped to %s; validity computed globally)\n", checkFeature)
 			}
 			printDiagnosticsForMode(cmd, scopedDiagnostics, checkFull)
 
 			if isValid {
-				cmd.Println("✓ Dependency graph is healthy. No cycles or dangling references found.")
+				cmd.Println("✓ Proposal contracts and DAG are healthy.")
 				return nil
 			}
 
@@ -122,30 +115,27 @@ func newCheckCmd() *cobra.Command {
 					cmd.Printf("  Cycle #%d: %v\n", i+1, cycle)
 				}
 			}
-
 			if len(result.Dangling) > 0 {
-				cmd.Println("\n⚠️ WARNING: Dangling references (blocked by non-existent tickets):")
+				cmd.Println("\n⚠️ WARNING: Dangling references:")
 				for _, d := range result.Dangling {
 					cmd.Printf("  Issue %s is blocked by missing #%s\n", d.IssueID, d.BlockerID)
 				}
 			}
-
 			if len(result.SelfBlocked) > 0 {
 				cmd.Println("\n❌ ERROR: Self-dependency detected:")
 				for _, s := range result.SelfBlocked {
 					cmd.Printf("  Issue %s is blocked by itself\n", s)
 				}
 			}
-
 			return errPolicyViolation
 		},
 	}
 
-	cmd.Flags().StringVarP(&checkDir, "dir", "d", "", "Directory to scan for issues (default: <docs_dir>/proposals)")
+	cmd.Flags().StringVarP(&checkDir, "dir", "d", "", "Directory to scan (default: <docs_dir>/proposals)")
 	cmd.Flags().BoolVar(&checkJSON, "json", false, "Output in JSON format")
-	cmd.Flags().BoolVar(&checkStrict, "strict", false, "Make unwaived warnings and gaps fail validation")
-	cmd.Flags().StringVar(&checkFeature, "feature", "", "Proposal slug to scope reported diagnostics to (validity stays global)")
-	cmd.Flags().BoolVar(&checkFull, "full", false, "Emit the complete legacy output (every diagnostic verbatim)")
-
+	cmd.Flags().BoolVar(&checkStrict, "strict", false, "Make warnings and gaps fail validation")
+	cmd.Flags().StringVar(&checkFeature, "feature", "", "Proposal ID/slug to scope reported diagnostics to")
+	cmd.Flags().BoolVar(&checkFull, "full", false, "Emit complete diagnostics")
+	cmd.Flags().BoolVar(&checkAll, "all", false, "Include completed/cancelled/paused proposals")
 	return cmd
 }

@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 	"time"
 
@@ -16,127 +15,86 @@ import (
 	"flowforge/internal/verify"
 )
 
-// defaultMaxFailures is the consecutive-failure threshold of the verify
-// circuit breaker (design 1.5).
 const defaultMaxFailures = 3
 
-// verifyOutput is the machine-readable (and text) result of one verify run.
+// verifyOutput is the machine-readable result of one verify run.
 type verifyOutput struct {
-	Ticket        string   `json:"ticket"`
-	Command       string   `json:"command"`
-	Changes       []int    `json:"changes"`
-	Checked       []int    `json:"checked"`
-	ExitCode      int      `json:"exit_code"`
-	Summary       string   `json:"summary"`
-	Log           string   `json:"log"`
-	MaxFailures   int      `json:"max_failures"`
-	Tripped       bool     `json:"tripped"`
-	Refused       bool     `json:"refused"`
-	Reason        string   `json:"reason,omitempty"`
-	GitHead         string   `json:"git_head"`
-	GitDirty        bool     `json:"git_dirty"`
-	OutOfWriteSet   []string `json:"out_of_write_set"`
-	ConvergenceGaps []string `json:"convergence_gaps,omitempty"`
+	Ticket              string   `json:"ticket"`
+	Command             string   `json:"command,omitempty"`
+	Commands            []string `json:"commands,omitempty"`
+	Changes             []int    `json:"changes,omitempty"`
+	Checked             []int    `json:"checked,omitempty"`
+	ExitCode            int      `json:"exit_code"`
+	Summary             string   `json:"summary,omitempty"`
+	Log                 string   `json:"log,omitempty"`
+	MaxFailures         int      `json:"max_failures"`
+	Tripped             bool     `json:"tripped,omitempty"`
+	Refused             bool     `json:"refused,omitempty"`
+	Reason              string   `json:"reason,omitempty"`
+	GitHead             string   `json:"git_head,omitempty"`
+	GitDirty            bool     `json:"git_dirty"`
+	OutOfWriteSet       []string `json:"out_of_write_set,omitempty"`
+	ProtectedViolations []string `json:"protected_violations,omitempty"`
+	Manual              string   `json:"manual,omitempty"`
+	RepairTicket        string   `json:"repair_ticket,omitempty"`
 }
 
-// verifyRunOptions carries the parsed command line of one verify invocation.
 type verifyRunOptions struct {
-	Ticket       string
-	Command      []string
-	ChangesSpec  string
-	Artifact     string
-	Check        bool
-	ResetBreaker bool
-	MaxFailures  int
-	JSON         bool
-	// AllowOutsideWriteSet is the explicit escape hatch for a run whose working
-	// tree legitimately carries files outside the ticket's `Write set:`.
+	Ticket               string
+	Command              []string
+	Workdir              string
+	BaseSHA              string
+	ChangesSpec          string
+	Artifact             string
+	Check                bool
+	ResetBreaker         bool
+	MaxFailures          int
+	JSON                 bool
 	AllowOutsideWriteSet bool
+	ManualPass           bool
+	ManualFail           bool
+	Note                 string
+	Reason               string
 }
 
-// newVerifyCmd builds `flowforge verify`: run an explicit verification command
-// at the repository root, persist the full output, write the evidence
-// quadruple into the ticket's Changes section, and enforce the
-// consecutive-failure circuit breaker.
 func newVerifyCmd() *cobra.Command {
-	var (
-		changesSpec          string
-		artifact             string
-		check                bool
-		resetBreaker         bool
-		maxFailures          int
-		jsonOut              bool
-		allowOutsideWriteSet bool
-	)
-
+	var opts verifyRunOptions
 	cmd := &cobra.Command{
-		Use:   "verify <ticket-path> --changes <spec> --artifact <repo-rel-path> [--check] [--reset-breaker] [--max-failures 3] [--allow-outside-writeset] [--json] -- <cmd...>",
-		Short: "Run a verification command and write ticket evidence quadruples",
-		Long: `Runs the command after "--" directly (no shell layer) with the repository
-root as working directory, merges stdout+stderr, and persists the full output
-under .flowforge/verify-logs/<feature>/. It then writes a single-line safe
-evidence quadruple (cmd/exit/output/artifact) under every Change named by
---changes and only checks them off when the command exited 0 and --artifact
-exists.
+		Use:   "verify <ticket-path> [--workdir <dir>] [--base-sha <sha>] [--manual-pass --note <text> | --manual-fail --reason <text>] [--json] [-- <cmd...>]",
+		Short: "Run deterministic verification gates, write_set/protected_tests guards, and breaker",
+		Long: `Runs the command(s) after "--" (or the ticket's YAML verify_cmd list when
+omitted), persists merged output under .flowforge/verify-logs/<feature>/,
+validates dirty + committed (base-sha..HEAD) files against write_set and
+protected_tests, and enforces the SHA-256 tree-fingerprint circuit breaker.
 
-A Change named by --changes is re-stated by every run. The checkbox is
-recomputed from that run alone: a Change that is already checked is reset to
-"- [ ]" whenever the run does not satisfy exit == 0 && --check && the artifact
-exists, which includes an exit 0 run that omits --check. Checking a Change off
-always requires passing --check explicitly.
-
-In a Git repository the run is pinned to a real fixed point: the short HEAD hash
-is recorded in the log header and appended to the summary as [head=<sha>], and
-the working tree is compared with the ticket's Write set using
-git status --porcelain -z -uall. Dirty files outside that write set (.flowforge/,
-the ticket itself and its proposal directory are exempt) block the checkbox:
-the Change stays or returns to "- [ ]", the violation is listed on stderr and
-the command exits 4. Pass --allow-outside-writeset to record the run anyway; the
-JSON out_of_write_set field still reports the offending paths for audit.
-Non-Git directories and tickets without a Write set: line are never blocked.
-
-Repeated non-zero exits of the same command on the same ticket trip a circuit
-breaker (default 3) that refuses to run again until the working tree changes or
---reset-breaker is passed, and that appends a "## Blocked evidence" section to
-the ticket.
-
-Before executing the command, verify checks whether the ticket carries an
-unwaived convergence hard cap (review-round-cap, round0-recheck-cap, or
-fix-change-cap). When capped, verify refuses to run the command, leaves the
-ticket and circuit breaker untouched, prints the waiver/escalation guidance on
-stderr, and exits 5.
-
-Exit codes: 0 success, 1 usage/IO error, 2 verification command failed,
-3 circuit breaker tripped, 4 files outside the ticket's Write set,
-5 convergence hard cap reached.`,
-		Example: `  flowforge verify ff-wiki/proposals/demo/issues/01.md --changes 1-3 \
-    --artifact internal/foo/foo.go --check -- go test ./internal/foo`,
-		Args: cobra.MinimumNArgs(2),
+Exit codes:
+  0  PASS
+  1  usage / missing file / git-probe / I/O error
+  2  verification command failed (pre-breaker)
+  3  circuit breaker tripped or refused
+  4  write_set or protected_tests violation`,
+		Args: cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return runVerify(cmd, verifyRunOptions{
-				Ticket:               args[0],
-				Command:              args[1:],
-				ChangesSpec:          changesSpec,
-				Artifact:             artifact,
-				Check:                check,
-				ResetBreaker:         resetBreaker,
-				MaxFailures:          maxFailures,
-				JSON:                 jsonOut,
-				AllowOutsideWriteSet: allowOutsideWriteSet,
-			})
+			opts.Ticket = args[0]
+			if len(args) > 1 {
+				opts.Command = args[1:]
+			}
+			return runVerify(cmd, opts)
 		},
 	}
-
-	cmd.Flags().StringVar(&changesSpec, "changes", "", "Change numbers to cover: 1, 1,3, 1-5 or 1-3,6")
-	cmd.Flags().StringVar(&artifact, "artifact", "", "Repository-relative delivered artifact path")
-	cmd.Flags().BoolVar(&check, "check", false, "Check off covered Changes when exit is 0 and the artifact exists; without it an already-checked Change is reset to `- [ ]`")
-	cmd.Flags().BoolVar(&resetBreaker, "reset-breaker", false, "Clear this ticket/command consecutive-failure counter")
-	cmd.Flags().IntVar(&maxFailures, "max-failures", defaultMaxFailures, "Consecutive failure threshold before the breaker trips")
-	cmd.Flags().BoolVar(&allowOutsideWriteSet, "allow-outside-writeset", false, "Record the run even when dirty files fall outside the ticket's `Write set:`")
-	cmd.Flags().BoolVar(&jsonOut, "json", false, "Emit the result as JSON on stdout")
-	_ = cmd.MarkFlagRequired("changes")
-	_ = cmd.MarkFlagRequired("artifact")
-
+	cmd.Flags().StringVar(&opts.Workdir, "workdir", "", "Working directory for running commands and git guard (default: project root)")
+	cmd.Flags().StringVar(&opts.BaseSHA, "base-sha", "", "Base commit SHA to union committed diff (base-sha..HEAD) into write_set/protected_tests guard")
+	cmd.Flags().StringVar(&opts.ChangesSpec, "changes", "", "Optional Change numbers for markdown evidence write-back")
+	cmd.Flags().StringVar(&opts.Artifact, "artifact", "", "Optional repository-relative artifact path (used with --changes)")
+	cmd.Flags().BoolVar(&opts.Check, "check", false, "Check off --changes when exit is 0 and artifact exists")
+	cmd.Flags().BoolVar(&opts.ResetBreaker, "reset-breaker", false, "Clear this ticket/command consecutive-failure counter")
+	cmd.Flags().IntVar(&opts.MaxFailures, "max-failures", defaultMaxFailures, "Consecutive failure threshold before breaker trips")
+	cmd.Flags().BoolVar(&opts.AllowOutsideWriteSet, "allow-outside-writeset", false, "Record run even when files fall outside write_set or match protected_tests")
+	cmd.Flags().BoolVar(&opts.ManualPass, "manual-pass", false, "Record manual/physical verification PASS and close ticket")
+	cmd.Flags().BoolVar(&opts.ManualFail, "manual-fail", false, "Record manual/physical verification FAIL and spawn repair ticket")
+	cmd.Flags().StringVar(&opts.Note, "note", "", "Note required with --manual-pass")
+	cmd.Flags().StringVar(&opts.Reason, "reason", "", "Reason required with --manual-fail")
+	cmd.Flags().BoolVar(&opts.JSON, "json", false, "Emit machine-readable JSON on stdout")
 	return cmd
 }
 
@@ -146,20 +104,33 @@ func runVerify(cmd *cobra.Command, opts verifyRunOptions) error {
 		threshold = defaultMaxFailures
 	}
 	result := &verifyOutput{
-		Changes:       []int{},
-		Checked:       []int{},
-		MaxFailures:   threshold,
-		OutOfWriteSet: []string{},
+		MaxFailures: threshold,
 	}
 
 	projectRoot, err := config.FindProjectRoot(".")
 	if err != nil {
-		return newExitError(exitCodeUsage, "verify: %v", err)
+		if opts.Workdir != "" {
+			projectRoot, _ = filepath.Abs(opts.Workdir)
+		} else {
+			projectRoot, _ = os.Getwd()
+		}
+	}
+	workdir := projectRoot
+	if opts.Workdir != "" {
+		workdir, err = filepath.Abs(opts.Workdir)
+		if err != nil {
+			return newExitError(exitCodeUsage, "verify: invalid --workdir: %v", err)
+		}
 	}
 
 	ticketPath := opts.Ticket
 	if !filepath.IsAbs(ticketPath) {
-		ticketPath = filepath.Join(projectRoot, filepath.FromSlash(ticketPath))
+		cand := filepath.Join(workdir, filepath.FromSlash(ticketPath))
+		if _, statErr := os.Stat(cand); statErr == nil {
+			ticketPath = cand
+		} else {
+			ticketPath = filepath.Join(projectRoot, filepath.FromSlash(ticketPath))
+		}
 	}
 	ticketRel := filepath.ToSlash(opts.Ticket)
 	if rel, relErr := filepath.Rel(projectRoot, ticketPath); relErr == nil {
@@ -167,74 +138,75 @@ func runVerify(cmd *cobra.Command, opts verifyRunOptions) error {
 	}
 	result.Ticket = ticketRel
 
-	// Reject an --artifact that cannot name a file inside the project before the
-	// verification command runs or the ticket is touched: the tracker resolves
-	// the recorded artifact against the repository root, so an absolute or
-	// escaping path would check a Change off and still be reported missing.
-	if err := validateArtifactPath(opts.Artifact); err != nil {
-		return newExitError(exitCodeUsage, "%v", err)
-	}
-
-	numbers, err := verify.ParseChangeSpec(opts.ChangesSpec)
+	issue, err := tracker.ParseIssueFile(ticketPath)
 	if err != nil {
-		return newExitError(exitCodeUsage, "%v", err)
-	}
-	result.Changes = numbers
-
-	missing, err := verify.MissingChangeNumbers(ticketPath, numbers)
-	if err != nil {
-		return newExitError(exitCodeUsage, "%v", err)
-	}
-	if len(missing) > 0 {
-		return newExitError(exitCodeUsage, "verify: %s has no Change %s inside `## Changes`", ticketRel, verify.FormatChangeNumbers(missing))
+		return newExitError(exitCodeUsage, "verify: reading ticket %s: %v", ticketRel, err)
 	}
 
-	commandLine := verify.NormalizeCommand(strings.Join(opts.Command, " "))
-	result.Command = commandLine
+	// Manual physical verification routes (M1/M4 pending_verify loop).
+	if opts.ManualPass && opts.ManualFail {
+		return newExitError(exitCodeUsage, "verify: --manual-pass and --manual-fail are mutually exclusive")
+	}
+	if opts.ManualPass {
+		return runManualPass(cmd, workdir, issue, opts, result)
+	}
+	if opts.ManualFail {
+		return runManualFail(cmd, workdir, issue, opts, result)
+	}
 
-	// Pre-flight convergence hard-cap gate (design cli-convergence-hardening
-	// 1.3): run before workspace inspection, breaker reads/writes, or external
-	// command execution so a capped ticket cannot silently loop through verify.
-	trackerOpts := tracker.Options{}
-	if cfg, cfgErr := config.Load(projectRoot); cfgErr == nil {
-		trackerOpts = trackerOptionsFromConfig(cfg)
-	} else if !os.IsNotExist(cfgErr) {
-		_, _ = fmt.Fprintf(cmd.ErrOrStderr(),
-			"warning: loading %s: %v (using default review convergence thresholds)\n",
-			config.ConfigPath(projectRoot), cfgErr)
-	}
-	convergenceGaps, capErr := tracker.CheckTicketConvergenceCaps(ticketPath, trackerOpts)
-	if capErr != nil {
-		return newExitError(exitCodeUsage, "verify: checking convergence caps for %s: %v", ticketRel, capErr)
-	}
-	if len(convergenceGaps) > 0 {
-		codes := make([]string, 0, len(convergenceGaps))
-		for _, g := range convergenceGaps {
-			codes = append(codes, string(g.Code))
+	// Optional legacy Change-checkbox write-back validation.
+	var numbers []int
+	if opts.ChangesSpec != "" {
+		if err := validateArtifactPath(opts.Artifact); err != nil {
+			return newExitError(exitCodeUsage, "%v", err)
 		}
-		sort.Strings(codes)
-		result.Refused = true
-		result.ExitCode = exitCodeConvergenceCap
-		result.Reason = "convergence-cap"
-		result.ConvergenceGaps = codes
-		reportConvergenceCapRefusal(cmd, ticketRel, convergenceGaps)
-		emitVerifyOutput(cmd, result, opts.JSON)
-		return newExitError(exitCodeConvergenceCap,
-			"verify: refused to run `%s`: ticket %s hit unwaived convergence cap(s): %s",
-			commandLine, ticketRel, strings.Join(codes, ", "))
+		numbers, err = verify.ParseChangeSpec(opts.ChangesSpec)
+		if err != nil {
+			return newExitError(exitCodeUsage, "%v", err)
+		}
+		result.Changes = numbers
+		missing, err := verify.MissingChangeNumbers(ticketPath, numbers)
+		if err != nil {
+			return newExitError(exitCodeUsage, "%v", err)
+		}
+		if len(missing) > 0 {
+			return newExitError(exitCodeUsage, "verify: %s has no Change %s inside `## Changes`", ticketRel, verify.FormatChangeNumbers(missing))
+		}
 	}
 
-	key := verify.BreakerKey(ticketRel, commandLine)
+	// Resolve command list: explicit CLI args after "--", else ticket YAML verify_cmd.
+	var cmdList [][]string
+	if len(opts.Command) > 0 {
+		cmdList = append(cmdList, opts.Command)
+	} else if len(issue.VerifyCmd) > 0 {
+		for _, raw := range issue.VerifyCmd {
+			argv := verify.ParseCommandArgv(raw)
+			if len(argv) > 0 {
+				cmdList = append(cmdList, argv)
+			}
+		}
+	}
+	if len(cmdList) == 0 {
+		return newExitError(exitCodeUsage, "verify: no command given and ticket %s defines no verify_cmd", ticketRel)
+	}
 
-	// Snapshot the fixed point before anything runs: the recorded HEAD must be
-	// the commit the verification command started from, not one this run might
-	// create. A failed inspection means the working tree is unknown, so the run
-	// stops before the command executes and before any evidence is written;
-	// --allow-outside-writeset only ever overrides a *confirmed* violation.
-	preWorkspace, inspectErr := verify.InspectWorkspace(projectRoot, ticketPath)
+	joinedCmds := make([]string, 0, len(cmdList))
+	for _, argv := range cmdList {
+		joinedCmds = append(joinedCmds, verify.NormalizeCommand(strings.Join(argv, " ")))
+	}
+	commandKey := strings.Join(joinedCmds, " && ")
+	result.Command = commandKey
+	result.Commands = joinedCmds
+
+	rules := verify.GuardRules{
+		WriteSet:       issue.WriteSet,
+		ProtectedTests: issue.ProtectedTests,
+		BaseSHA:        opts.BaseSHA,
+	}
+
+	preWorkspace, inspectErr := verify.InspectWorkspaceWithRules(workdir, ticketPath, rules)
 	if inspectErr != nil {
-		return newExitError(exitCodeUsage,
-			"verify: cannot inspect the working tree before running `%s`: %v", commandLine, inspectErr)
+		return newExitError(exitCodeUsage, "verify: cannot inspect workspace before running `%s`: %v", commandKey, inspectErr)
 	}
 	result.GitHead = preWorkspace.HeadSHA
 
@@ -242,8 +214,9 @@ func runVerify(cmd *cobra.Command, opts verifyRunOptions) error {
 	if err != nil {
 		return newExitError(exitCodeUsage, "%v", err)
 	}
-
-	check := breaker.Check(key, verify.TreeFingerprint(projectRoot), threshold, opts.ResetBreaker)
+	key := verify.BreakerKey(ticketRel, commandKey)
+	fp := verify.TreeFingerprint(workdir)
+	check := breaker.Check(key, fp, threshold, opts.ResetBreaker)
 	if saveErr := breaker.Save(); saveErr != nil {
 		return newExitError(exitCodeUsage, "%v", saveErr)
 	}
@@ -253,265 +226,206 @@ func runVerify(cmd *cobra.Command, opts verifyRunOptions) error {
 		result.Reason = check.Reason
 		result.ExitCode = exitCodeBreakerTripped
 		_, _ = fmt.Fprintf(cmd.ErrOrStderr(),
-			"verify: circuit breaker tripped: `%s` failed %d times in a row on %s; fix the code or pass --reset-breaker to retry\n",
-			commandLine, check.Count, ticketRel)
+			"verify: circuit breaker tripped: `%s` failed %d times in a row on %s; change the code or pass --reset-breaker\n",
+			commandKey, check.Count, ticketRel)
 		emitVerifyOutput(cmd, result, opts.JSON)
 		return newExitError(exitCodeBreakerTripped,
-			"verify: refused to run `%s`: circuit breaker tripped after %d consecutive failures", commandLine, check.Count)
+			"verify: refused to run `%s`: circuit breaker tripped after %d consecutive failures", commandKey, check.Count)
 	}
 
-	run, err := verify.RunCommand(cmd.Context(), verify.Options{
-		ProjectRoot: projectRoot,
-		Feature:     verify.FeatureForTicket(ticketPath),
-		TicketStem:  verify.TicketStem(ticketPath),
-		Command:     opts.Command,
-		GitHead:     preWorkspace.HeadSHA,
-	})
-	if err != nil {
-		return newExitError(exitCodeUsage, "%v", err)
+	var lastRun *verify.Result
+	for _, argv := range cmdList {
+		run, runErr := verify.RunCommand(cmd.Context(), verify.Options{
+			ProjectRoot: workdir,
+			Feature:     verify.FeatureForTicket(ticketPath),
+			TicketStem:  verify.TicketStem(ticketPath),
+			Command:     argv,
+			GitHead:     preWorkspace.HeadSHA,
+		})
+		if runErr != nil {
+			return newExitError(exitCodeUsage, "%v", runErr)
+		}
+		lastRun = run
+		if run.ExitCode != 0 {
+			break
+		}
 	}
-	result.ExitCode = run.ExitCode
-	result.Log = run.LogPath
-	result.Summary = verify.FormatSummaryWithHead(run.Output, run.LogPath, preWorkspace.HeadSHA, verify.MaxSummaryLen)
 
-	// Re-inspect after the run so files the command itself created are caught
-	// too, then decide whether this run may check anything off. A failed
-	// post-run inspection cannot be guessed at: the command log is kept and its
-	// own result still feeds the breaker, but the selected Changes are reset to
-	// `- [ ]` with an explicit "cannot verify" note instead of a green report.
-	workspace, inspectErr := verify.InspectWorkspace(projectRoot, ticketPath)
+	result.ExitCode = lastRun.ExitCode
+	result.Log = lastRun.LogPath
+	result.Summary = verify.FormatSummaryWithHead(lastRun.Output, lastRun.LogPath, preWorkspace.HeadSHA, verify.MaxSummaryLen)
+
+	workspace, inspectErr := verify.InspectWorkspaceWithRules(workdir, ticketPath, rules)
 	if inspectErr != nil {
-		failureNote := fmt.Sprintf("workspace inspection failed after the command ran; this run cannot be verified: %v (log: %s)", inspectErr, run.LogPath)
-		if _, writeErr := verify.WriteEvidence(verify.WriteRequest{
-			TicketPath:  ticketPath,
-			ProjectRoot: projectRoot,
-			Numbers:     numbers,
-			Evidence: verify.Evidence{
-				Command:  run.Command,
-				ExitCode: run.ExitCode,
-				Output:   failureNote,
-				Artifact: opts.Artifact,
-			},
-			Check: false,
-		}); writeErr != nil {
-			return newExitError(exitCodeUsage, "%v", writeErr)
-		}
-		trippedPostRun := 0
-		if run.ExitCode == 0 {
-			breaker.RecordSuccess(key)
+		if lastRun.ExitCode != 0 {
+			breaker.RecordFailure(key, verify.TreeFingerprint(workdir), lastRun.LogPath, lastRun.ExitCode, threshold)
 		} else {
-			// The command's own result stays real: only the Write set verdict is
-			// unknowable, not whether the command passed.
-			pending := breaker.PendingCount(key)
-			if pending >= threshold {
-				trippedPostRun = pending
-				if blockedErr := verify.AppendBlockedEvidence(ticketPath, verify.BlockedEvidence{
-					Command:     commandLine,
-					ExitCode:    run.ExitCode,
-					Failures:    pending,
-					MaxFailures: threshold,
-					Summary:     verify.FormatSummary(run.Output, "", verify.MaxSummaryLen),
-					LogPath:     run.LogPath,
-					RecordedAt:  time.Now().UTC().Format(time.RFC3339),
-				}); blockedErr != nil {
-					return newExitError(exitCodeUsage, "%v", blockedErr)
-				}
-			}
-			breaker.RecordFailure(key, verify.TreeFingerprint(projectRoot), run.LogPath, run.ExitCode, threshold)
+			breaker.RecordSuccess(key)
 		}
-		if saveErr := breaker.Save(); saveErr != nil {
-			return newExitError(exitCodeUsage, "%v", saveErr)
-		}
-		if trippedPostRun > 0 {
-			_, _ = fmt.Fprintf(cmd.ErrOrStderr(),
-				"verify: circuit breaker tripped: `%s` failed %d times in a row; next run is refused until the tree changes or --reset-breaker is passed\n",
-				commandLine, trippedPostRun)
-		}
-		_, _ = fmt.Fprintf(cmd.ErrOrStderr(),
-			"verify: working tree not verifiable after `%s` exited %d: %v\nverify: Change(s) %s stay unchecked; the command log is kept at %s\n",
-			commandLine, run.ExitCode, inspectErr, verify.FormatChangeNumbers(numbers), run.LogPath)
-		return newExitError(exitCodeUsage, "verify: cannot inspect the working tree after the run: %v", inspectErr)
+		_ = breaker.Save()
+		return newExitError(exitCodeUsage, "verify: cannot inspect workspace after running command: %v", inspectErr)
 	}
+
 	result.GitDirty = len(workspace.DirtyFiles) > 0
 	result.OutOfWriteSet = workspace.OutOfWriteSet
-	writeSetViolation := len(workspace.OutOfWriteSet) > 0 && !opts.AllowOutsideWriteSet
-	effectiveCheck := opts.Check
-	if writeSetViolation {
-		// Never check off a Change from a run that changed files outside the
-		// ticket's declared write set; with effectiveCheck false an already
-		// checked Change is reset to `- [ ]` instead.
-		effectiveCheck = false
-	}
+	result.ProtectedViolations = workspace.ProtectedViolations
 
-	checked, err := verify.WriteEvidence(verify.WriteRequest{
-		TicketPath:  ticketPath,
-		ProjectRoot: projectRoot,
-		Numbers:     numbers,
-		Evidence: verify.Evidence{
-			Command:  run.Command,
-			ExitCode: run.ExitCode,
-			Output:   result.Summary,
-			Artifact: opts.Artifact,
-		},
-		Check: effectiveCheck,
-	})
-	if err != nil {
-		return newExitError(exitCodeUsage, "%v", err)
-	}
-	if len(checked) > 0 {
+	guardViolation := (len(workspace.OutOfWriteSet) > 0 || len(workspace.ProtectedViolations) > 0) && !opts.AllowOutsideWriteSet
+
+	if len(numbers) > 0 {
+		checked, writeErr := verify.WriteEvidence(verify.WriteRequest{
+			TicketPath:  ticketPath,
+			ProjectRoot: workdir,
+			Numbers:     numbers,
+			Evidence: verify.Evidence{
+				Command:  lastRun.Command,
+				ExitCode: lastRun.ExitCode,
+				Output:   result.Summary,
+				Artifact: opts.Artifact,
+			},
+			Check: opts.Check && !guardViolation,
+		})
+		if writeErr != nil {
+			return newExitError(exitCodeUsage, "%v", writeErr)
+		}
 		result.Checked = checked
 	}
 
-	trippedCount := 0
-	if run.ExitCode == 0 {
-		breaker.RecordSuccess(key)
-	} else {
-		pending := breaker.PendingCount(key)
-		if pending >= threshold {
-			trippedCount = pending
-			blockedErr := verify.AppendBlockedEvidence(ticketPath, verify.BlockedEvidence{
-				Command:     commandLine,
-				ExitCode:    run.ExitCode,
-				Failures:    pending,
-				MaxFailures: threshold,
-				Summary:     verify.FormatSummary(run.Output, "", verify.MaxSummaryLen),
-				LogPath:     run.LogPath,
-				RecordedAt:  time.Now().UTC().Format(time.RFC3339),
-			})
-			if blockedErr != nil {
-				return newExitError(exitCodeUsage, "%v", blockedErr)
+	if lastRun.ExitCode != 0 {
+		count, tripped := breaker.RecordFailure(key, verify.TreeFingerprint(workdir), lastRun.LogPath, lastRun.ExitCode, threshold)
+		result.Tripped = tripped
+		if saveErr := breaker.Save(); saveErr != nil {
+			return newExitError(exitCodeUsage, "%v", saveErr)
+		}
+		if tripped {
+			result.ExitCode = exitCodeBreakerTripped
+			if opts.ChangesSpec != "" {
+				_ = verify.AppendBlockedEvidence(ticketPath, verify.BlockedEvidence{
+					Command:     commandKey,
+					ExitCode:    lastRun.ExitCode,
+					Failures:    count,
+					MaxFailures: threshold,
+					Summary:     verify.FormatSummary(lastRun.Output, "", verify.MaxSummaryLen),
+					LogPath:     lastRun.LogPath,
+					RecordedAt:  time.Now().UTC().Format(time.RFC3339),
+				})
 			}
-			result.Tripped = true
+			emitVerifyOutput(cmd, result, opts.JSON)
+			return newExitError(exitCodeBreakerTripped, "verify: circuit breaker tripped after %d failures (%s)", count, lastRun.LogPath)
 		}
-		// The fingerprint is taken after every write this run performed, so the
-		// next invocation compares like with like: only an external change
-		// (a real code edit) refreshes a tripped breaker.
-		fingerprint := verify.TreeFingerprint(projectRoot)
-		if _, tripped := breaker.RecordFailure(key, fingerprint, run.LogPath, run.ExitCode, threshold); tripped {
-			result.Tripped = true
-		}
+		emitVerifyOutput(cmd, result, opts.JSON)
+		return newExitError(exitCodeCommandFailed, "verify: command failed with exit %d (%s)", lastRun.ExitCode, lastRun.LogPath)
 	}
+
+	breaker.RecordSuccess(key)
 	if saveErr := breaker.Save(); saveErr != nil {
 		return newExitError(exitCodeUsage, "%v", saveErr)
 	}
 
+	if guardViolation {
+		result.ExitCode = exitCodeWriteSetViolation
+		if len(workspace.ProtectedViolations) > 0 {
+			_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "verify: protected_tests violated: %s\n", strings.Join(workspace.ProtectedViolations, ", "))
+		}
+		if len(workspace.OutOfWriteSet) > 0 {
+			_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "verify: files outside write_set: %s\n", strings.Join(workspace.OutOfWriteSet, ", "))
+		}
+		emitVerifyOutput(cmd, result, opts.JSON)
+		return newExitError(exitCodeWriteSetViolation, "verify: guard violation (out_of_write_set=%d, protected_violations=%d)", len(workspace.OutOfWriteSet), len(workspace.ProtectedViolations))
+	}
+
 	emitVerifyOutput(cmd, result, opts.JSON)
-
-	if writeSetViolation {
-		reportWriteSetViolation(cmd, workspace.OutOfWriteSet)
-	}
-
-	switch {
-	case trippedCount > 0:
-		_, _ = fmt.Fprintf(cmd.ErrOrStderr(),
-			"verify: circuit breaker tripped: `%s` failed %d times in a row; next run is refused until the tree changes or --reset-breaker is passed\n",
-			commandLine, trippedCount)
-		return newExitError(exitCodeBreakerTripped, "verify: `%s` failed %d times in a row (threshold %d, log: %s)",
-			commandLine, trippedCount, threshold, run.LogPath)
-	case run.ExitCode != 0:
-		return newExitError(exitCodeCommandFailed, "verify: `%s` exited with code %d (log: %s)",
-			commandLine, run.ExitCode, run.LogPath)
-	case writeSetViolation:
-		return newExitError(exitCodeWriteSetViolation,
-			"verify: %d file(s) outside the ticket's Write set, no Change was checked (log: %s)",
-			len(workspace.OutOfWriteSet), run.LogPath)
-	default:
-		return nil
-	}
+	return nil
 }
 
-// reportConvergenceCapRefusal prints the unwaived convergence hard-cap
-// diagnostics and escalation/waiver guidance on stderr, keeping stdout clean
-// for the structured (or text) verify report.
-func reportConvergenceCapRefusal(cmd *cobra.Command, ticketRel string, gaps []tracker.Diagnostic) {
-	_, _ = fmt.Fprintf(cmd.ErrOrStderr(),
-		"verify: convergence hard cap reached on %s; refusing to run command or modify ticket:\n",
-		ticketRel)
-	for _, g := range gaps {
-		_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "  - gap:%s (%s): %s\n", g.Code, g.Area, g.Message)
+func runManualPass(cmd *cobra.Command, workdir string, issue *tracker.Issue, opts verifyRunOptions, result *verifyOutput) error {
+	if strings.TrimSpace(opts.Note) == "" {
+		return newExitError(exitCodeUsage, "verify: --manual-pass requires --note")
 	}
-	_, _ = fmt.Fprintf(cmd.ErrOrStderr(),
-		"verify: pause the automated loop and ask the user to decide, split a repair ticket (needs-repair), return to flowforge-solution-design, or add an exact waiver (waivers: [{diagnostic: <code>, target: cli-convergence-gates, reason: \"...\"}])\n")
+	ws, err := verify.InspectWorkspaceWithRules(workdir, issue.FilePath, verify.GuardRules{})
+	head := ""
+	if err == nil {
+		head = ws.HeadSHA
+	}
+	now := time.Now().UTC().Format(time.RFC3339)
+	if err := tracker.MutateTicketFrontmatter(issue.FilePath, func(fm map[string]any) {
+		fm["status"] = string(tracker.StatusDone)
+		fm["verified_at"] = now
+		if head != "" {
+			fm["commit_sha"] = head
+		}
+	}); err != nil {
+		return newExitError(exitCodeUsage, "verify: updating ticket %s: %v", issue.FilePath, err)
+	}
+	appendSimpleEvidenceLine(issue.ProposalDir, fmt.Sprintf("- `%s` manual-pass (%s): %s [head=%s]", issue.ID, now[:10], opts.Note, head))
+	result.Manual = "pass"
+	result.GitHead = head
+	result.ExitCode = exitCodeOK
+	result.Summary = "manual-pass: " + opts.Note
+	emitVerifyOutput(cmd, result, opts.JSON)
+	return nil
 }
 
-// reportWriteSetViolation prints the out-of-write-set list and the escape hatch
-// on stderr, keeping stdout reserved for the (optionally JSON) run report.
-func reportWriteSetViolation(cmd *cobra.Command, outside []string) {
-	_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "verify: %d changed file(s) outside the ticket's Write set:\n", len(outside))
-	for _, file := range outside {
-		_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "  - %s\n", file)
+func runManualFail(cmd *cobra.Command, _ string, issue *tracker.Issue, opts verifyRunOptions, result *verifyOutput) error {
+	if strings.TrimSpace(opts.Reason) == "" {
+		return newExitError(exitCodeUsage, "verify: --manual-fail requires --reason")
 	}
-	_, _ = fmt.Fprintf(cmd.ErrOrStderr(),
-		"verify: Changes stay unchecked; extend the ticket's Write set or pass --allow-outside-writeset to record this run anyway\n")
+	repairPath, repairID, err := createRepairTicketFor(issue, nil, opts.Reason)
+	if err != nil {
+		return newExitError(exitCodeUsage, "verify: creating repair ticket: %v", err)
+	}
+	appendSimpleEvidenceLine(issue.ProposalDir, fmt.Sprintf("- `%s` manual-fail → repair `%s`: %s", issue.ID, repairID, opts.Reason))
+	result.Manual = "fail"
+	result.RepairTicket = repairPath
+	result.ExitCode = exitCodeOK
+	result.Summary = fmt.Sprintf("manual-fail: spawned repair ticket %s", repairID)
+	emitVerifyOutput(cmd, result, opts.JSON)
+	return nil
 }
 
-// validateArtifactPath rejects an --artifact that is absolute or escapes the
-// repository root once cleaned.
+func appendSimpleEvidenceLine(proposalDir, line string) {
+	if proposalDir == "" {
+		return
+	}
+	evPath := filepath.Join(proposalDir, "EVIDENCE.md")
+	existing, err := os.ReadFile(evPath)
+	var content string
+	if err != nil {
+		content = "# Evidence\n\n## Manual & Adjudication Log\n\n" + line + "\n"
+	} else {
+		content = strings.TrimRight(string(existing), "\n") + "\n" + line + "\n"
+	}
+	_ = os.WriteFile(evPath, []byte(content), 0o644)
+}
+
 func validateArtifactPath(artifact string) error {
-	escape := func() error {
-		return fmt.Errorf("verify: --artifact must be a repository-relative path inside the project, got %q", artifact)
+	trimmed := strings.TrimSpace(artifact)
+	if trimmed == "" {
+		return fmt.Errorf("verify: --artifact must be a non-empty repository-relative path")
 	}
-	if filepath.IsAbs(artifact) {
-		return escape()
+	if filepath.IsAbs(trimmed) || strings.HasPrefix(trimmed, "/") || strings.HasPrefix(trimmed, "\\") {
+		return fmt.Errorf("verify: --artifact must be repository-relative, got %q", artifact)
 	}
-	cleaned := filepath.ToSlash(filepath.Clean(filepath.FromSlash(artifact)))
-	if cleaned == ".." || strings.HasPrefix(cleaned, "../") {
-		return escape()
+	cleaned := filepath.ToSlash(filepath.Clean(filepath.FromSlash(trimmed)))
+	if cleaned == ".." || strings.HasPrefix(cleaned, "../") || cleaned == "." {
+		return fmt.Errorf("verify: --artifact %q must stay inside the project root", artifact)
 	}
 	return nil
 }
 
-func emitVerifyOutput(cmd *cobra.Command, out *verifyOutput, asJSON bool) {
-	if out.Changes == nil {
-		out.Changes = []int{}
-	}
-	if out.Checked == nil {
-		out.Checked = []int{}
-	}
-
-	if out.OutOfWriteSet == nil {
-		out.OutOfWriteSet = []string{}
-	}
-
-	if asJSON {
-		data, err := json.Marshal(out)
-		if err != nil {
-			_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "verify: encoding result: %v\n", err)
-			return
-		}
-		cmd.Println(string(data))
+func emitVerifyOutput(cmd *cobra.Command, result *verifyOutput, jsonOut bool) {
+	if jsonOut {
+		enc := json.NewEncoder(cmd.OutOrStdout())
+		enc.SetIndent("", "  ")
+		_ = enc.Encode(result)
 		return
 	}
-
-	cmd.Printf("verify: %s\n", out.Command)
-	cmd.Printf("  ticket:  %s\n", out.Ticket)
-	cmd.Printf("  changes: %s\n", verify.FormatChangeNumbers(out.Changes))
-	cmd.Printf("  exit:    %d\n", out.ExitCode)
-	if len(out.Checked) > 0 {
-		cmd.Printf("  checked: %s\n", verify.FormatChangeNumbers(out.Checked))
+	if result.Manual != "" {
+		cmd.Printf("verify %s: %s\n", result.Ticket, result.Summary)
+		return
 	}
-	if out.GitHead != "" {
-		cmd.Printf("  head:    %s\n", out.GitHead)
-	}
-	if out.GitDirty {
-		cmd.Printf("  dirty:   true\n")
-	}
-	if n := len(out.OutOfWriteSet); n > 0 {
-		// Text mode reports the count only: the item-level paths belong to
-		// stderr (reportWriteSetViolation), while --json keeps the structured
-		// out_of_write_set array on stdout for machine readers.
-		cmd.Printf("  outside: %d file(s)\n", n)
-	}
-	if out.Log != "" {
-		cmd.Printf("  log:     %s\n", out.Log)
-	}
-	if out.Summary != "" {
-		cmd.Printf("  output:  %s\n", out.Summary)
-	}
-	if out.Tripped {
-		cmd.Printf("  breaker: tripped (threshold %d)\n", out.MaxFailures)
-	}
-	if len(out.ConvergenceGaps) > 0 {
-		cmd.Printf("  refused: convergence-cap (%s)\n", strings.Join(out.ConvergenceGaps, ", "))
+	cmd.Printf("verify %s: exit=%d head=%s log=%s\n", result.Ticket, result.ExitCode, result.GitHead, result.Log)
+	if result.Summary != "" {
+		cmd.Printf("  %s\n", result.Summary)
 	}
 }

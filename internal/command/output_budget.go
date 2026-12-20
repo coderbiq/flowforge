@@ -85,9 +85,6 @@ func truncateMessage(message string) string {
 func summarizeDiagnostics(diagnostics []tracker.Diagnostic) DiagnosticSummary {
 	summary := DiagnosticSummary{Counts: map[string]int{}}
 	for _, diagnostic := range diagnostics {
-		if diagnostic.Waiver != nil {
-			continue
-		}
 		key := string(diagnostic.Severity) + ":" + string(diagnostic.Code)
 		summary.Counts[key]++
 		if diagnostic.Severity == tracker.SeverityBlocker {
@@ -177,26 +174,35 @@ func blockedSummaries(blocked []tracker.BlockedInfo) []BlockedSummary {
 // filters output; the DAG itself is always computed globally so cross-feature
 // waiting_on references stay intact.
 func filterIssuesByFeature(issues []*tracker.Issue, feature string) []*tracker.Issue {
+	if feature == "" {
+		return issues
+	}
 	filtered := make([]*tracker.Issue, 0, len(issues))
 	for _, issue := range issues {
-		if issue.Feature == feature {
+		if issue.Feature == feature || filepath.Base(issue.Feature) == feature {
 			filtered = append(filtered, issue)
 		}
 	}
 	return filtered
 }
 
-// filterBlockedByFeature projects a blocked list onto one feature slug,
-// preserving the WaitingOn strings verbatim (cross-feature references remain
-// as feature/ID keys).
 func filterBlockedByFeature(blocked []tracker.BlockedInfo, feature string) []tracker.BlockedInfo {
+	if feature == "" {
+		return blocked
+	}
 	filtered := make([]tracker.BlockedInfo, 0, len(blocked))
 	for _, info := range blocked {
-		if info.Issue.Feature == feature {
+		if info.Issue.Feature == feature || filepath.Base(info.Issue.Feature) == feature {
 			filtered = append(filtered, info)
 		}
 	}
 	return filtered
+}
+
+func printDiagnostics(cmd *cobra.Command, diagnostics []tracker.Diagnostic) {
+	for _, d := range diagnostics {
+		fmt.Fprintf(cmd.ErrOrStderr(), "%s: %s %s — %s\n", d.Severity, d.Code, d.Artifact, d.Message)
+	}
 }
 
 // filterDiagnosticsByFeature keeps only diagnostics whose artifact lives

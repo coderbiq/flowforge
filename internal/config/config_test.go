@@ -55,8 +55,8 @@ func TestPlanConfigRoundTrip(t *testing.T) {
 func TestDefaultConfig(t *testing.T) {
 	cfg := DefaultConfig()
 
-	if cfg.Version != "5.0.0" {
-		t.Errorf("expected version 5.0.0, got %s", cfg.Version)
+	if cfg.Version != "6.0.0" {
+		t.Errorf("expected version 6.0.0, got %s", cfg.Version)
 	}
 
 	if cfg.DocsDir != "ff-wiki" {
@@ -112,7 +112,7 @@ func TestLoadConfigMissing(t *testing.T) {
 		t.Fatalf("expected no error for missing config, got: %v", err)
 	}
 
-	if cfg.Version != "5.0.0" {
+	if cfg.Version != "6.0.0" {
 		t.Errorf("expected default version, got %s", cfg.Version)
 	}
 
@@ -653,38 +653,79 @@ func TestAgentsDisableRawScriptModelGuardRoundTrip(t *testing.T) {
 	}
 }
 
-// TestConfigServiceListIncludesJournalMigrated pins Change 3 item 2: List()
-// must expose the same key set as Get()/Set() for journal.migrated.
-func TestConfigServiceListIncludesJournalMigrated(t *testing.T) {
+// TestRoutingConfigLoadOverlayAndSave verifies v6 cross-subscription routing
+// round-trips through Load/Save and overlays cleanly with model_sets.
+func TestRoutingConfigLoadOverlayAndSave(t *testing.T) {
 	tmpDir := t.TempDir()
 	configDir := filepath.Join(tmpDir, ConfigDirName)
 	if err := os.MkdirAll(configDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(configDir, ConfigFileName), []byte("version: 5.0.0\njournal:\n  migrated: true\n"), 0o644); err != nil {
+	raw := `version: "6.0.0"
+modules: [tracker, verify]
+orca:
+  default_env: local
+  envs:
+    NUC:
+      repo: "id:repo-nuc"
+routing:
+  backend:
+    agent: codex
+    model: gpt-6.2-sol
+    effort: medium
+    env: NUC
+    max_attempts: 3
+    fallback:
+      agent: pi
+      model: magpie/group/flash
+  reviewer:
+    agent: codex
+    model: gpt-6.2-sol
+    effort: high
+agents:
+  model_sets:
+    backup:
+      routing:
+        backend:
+          model: gpt-6-luna
+          effort: low
+review:
+  skip_capabilities: [chore]
+`
+	if err := os.WriteFile(filepath.Join(configDir, ConfigFileName), []byte(raw), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
-	svc, err := New(tmpDir)
+	cfg, err := Load(tmpDir)
 	if err != nil {
-		t.Fatalf("failed to create service: %v", err)
+		t.Fatalf("Load failed: %v", err)
 	}
-	defer svc.Close()
+	if cfg.EnvRepo("nuc") != "id:repo-nuc" {
+		t.Fatalf("EnvRepo = %q, want id:repo-nuc", cfg.EnvRepo("nuc"))
+	}
+	if !cfg.ShouldSkipReview("chore") || cfg.ShouldSkipReview("backend") {
+		t.Fatalf("unexpected ShouldSkipReview behavior")
+	}
 
-	values, err := svc.List()
+	eff, err := cfg.EffectiveRouting("backup")
 	if err != nil {
-		t.Fatalf("failed to list config: %v", err)
+		t.Fatalf("EffectiveRouting failed: %v", err)
 	}
-	listed, ok := values["journal.migrated"]
-	if !ok {
-		t.Fatal("expected journal.migrated in config list")
+	if eff["backend"].Agent != "codex" || eff["backend"].Model != "gpt-6-luna" || eff["backend"].Effort != "low" || eff["backend"].Env != "NUC" {
+		t.Fatalf("unexpected overlaid backend route: %+v", eff["backend"])
 	}
-	got, err := svc.Get("journal.migrated")
+	if eff["reviewer"].Env != "local" || eff["reviewer"].MaxRounds != DefaultRouteMaxRounds {
+		t.Fatalf("expected defaults on reviewer route: %+v", eff["reviewer"])
+	}
+	if err := cfg.Save(tmpDir); err != nil {
+		t.Fatalf("Save failed: %v", err)
+	}
+	reloaded, err := Load(tmpDir)
 	if err != nil {
-		t.Fatalf("failed to get journal.migrated: %v", err)
+		t.Fatalf("reload failed: %v", err)
 	}
-	if listed != got || listed != "true" {
-		t.Fatalf("List journal.migrated = %q, Get = %q, want both \"true\"", listed, got)
+	if len(reloaded.Modules) != 2 || reloaded.Routing["backend"].Fallback == nil {
+		t.Fatalf("round-trip lost v6 config fields: %+v", reloaded)
 	}
 }
 
@@ -716,7 +757,7 @@ func TestReviewConfigLoadSave(t *testing.T) {
 		MaxArtifactBytes:  524288,
 		MaxTicketBytes:    131072,
 	}
-	if loaded.Review != want {
+	if !reflect.DeepEqual(loaded.Review, want) {
 		t.Fatalf("Load review = %+v, want %+v", loaded.Review, want)
 	}
 
@@ -744,7 +785,7 @@ func TestReviewConfigLoadSave(t *testing.T) {
 	if err != nil {
 		t.Fatalf("failed to reload config: %v", err)
 	}
-	if reloaded.Review != want {
+	if !reflect.DeepEqual(reloaded.Review, want) {
 		t.Fatalf("round trip review = %+v, want %+v", reloaded.Review, want)
 	}
 
@@ -761,7 +802,7 @@ func TestReviewConfigLoadSave(t *testing.T) {
 	if err != nil {
 		t.Fatalf("failed to load bare config: %v", err)
 	}
-	if bare.Review != (ReviewConfig{}) {
+	if !reflect.DeepEqual(bare.Review, ReviewConfig{}) {
 		t.Fatalf("unconfigured review section must stay zero, got %+v", bare.Review)
 	}
 }

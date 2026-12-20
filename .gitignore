@@ -56,6 +56,7 @@ Thumbs.db
 .opencode
 competitor-reports
 # flowforge: managed deploy artifacts (per-machine)
+.flowforge/runs/
 .flowforge/verify-logs/
 .flowforge/verify-state.json
 .flowforge/model-set.active

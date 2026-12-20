@@ -25,10 +25,12 @@ type Config struct {
 	DocsDir          string                  `yaml:"docs_dir,omitempty" mapstructure:"docs_dir"`
 	Projects         []ProjectConfig         `yaml:"projects,omitempty" mapstructure:"projects"`
 	KnowledgeSources []KnowledgeSourceConfig `yaml:"knowledge_sources,omitempty" mapstructure:"knowledge_sources"`
+	Modules          []string                `yaml:"modules,omitempty" mapstructure:"modules"`
+	Orca             OrcaConfig              `yaml:"orca,omitempty" mapstructure:"orca"`
+	Routing          map[string]RouteRule    `yaml:"routing,omitempty" mapstructure:"routing"`
 	Agents           AgentsConfig            `yaml:"agents,omitempty" mapstructure:"agents"`
 	Standards        StandardsConfig         `yaml:"standards,omitempty" mapstructure:"standards"`
 	Evidence         EvidenceConfig          `yaml:"evidence,omitempty" mapstructure:"evidence"`
-	Journal          JournalConfig           `yaml:"journal,omitempty" mapstructure:"journal"`
 	Review           ReviewConfig            `yaml:"review,omitempty" mapstructure:"review"`
 	Plan             PlanConfig              `yaml:"plan,omitempty" mapstructure:"plan"`
 }
@@ -42,27 +44,16 @@ type EvidenceConfig struct {
 	ExemptProposals []string `yaml:"exempt_proposals,omitempty" mapstructure:"exempt_proposals"`
 }
 
-// JournalConfig carries the repository-level proposal-journal migration
-// marker (design B5). Migrated arms the stage gate; MigratedAt records when
-// the one-shot `journal init` ran.
-type JournalConfig struct {
-	Migrated   bool   `yaml:"migrated,omitempty" mapstructure:"migrated"`
-	MigratedAt string `yaml:"migrated_at,omitempty" mapstructure:"migrated_at"`
-}
-
-// ReviewConfig carries the review convergence thresholds consumed by the
-// deterministic catalog gates and verify pre-check (design
-// cli-convergence-gates 1.1, cli-convergence-hardening 1.1). A zero value
-// means "use the tracker default", so an unconfigured repository keeps the
-// shipped 2 rounds / 2 Round 0 rechecks / 5 warn & 10 hard Fix changes /
-// 256 KiB artifact & 64 KiB ticket budgets.
+// ReviewConfig carries review convergence thresholds and skip rules.
+// A zero numeric value falls back to the v6 default (2 rounds).
 type ReviewConfig struct {
-	MaxRounds         int   `yaml:"max_rounds,omitempty" mapstructure:"max_rounds"`
-	MaxRound0Rechecks int   `yaml:"max_round0_rechecks,omitempty" mapstructure:"max_round0_rechecks"`
-	MaxFixChanges     int   `yaml:"max_fix_changes,omitempty" mapstructure:"max_fix_changes"`
-	MaxFixChangesHard int   `yaml:"max_fix_changes_hard,omitempty" mapstructure:"max_fix_changes_hard"`
-	MaxArtifactBytes  int64 `yaml:"max_artifact_bytes,omitempty" mapstructure:"max_artifact_bytes"`
-	MaxTicketBytes    int64 `yaml:"max_ticket_bytes,omitempty" mapstructure:"max_ticket_bytes"`
+	MaxRounds         int      `yaml:"max_rounds,omitempty" mapstructure:"max_rounds"`
+	MaxRound0Rechecks int      `yaml:"max_round0_rechecks,omitempty" mapstructure:"max_round0_rechecks"`
+	MaxFixChanges     int      `yaml:"max_fix_changes,omitempty" mapstructure:"max_fix_changes"`
+	MaxFixChangesHard int      `yaml:"max_fix_changes_hard,omitempty" mapstructure:"max_fix_changes_hard"`
+	MaxArtifactBytes  int64    `yaml:"max_artifact_bytes,omitempty" mapstructure:"max_artifact_bytes"`
+	MaxTicketBytes    int64    `yaml:"max_ticket_bytes,omitempty" mapstructure:"max_ticket_bytes"`
+	SkipCapabilities  []string `yaml:"skip_capabilities,omitempty" mapstructure:"skip_capabilities"`
 }
 
 // PlanConfig carries the progressive ticket-slicing budgets consumed by the
@@ -105,7 +96,7 @@ type KnowledgeSourceConfig struct {
 }
 
 var defaultConfig = Config{
-	Version:      "5.0.0",
+	Version:      "6.0.0",
 	VersionCheck: true,
 	DocsDir:      DefaultDocsDir,
 	Standards: StandardsConfig{
@@ -132,10 +123,12 @@ func (c *Config) Save(projectRoot string) error {
 		DocsDir          string                  `yaml:"docs_dir,omitempty"`
 		Projects         []ProjectConfig         `yaml:"projects,omitempty"`
 		KnowledgeSources []KnowledgeSourceConfig `yaml:"knowledge_sources,omitempty"`
+		Modules          []string                `yaml:"modules,omitempty"`
+		Orca             OrcaConfig              `yaml:"orca,omitempty"`
+		Routing          map[string]RouteRule    `yaml:"routing,omitempty"`
 		Agents           AgentsConfig            `yaml:"agents,omitempty"`
 		Standards        StandardsConfig         `yaml:"standards,omitempty"`
 		Evidence         EvidenceConfig          `yaml:"evidence,omitempty"`
-		Journal          JournalConfig           `yaml:"journal,omitempty"`
 		Review           ReviewConfig            `yaml:"review,omitempty"`
 		Plan             PlanConfig              `yaml:"plan,omitempty"`
 	}
@@ -146,10 +139,12 @@ func (c *Config) Save(projectRoot string) error {
 		DocsDir:          c.DocsDir,
 		Projects:         c.Projects,
 		KnowledgeSources: c.KnowledgeSources,
+		Modules:          c.Modules,
+		Orca:             c.Orca,
+		Routing:          c.Routing,
 		Agents:           c.Agents,
 		Standards:        c.Standards,
 		Evidence:         c.Evidence,
-		Journal:          c.Journal,
 		Review:           c.Review,
 		Plan:             c.Plan,
 	}

@@ -16,6 +16,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -254,12 +255,68 @@ func truncateRunes(s string, maxLen int) string {
 	return string(runes[:maxLen])
 }
 
+// ParseCommandArgv converts a verify_cmd string into an argv slice. Simple
+// commands run directly without a shell; commands containing shell
+// metacharacters fall back to sh -c (cmd /C on Windows).
+func ParseCommandArgv(cmdStr string) []string {
+	cmdStr = strings.TrimSpace(cmdStr)
+	if cmdStr == "" {
+		return nil
+	}
+	if strings.ContainsAny(cmdStr, "|&;><$=") {
+		if runtime.GOOS == "windows" {
+			return []string{"cmd", "/C", cmdStr}
+		}
+		return []string{"sh", "-c", cmdStr}
+	}
+	var args []string
+	var cur strings.Builder
+	var quote rune
+	escaped := false
+	for _, r := range cmdStr {
+		if escaped {
+			cur.WriteRune(r)
+			escaped = false
+			continue
+		}
+		if r == '\\' && quote != '\'' {
+			escaped = true
+			continue
+		}
+		if quote != 0 {
+			if r == quote {
+				quote = 0
+			} else {
+				cur.WriteRune(r)
+			}
+			continue
+		}
+		if r == '\'' || r == '"' {
+			quote = r
+			continue
+		}
+		if r == ' ' || r == '\t' {
+			if cur.Len() > 0 {
+				args = append(args, cur.String())
+				cur.Reset()
+			}
+			continue
+		}
+		cur.WriteRune(r)
+	}
+	if cur.Len() > 0 {
+		args = append(args, cur.String())
+	}
+	return args
+}
+
 // FeatureForTicket derives the log sub-directory name from a ticket path such
-// as `<docs>/proposals/<feature>/issues/01-slug.md`, falling back to "default"
-// when the path does not follow the proposal layout.
+// as `<docs>/proposals/<YYYY>/<MM>/<feature>/tickets/01-slug.md` or legacy
+// `<docs>/proposals/<feature>/issues/01-slug.md`, falling back to "default".
 func FeatureForTicket(ticketPath string) string {
 	dir := filepath.Dir(filepath.Clean(ticketPath))
-	if filepath.Base(dir) != "issues" {
+	base := filepath.Base(dir)
+	if base != "issues" && base != "tickets" {
 		return "default"
 	}
 	feature := filepath.Base(filepath.Dir(dir))

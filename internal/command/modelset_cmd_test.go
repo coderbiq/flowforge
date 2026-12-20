@@ -271,7 +271,7 @@ func TestModelSetIndependentSourcesAndActiveStatus(t *testing.T) {
 	}
 }
 func TestModelSetRollbackKeepsArtifactsOnPreparationFailure(t *testing.T) {
-	for _, failure := range []string{"config", "pin"} {
+	for _, failure := range []string{"config"} {
 		t.Run(failure, func(t *testing.T) {
 			root := t.TempDir()
 			if err := initializeTestProject(root); err != nil {
@@ -381,7 +381,7 @@ func TestModelSetRestoresUnconfiguredDefaults(t *testing.T) {
 		t.Fatal(err)
 	}
 	path := filepath.Join(root, ".codex/agents/flowforge-reviewer.toml")
-	for _, step := range []struct{ set, want string }{{"quick", "low"}, {"default", "high"}} {
+	for _, step := range []struct{ set, want string }{{"quick", "low"}, {"default", "medium"}} {
 		if err := runModelSetUse(t, step.set); err != nil {
 			t.Fatal(err)
 		}

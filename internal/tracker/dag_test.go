@@ -19,8 +19,8 @@ func TestComputeFrontierPendingVerifyIsolatesAndBlocksDownstream(t *testing.T) {
 		{ID: "03", Feature: "alpha", Status: tracker.StatusPendingVerify},
 	}
 	frontier := tracker.BuildGraph(issues).ComputeFrontier()
-	if len(frontier.Ready) != 0 || len(frontier.Claimed) != 0 {
-		t.Fatalf("pending work became executable: ready=%v claimed=%v", frontier.Ready, frontier.Claimed)
+	if len(frontier.Ready) != 0 || len(frontier.InProgress) != 0 {
+		t.Fatalf("pending work became executable: ready=%v in_progress=%v", frontier.Ready, frontier.InProgress)
 	}
 	if len(frontier.PendingVerify) != 3 || frontier.PendingVerify[0] != issues[2] || frontier.PendingVerify[1] != issues[3] || frontier.PendingVerify[2] != issues[0] {
 		t.Fatalf("pending work must be sorted by feature then ID: %v", frontier.PendingVerify)

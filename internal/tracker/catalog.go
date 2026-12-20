@@ -4,12 +4,11 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strings"
-
-	"gopkg.in/yaml.v3"
 )
+
+const DefaultMaxActiveTickets = 6
 
 type ArtifactRole string
 
@@ -17,12 +16,10 @@ const (
 	RoleUnknown     ArtifactRole = "unknown"
 	RoleRequirement ArtifactRole = "requirement"
 	RoleDesign      ArtifactRole = "design"
-	RoleSpec        ArtifactRole = "spec"
 	RoleTicket      ArtifactRole = "ticket"
 	RoleEvidence    ArtifactRole = "evidence"
 	RoleResearch    ArtifactRole = "research"
-	RoleMap         ArtifactRole = "map"
-	RoleJournal     ArtifactRole = "journal"
+	RoleProposal    ArtifactRole = "proposal"
 )
 
 type DiagnosticCode string
@@ -33,79 +30,25 @@ const (
 	SeverityGap     DiagnosticSeverity = "gap"
 	SeverityBlocker DiagnosticSeverity = "blocker"
 
-	DiagnosticLegacyMetadata              DiagnosticCode = "legacy-metadata"
-	DiagnosticInvalidFrontmatter          DiagnosticCode = "invalid-frontmatter"
-	DiagnosticUnsupportedSchema           DiagnosticCode = "unsupported-schema"
-	DiagnosticMissingMetadata             DiagnosticCode = "missing-required-metadata"
-	DiagnosticInvalidMetadata             DiagnosticCode = "invalid-metadata"
-	DiagnosticRoleLocation                DiagnosticCode = "role-location-conflict"
-	DiagnosticDuplicateIdentity           DiagnosticCode = "duplicate-semantic-id"
-	DiagnosticMissingAuthority            DiagnosticCode = "missing-authority"
-	DiagnosticUpstreamChanged             DiagnosticCode = "upstream-changed"
-	DiagnosticFutureRevision              DiagnosticCode = "future-consumed-revision"
-	DiagnosticMissingHumanLink            DiagnosticCode = "missing-human-link"
-	DiagnosticInvalidOpenItem             DiagnosticCode = "invalid-open-item"
-	DiagnosticInvalidWaiver               DiagnosticCode = "invalid-waiver"
-	DiagnosticStaleWaiver                 DiagnosticCode = "stale-waiver"
-	DiagnosticMissingAnchor               DiagnosticCode = "missing-anchor"
-	DiagnosticUntrackedLink               DiagnosticCode = "untracked-upstream"
-	DiagnosticMissingEvidence             DiagnosticCode = "missing-completion-evidence"
-	DiagnosticExecutionContractIncomplete DiagnosticCode = "execution-contract-incomplete"
-	DiagnosticBlockedEvidencePresent      DiagnosticCode = "blocked-evidence-present"
-	DiagnosticEvidenceMissing             DiagnosticCode = "evidence-missing"
-	DiagnosticEvidenceIncomplete          DiagnosticCode = "evidence-incomplete"
-	DiagnosticEvidenceExitNonzero         DiagnosticCode = "evidence-exit-nonzero"
-	DiagnosticEvidenceArtifactMissing     DiagnosticCode = "evidence-artifact-missing"
-	DiagnosticEvidenceRepeatFailure       DiagnosticCode = "evidence-repeat-failure"
-	DiagnosticDanglingRepairReference     DiagnosticCode = "dangling-repair-reference"
-	DiagnosticMissingReciprocalRepair     DiagnosticCode = "missing-reciprocal-repair"
-	DiagnosticJournalInvalidEvent         DiagnosticCode = "journal-invalid-event"
-	DiagnosticJournalMissing              DiagnosticCode = "journal-missing"
-	DiagnosticJournalStageIncomplete      DiagnosticCode = "journal-stage-incomplete"
-	DiagnosticStandardsMarkerMissing      DiagnosticCode = "standards-marker-missing"
-	DiagnosticStandardsPending            DiagnosticCode = "standards-pending"
-	DiagnosticStandardsClausesMissing     DiagnosticCode = "standards-clauses-missing"
-	DiagnosticRoadmapDeadLink             DiagnosticCode = "roadmap-dead-link"
-	DiagnosticReviewRoundCap              DiagnosticCode = "review-round-cap"
-	DiagnosticRound0RecheckCap            DiagnosticCode = "round0-recheck-cap"
-	DiagnosticFixChangeSprawl             DiagnosticCode = "fix-change-sprawl"
-	DiagnosticFixChangeCap                DiagnosticCode = "fix-change-cap"
-	DiagnosticTicketBatchSprawl           DiagnosticCode = "ticket-batch-sprawl"
-	DiagnosticVerificationArtifactBloat   DiagnosticCode = "verification-artifact-bloat"
+	DiagnosticInvalidFrontmatter      DiagnosticCode = "invalid-frontmatter"
+	DiagnosticMissingRequiredField    DiagnosticCode = "missing-required-field"
+	DiagnosticInvalidCapability       DiagnosticCode = "invalid-capability"
+	DiagnosticUpstreamChanged         DiagnosticCode = "upstream-changed"
+	DiagnosticStandardsUnchecked      DiagnosticCode = "standards-unchecked"
+	DiagnosticExternalRuntimeMissing  DiagnosticCode = "external-runtime-missing-real-verify"
+	DiagnosticDanglingRepairReference DiagnosticCode = "dangling-repair-reference"
+	DiagnosticTicketBatchSprawl       DiagnosticCode = "ticket-batch-sprawl"
+	DiagnosticWriteSetOverlap         DiagnosticCode = "writeset-overlap"
+	DiagnosticRoadmapDeadLink         DiagnosticCode = "roadmap-dead-link"
 )
 
-type Diagnostic struct {
-	Code     DiagnosticCode     `json:"code"`
-	Severity DiagnosticSeverity `json:"severity"`
-	Artifact string             `json:"artifact"`
-	Area     string             `json:"area,omitempty"`
-	Message  string             `json:"message"`
-	Source   SourceLocation     `json:"source"`
-	Waiver   *AppliedWaiver     `json:"waiver,omitempty"`
-}
-
-type AppliedWaiver struct {
-	Reason string `json:"reason"`
-}
-type AuthorityArea struct {
-	Revision int    `yaml:"revision" json:"revision"`
-	Anchor   string `yaml:"anchor" json:"anchor"`
-}
-type OpenItem struct {
-	ID         string             `yaml:"id"`
-	Diagnostic DiagnosticCode     `yaml:"diagnostic"`
-	Severity   DiagnosticSeverity `yaml:"severity"`
-	Affects    []string           `yaml:"affects"`
-	Anchor     string             `yaml:"anchor"`
-}
-type Waiver struct {
-	Diagnostic DiagnosticCode `yaml:"diagnostic"`
-	Target     string         `yaml:"target"`
-	Reason     string         `yaml:"reason"`
-}
-type authorityRef struct {
-	artifact *Artifact
-	revision int
+// Options configures v6 catalog discovery and validation.
+type Options struct {
+	IncludeAllProposals   bool
+	MaxActiveTickets      int
+	RequireStandardsCheck bool
+	ValidCapabilities     map[string]bool
+	SkipRoadmapCheck      bool
 }
 
 type SourceLocation struct {
@@ -113,26 +56,24 @@ type SourceLocation struct {
 	Line int    `json:"line,omitempty"`
 }
 
-type Artifact struct {
-	Path       string                    `json:"path"`
-	Role       ArtifactRole              `json:"role"`
-	Schema     int                       `json:"schema,omitempty"`
-	ID         string                    `json:"id,omitempty"`
-	Revision   int                       `json:"revision,omitempty"`
-	Executable bool                      `json:"executable"`
-	Ticket     *Issue                    `json:"ticket,omitempty"`
-	Feature    string                    `json:"feature"`
-	Areas      map[string]AuthorityArea  `json:"areas,omitempty"`
-	Consumes   map[string]map[string]int `json:"consumes,omitempty"`
-	OpenItems  []OpenItem                `json:"open_items,omitempty"`
-	Waivers    []Waiver                  `json:"waivers,omitempty"`
-	Journal    *JournalState             `json:"journal,omitempty"`
-	Body       string                    `json:"-"`
+type Diagnostic struct {
+	Code     DiagnosticCode     `json:"code"`
+	Severity DiagnosticSeverity `json:"severity"`
+	Artifact string             `json:"artifact"`
+	Message  string             `json:"message"`
+	Source   SourceLocation     `json:"source"`
+}
 
-	journalEvents []JournalEvent
+type Artifact struct {
+	Path       string       `json:"path"`
+	Role       ArtifactRole `json:"role"`
+	Feature    string       `json:"feature"`
+	Executable bool         `json:"executable"`
+	Ticket     *Issue       `json:"ticket,omitempty"`
 }
 
 type Catalog struct {
+	Proposals   []*Proposal  `json:"proposals,omitempty"`
 	Artifacts   []*Artifact  `json:"artifacts"`
 	Tickets     []*Issue     `json:"tickets"`
 	Diagnostics []Diagnostic `json:"diagnostics,omitempty"`
@@ -142,12 +83,198 @@ func (c *Catalog) ExecutableTickets() []*Issue {
 	return append([]*Issue(nil), c.Tickets...)
 }
 
+// DiscoverArtifacts scans root using default v6 options.
+func DiscoverArtifacts(root string) (*Catalog, error) {
+	return DiscoverArtifactsWithConfig(root, Options{})
+}
+
+// DiscoverArtifactsWithConfig discovers proposals, tickets, and runs the
+// deterministic v6 catalog checks.
+func DiscoverArtifactsWithConfig(root string, opts Options) (*Catalog, error) {
+	cat := &Catalog{
+		Proposals:   []*Proposal{},
+		Artifacts:   []*Artifact{},
+		Tickets:     []*Issue{},
+		Diagnostics: []Diagnostic{},
+	}
+
+	maxActive := opts.MaxActiveTickets
+	if maxActive <= 0 {
+		maxActive = DefaultMaxActiveTickets
+	}
+
+	proposals, err := DiscoverProposals(root)
+	if err != nil {
+		return nil, err
+	}
+	cat.Proposals = proposals
+
+	ticketsByProposal := map[string][]*Issue{}
+	singleProposalMode := looksLikeProposalDir(root)
+
+	for _, prop := range proposals {
+		if !singleProposalMode && !opts.IncludeAllProposals && !prop.IsActive() {
+			continue
+		}
+		tdir := prop.TicketsDir()
+		entries, err := os.ReadDir(tdir)
+		if err != nil {
+			continue
+		}
+		for _, e := range entries {
+			if e.IsDir() || !strings.EqualFold(filepath.Ext(e.Name()), ".md") {
+				continue
+			}
+			fullPath := filepath.Join(tdir, e.Name())
+			issue, err := ParseIssueFile(fullPath)
+			if err != nil {
+				cat.Diagnostics = append(cat.Diagnostics, Diagnostic{
+					Code:     DiagnosticInvalidFrontmatter,
+					Severity: SeverityBlocker,
+					Artifact: fullPath,
+					Message:  err.Error(),
+					Source:   SourceLocation{Path: fullPath},
+				})
+				continue
+			}
+			issue.Feature = prop.ID
+			issue.ProposalDir = prop.DirPath
+			if issue.DesignRev > 0 && prop.DesignRevision > issue.DesignRev && !issue.Status.IsTerminal() {
+				issue.UpstreamChanged = true
+			}
+			cat.Tickets = append(cat.Tickets, issue)
+			cat.Artifacts = append(cat.Artifacts, &Artifact{
+				Path:       fullPath,
+				Role:       RoleTicket,
+				Feature:    prop.ID,
+				Executable: true,
+				Ticket:     issue,
+			})
+			ticketsByProposal[prop.ID] = append(ticketsByProposal[prop.ID], issue)
+		}
+	}
+
+	sort.Slice(cat.Tickets, func(i, j int) bool {
+		if cat.Tickets[i].Feature != cat.Tickets[j].Feature {
+			return cat.Tickets[i].Feature < cat.Tickets[j].Feature
+		}
+		return cat.Tickets[i].ID < cat.Tickets[j].ID
+	})
+
+	// Run deterministic per-ticket checks.
+	for _, issue := range cat.Tickets {
+		if issue.ID == "" || issue.Title == "" {
+			cat.Diagnostics = append(cat.Diagnostics, Diagnostic{
+				Code:     DiagnosticMissingRequiredField,
+				Severity: SeverityGap,
+				Artifact: issue.FilePath,
+				Message:  fmt.Sprintf("ticket missing required id/title (id=%q, title=%q)", issue.ID, issue.Title),
+				Source:   SourceLocation{Path: issue.FilePath},
+			})
+		}
+		if issue.Status.IsTerminal() {
+			continue
+		}
+		if issue.UpstreamChanged {
+			cat.Diagnostics = append(cat.Diagnostics, Diagnostic{
+				Code:     DiagnosticUpstreamChanged,
+				Severity: SeverityBlocker,
+				Artifact: issue.FilePath,
+				Message:  fmt.Sprintf("design.md revision advanced past ticket design_rev=%d; triage before dispatch", issue.DesignRev),
+				Source:   SourceLocation{Path: issue.FilePath},
+			})
+		}
+		if len(opts.ValidCapabilities) > 0 && issue.Capability != "" {
+			if !opts.ValidCapabilities[strings.ToLower(issue.Capability)] {
+				cat.Diagnostics = append(cat.Diagnostics, Diagnostic{
+					Code:     DiagnosticInvalidCapability,
+					Severity: SeverityGap,
+					Artifact: issue.FilePath,
+					Message:  fmt.Sprintf("capability %q is not defined in routing config", issue.Capability),
+					Source:   SourceLocation{Path: issue.FilePath},
+				})
+			}
+		}
+		if opts.RequireStandardsCheck && len(issue.WriteSet) > 0 && !issue.StandardsChecked {
+			cat.Diagnostics = append(cat.Diagnostics, Diagnostic{
+				Code:     DiagnosticStandardsUnchecked,
+				Severity: SeverityWarning,
+				Artifact: issue.FilePath,
+				Message:  "ticket modifies files (write_set set) without standards_checked: true",
+				Source:   SourceLocation{Path: issue.FilePath},
+			})
+		}
+	}
+
+	// Per-proposal checks: external runtime real verify & wave budget.
+	for _, prop := range proposals {
+		ts := ticketsByProposal[prop.ID]
+		if len(ts) == 0 {
+			continue
+		}
+		activeCount := 0
+		hasRealVerify := false
+		for _, t := range ts {
+			st := NormalizeStatus(t.Status)
+			if !st.IsTerminal() {
+				activeCount++
+			}
+			if st != StatusCancelled && st != StatusSuperseded {
+				env := t.EffectiveVerifyEnv()
+				if env == "real-auto" || env == "local-physical" {
+					hasRealVerify = true
+				}
+			}
+		}
+		if activeCount > maxActive {
+			cat.Diagnostics = append(cat.Diagnostics, Diagnostic{
+				Code:     DiagnosticTicketBatchSprawl,
+				Severity: SeverityWarning,
+				Artifact: prop.DirPath,
+				Message:  fmt.Sprintf("proposal %s has %d active tickets (wave budget: %d)", prop.ID, activeCount, maxActive),
+				Source:   SourceLocation{Path: filepath.Join(prop.DirPath, "README.md")},
+			})
+		}
+		if prop.EffectiveRuntime() == RuntimeExternal && !hasRealVerify {
+			cat.Diagnostics = append(cat.Diagnostics, Diagnostic{
+				Code:     DiagnosticExternalRuntimeMissing,
+				Severity: SeverityGap,
+				Artifact: prop.DirPath,
+				Message:  fmt.Sprintf("external-runtime proposal %s has no real-auto or local-physical verification ticket", prop.ID),
+				Source:   SourceLocation{Path: filepath.Join(prop.DirPath, "README.md")},
+			})
+		}
+	}
+
+	// Repair provenance checks.
+	cat.validateRepairReferences()
+
+	// Ready write_set overlap warnings.
+	graph := BuildGraph(cat.Tickets)
+	frontier := graph.ComputeFrontier()
+	for _, ov := range DetectWriteSetOverlaps(frontier.Ready) {
+		cat.Diagnostics = append(cat.Diagnostics, Diagnostic{
+			Code:     DiagnosticWriteSetOverlap,
+			Severity: SeverityWarning,
+			Artifact: ov.Feature,
+			Message:  fmt.Sprintf("ready tickets %s and %s have overlapping write_set (%s vs %s); orchestrator will serialize them", ov.TicketA, ov.TicketB, ov.PatternA, ov.PatternB),
+			Source:   SourceLocation{Path: ov.Feature},
+		})
+	}
+
+	if !opts.SkipRoadmapCheck {
+		cat.Diagnostics = append(cat.Diagnostics, discoverRoadmapDeadLinkDiagnostics(root)...)
+	}
+
+	return cat, nil
+}
+
 func (c *Catalog) validateRepairReferences() {
-	byID := make(map[string]*Issue)
+	byKey := make(map[string]*Issue, len(c.Tickets)*2)
 	for _, t := range c.Tickets {
-		byID[issueKey(t)] = t
-		if _, ok := byID[t.ID]; !ok {
-			byID[t.ID] = t
+		byKey[issueKey(t)] = t
+		if _, ok := byKey[t.ID]; !ok {
+			byKey[t.ID] = t
 		}
 	}
 	repairTargets := make(map[string]bool)
@@ -155,300 +282,34 @@ func (c *Catalog) validateRepairReferences() {
 		if t.RepairOf == "" {
 			continue
 		}
-		target, ok := byID[t.RepairOf]
+		target, ok := byKey[t.Feature+"/"+t.RepairOf]
+		if !ok {
+			target, ok = byKey[t.RepairOf]
+		}
 		if !ok {
 			c.Diagnostics = append(c.Diagnostics, Diagnostic{
 				Code:     DiagnosticDanglingRepairReference,
-				Severity: SeverityWarning,
+				Severity: SeverityBlocker,
 				Artifact: t.FilePath,
-				Message:  "Repair of: references a non-existent ticket " + t.RepairOf,
+				Message:  "repair_of references missing ticket " + t.RepairOf,
 				Source:   SourceLocation{Path: t.FilePath},
 			})
 			continue
 		}
-		repairTargets[issueKey(target)] = true
+		st := NormalizeStatus(t.Status)
+		if st != StatusCancelled && st != StatusSuperseded {
+			repairTargets[issueKey(target)] = true
+		}
 	}
 	for _, t := range c.Tickets {
-		if t.Status != StatusNeedsRepair {
-			continue
-		}
-		if !repairTargets[issueKey(t)] {
+		if NormalizeStatus(t.Status) == StatusNeedsRepair && !repairTargets[issueKey(t)] {
 			c.Diagnostics = append(c.Diagnostics, Diagnostic{
-				Code:     DiagnosticMissingReciprocalRepair,
-				Severity: SeverityWarning,
+				Code:     DiagnosticDanglingRepairReference,
+				Severity: SeverityBlocker,
 				Artifact: t.FilePath,
-				Message:  "needs-repair ticket has no reciprocal Repair of: reference",
+				Message:  "ticket is needs_repair but no active repair ticket points to it",
 				Source:   SourceLocation{Path: t.FilePath},
 			})
 		}
-	}
-}
-
-type catalogEnvelope struct {
-	FlowForge catalogMetadata `yaml:"flowforge"`
-}
-
-type catalogMetadata struct {
-	Schema    int                       `yaml:"schema"`
-	Role      ArtifactRole              `yaml:"role"`
-	ID        string                    `yaml:"id"`
-	Revision  int                       `yaml:"revision"`
-	Areas     map[string]AuthorityArea  `yaml:"areas"`
-	Consumes  map[string]map[string]int `yaml:"consumes"`
-	OpenItems []OpenItem                `yaml:"open_items"`
-	Waivers   []Waiver                  `yaml:"waivers"`
-	Events    []JournalEvent            `yaml:"events"`
-}
-
-func DiscoverArtifacts(root string) (*Catalog, error) {
-	return DiscoverArtifactsWithConfig(root, Options{})
-}
-
-// DiscoverArtifactsWithConfig walks proposal artifacts with discovery
-// options (evidence exemptions) applied.
-func DiscoverArtifactsWithConfig(root string, opts Options) (*Catalog, error) {
-	catalog := &Catalog{Artifacts: []*Artifact{}, Tickets: []*Issue{}, Diagnostics: []Diagnostic{}}
-	if _, err := os.Stat(root); os.IsNotExist(err) {
-		return catalog, nil
-	}
-
-	exempt := make(map[string]bool, len(opts.ExemptProposals))
-	for _, name := range opts.ExemptProposals {
-		exempt[name] = true
-	}
-	standardsExempt := make(map[string]bool, len(opts.StandardsExemptProposals))
-	for _, name := range opts.StandardsExemptProposals {
-		standardsExempt[name] = true
-	}
-	artifactBase := resolveArtifactBase(root)
-
-	err := filepath.Walk(root, func(path string, info os.FileInfo, walkErr error) error {
-		if walkErr != nil {
-			return walkErr
-		}
-		if info.IsDir() || !strings.EqualFold(filepath.Ext(path), ".md") {
-			return nil
-		}
-		artifact, diagnostics, err := discoverArtifact(path)
-		if err != nil {
-			return err
-		}
-		if artifact.Executable && !exempt[featureForPath(path)] {
-			diagnostics = append(diagnostics, discoverEvidenceDiagnostics(artifactBase, path, artifact.Body)...)
-		}
-		if artifact.Executable && !standardsExempt[featureForPath(path)] {
-			diagnostics = append(diagnostics, discoverStandardsDiagnostics(path, artifact.Body, artifact.Ticket.Status.IsTerminal())...)
-		}
-		if artifact.Executable && artifact.Ticket != nil {
-			diagnostics = append(diagnostics, discoverConvergenceDiagnostics(path, artifact.Body, artifact.Ticket.Status, opts)...)
-		}
-		if artifact.Role == RoleJournal {
-			diagnostics = append(diagnostics, discoverJournalDiagnostics(path, artifact.journalEvents)...)
-		}
-		catalog.Artifacts = append(catalog.Artifacts, artifact)
-		if artifact.Executable && artifact.Ticket != nil {
-			catalog.Tickets = append(catalog.Tickets, artifact.Ticket)
-		}
-		catalog.Diagnostics = append(catalog.Diagnostics, diagnostics...)
-		return nil
-	})
-	if err != nil {
-		return nil, fmt.Errorf("walk proposal artifacts: %w", err)
-	}
-
-	sort.Slice(catalog.Artifacts, func(i, j int) bool { return catalog.Artifacts[i].Path < catalog.Artifacts[j].Path })
-	catalog.Diagnostics = append(catalog.Diagnostics, discoverStageGateDiagnostics(catalog, opts)...)
-	catalog.buildSemanticDiagnostics(standardsExempt)
-	catalog.Diagnostics = append(catalog.Diagnostics, discoverRoadmapDeadLinkDiagnostics(root)...)
-	catalog.validateRepairReferences()
-	catalog.Diagnostics = append(catalog.Diagnostics, discoverProposalBloatDiagnostics(root, opts)...)
-	catalog.Diagnostics = append(catalog.Diagnostics, discoverBatchSprawlDiagnostics(root, catalog, opts)...)
-	return catalog, nil
-}
-
-func discoverArtifact(path string) (*Artifact, []Diagnostic, error) {
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return nil, nil, fmt.Errorf("read artifact %s: %w", path, err)
-	}
-
-	inIssues := filepath.Base(filepath.Dir(path)) == "issues"
-	frontmatter, body, hasFrontmatter := splitFrontmatter(data)
-	hasOpening := strings.HasPrefix(string(data), "---\n") || strings.HasPrefix(string(data), "---\r\n")
-	artifact := &Artifact{Path: path, Role: RoleUnknown, Feature: featureForPath(path), Body: string(body)}
-	diagnostics := []Diagnostic{}
-
-	if hasOpening && !hasFrontmatter {
-		diagnostics = append(diagnostics, warning(DiagnosticInvalidFrontmatter, path, "FlowForge frontmatter is not closed by a delimiter line"))
-		if inIssues {
-			artifact.Role = RoleTicket
-		}
-	} else if hasFrontmatter {
-		var envelope catalogEnvelope
-		if err := yaml.Unmarshal(frontmatter, &envelope); err != nil {
-			diagnostics = append(diagnostics, warning(DiagnosticInvalidFrontmatter, path, "FlowForge frontmatter is invalid"))
-			if inIssues {
-				artifact.Role = RoleTicket
-			}
-		} else {
-			metadata := envelope.FlowForge
-			artifact.Schema, artifact.Role, artifact.ID, artifact.Revision = metadata.Schema, metadata.Role, metadata.ID, metadata.Revision
-			artifact.Areas, artifact.Consumes, artifact.OpenItems, artifact.Waivers = metadata.Areas, metadata.Consumes, metadata.OpenItems, metadata.Waivers
-			artifact.journalEvents = metadata.Events
-			if metadata.Role == RoleJournal {
-				state := FoldJournal(metadata.Events)
-				artifact.Journal = &state
-			}
-			if metadata.Schema == 0 || metadata.Role == "" {
-				diagnostics = append(diagnostics, warning(DiagnosticMissingMetadata, path, "FlowForge schema and role are required"))
-				if inIssues {
-					artifact.Role = RoleTicket
-				}
-			} else if metadata.Schema < 0 || !validRole(metadata.Role) {
-				diagnostics = append(diagnostics, warning(DiagnosticInvalidMetadata, path, "FlowForge schema or role is invalid"))
-				artifact.Role = RoleUnknown
-			}
-			if metadata.Schema > 1 {
-				diagnostics = append(diagnostics, warning(DiagnosticUnsupportedSchema, path, "FlowForge schema is newer than this CLI understands"))
-			}
-		}
-	} else if inIssues {
-		artifact.Role = RoleTicket
-		diagnostics = append(diagnostics, warning(DiagnosticLegacyMetadata, path, "Legacy ticket has no FlowForge metadata"))
-	} else if filepath.Base(path) == "spec.md" {
-		artifact.Role = RoleSpec
-	}
-
-	if inIssues && artifact.Role != RoleTicket {
-		diagnostics = append(diagnostics, warning(DiagnosticRoleLocation, path, "Non-ticket artifact under issues is not executable"))
-	} else if !inIssues && artifact.Role == RoleTicket {
-		diagnostics = append(diagnostics, warning(DiagnosticRoleLocation, path, "Ticket outside issues is not executable"))
-	} else if inIssues && artifact.Role == RoleTicket {
-		issue, err := parseIssueData(path, data)
-		if err != nil {
-			return nil, nil, err
-		}
-		artifact.Executable, artifact.Ticket = true, issue
-		if issue.Status == StatusClosed && !hasCompletionEvidence(issue.Body) {
-			diagnostics = append(diagnostics, warning(DiagnosticMissingEvidence, path, "Closed ticket has no observable completion evidence"))
-		}
-		if artifact.Schema > 0 && issue.Status.IsExecutable() && !hasCompleteExecutionContract(issue.Body) {
-			diagnostics = append(diagnostics, Diagnostic{
-				Code:     DiagnosticExecutionContractIncomplete,
-				Severity: SeverityGap,
-				Artifact: path,
-				Message:  "Open ticket is missing a complete machine execution contract",
-				Source:   SourceLocation{Path: path},
-			})
-		}
-		if issue.Status.IsExecutable() && blockedEvidenceHeading.MatchString(issue.Body) {
-			diagnostics = append(diagnostics, warning(DiagnosticBlockedEvidencePresent, path, "Open ticket carries blocked evidence; run flowforge-refine-ticket to consume it before redispatch"))
-		}
-	}
-
-	return artifact, diagnostics, nil
-}
-
-var markdownHeading = regexp.MustCompile(`(?m)^#{2,6}\s+(.+?)\s*$`)
-
-var (
-	executionDetailHeading   = regexp.MustCompile(`(?mi)^##\s+Execution detail\s*$`)
-	blockedEvidenceHeading   = regexp.MustCompile(`(?mi)^##\s+Blocked evidence\s*$`)
-	executionDetailBoundary  = regexp.MustCompile(`(?m)^#{1,2}\s+`)
-	executionContractHeading = regexp.MustCompile(`(?m)^#{1,3}\s+`)
-	executionTaskPlaceholder = regexp.MustCompile(`(?m)^\s*[-*]\s+\[[ xX]\]\s*`)
-)
-
-var executionContractSections = []string{
-	"Verified contracts",
-	"Execution scenarios",
-	"Expected tests",
-	"Generated artifacts",
-	"Conventions",
-}
-
-var executionContractSectionHeadings = func() []*regexp.Regexp {
-	hs := make([]*regexp.Regexp, len(executionContractSections))
-	for i, section := range executionContractSections {
-		hs[i] = regexp.MustCompile(`(?mi)^###\s+` + regexp.QuoteMeta(section) + `\s*$`)
-	}
-	return hs
-}()
-
-func hasCompleteExecutionContract(body string) bool {
-	detailLocation := executionDetailHeading.FindStringIndex(body)
-	if detailLocation == nil {
-		return false
-	}
-	detail := body[detailLocation[1]:]
-	if boundary := executionDetailBoundary.FindStringIndex(detail); boundary != nil {
-		detail = detail[:boundary[0]]
-	}
-	for _, heading := range executionContractSectionHeadings {
-		location := heading.FindStringIndex(detail)
-		if location == nil {
-			return false
-		}
-		content := detail[location[1]:]
-		if next := executionContractHeading.FindStringIndex(content); next != nil {
-			content = content[:next[0]]
-		}
-		if isExecutionContractPlaceholder(content) {
-			return false
-		}
-	}
-	return true
-}
-
-func isExecutionContractPlaceholder(content string) bool {
-	normalized := strings.ToLower(strings.TrimSpace(content))
-	normalized = executionTaskPlaceholder.ReplaceAllString(normalized, "")
-	normalized = strings.Trim(normalized, "-*_` \t\r\n")
-	if normalized == "" {
-		return true
-	}
-	switch normalized {
-	case "todo", "tbd", "tba", "placeholder", "fill in", "to be completed", "n/a", "not applicable":
-		return true
-	}
-	return strings.HasPrefix(normalized, "<") && strings.HasSuffix(normalized, ">")
-}
-
-func hasCompletionEvidence(body string) bool {
-	matches := markdownHeading.FindAllStringSubmatchIndex(body, -1)
-	for i, match := range matches {
-		title := strings.TrimSpace(body[match[2]:match[3]])
-		if !strings.EqualFold(title, "Completion evidence") {
-			continue
-		}
-		end := len(body)
-		if i+1 < len(matches) {
-			end = matches[i+1][0]
-		}
-		if strings.TrimSpace(body[match[1]:end]) != "" {
-			return true
-		}
-	}
-	return false
-}
-
-func featureForPath(path string) string {
-	dir := filepath.Dir(path)
-	if filepath.Base(dir) == "issues" || filepath.Base(dir) == "evidence" || filepath.Base(dir) == "design" {
-		dir = filepath.Dir(dir)
-	}
-	return filepath.Base(dir)
-}
-
-func warning(code DiagnosticCode, path, message string) Diagnostic {
-	return Diagnostic{Code: code, Severity: SeverityWarning, Artifact: path, Message: message, Source: SourceLocation{Path: path}}
-}
-
-func validRole(role ArtifactRole) bool {
-	switch role {
-	case RoleRequirement, RoleDesign, RoleSpec, RoleTicket, RoleEvidence, RoleResearch, RoleMap, RoleJournal:
-		return true
-	default:
-		return false
 	}
 }
