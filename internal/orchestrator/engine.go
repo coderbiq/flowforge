@@ -275,6 +275,22 @@ func (e *Engine) Run(ctx context.Context, opts RunOptions) (*RunReport, error) {
 		return nil, fmt.Errorf("orca client is required for non-dry-run execution")
 	}
 
+	if state.OrcaRunID != "" {
+		if err := e.Orca.RunUse(ctx, state.OrcaRunID); err != nil {
+			if orca.IsInfraError(err) {
+				state.Status = RunPausedInfra
+				state.PauseReason = err.Error()
+				_ = state.Save(e.ProjectRoot)
+				return e.buildReport(prop, tickets, state), nil
+			}
+			low := strings.ToLower(err.Error())
+			if strings.Contains(low, "not_found") || strings.Contains(low, "not found") || strings.Contains(low, "unknown run") {
+				state.OrcaRunID = ""
+			} else {
+				return nil, err
+			}
+		}
+	}
 	if state.OrcaRunID == "" {
 		runID, err := e.Orca.RunCreate(ctx, fmt.Sprintf("FlowForge %s", prop.ID))
 		if err != nil {
@@ -397,11 +413,24 @@ func (e *Engine) Run(ctx context.Context, opts RunOptions) (*RunReport, error) {
 				Types:     []string{"worker_done", "question", "escalation"},
 				TimeoutMS: waitMS,
 			})
-			if err != nil && orca.IsInfraError(err) {
-				state.Status = RunPausedInfra
-				state.PauseReason = err.Error()
-				_ = state.Save(e.ProjectRoot)
-				return e.buildReport(prop, tickets, state), nil
+			if err != nil {
+				if orca.IsInfraError(err) {
+					state.Status = RunPausedInfra
+					state.PauseReason = err.Error()
+					_ = state.Save(e.ProjectRoot)
+					return e.buildReport(prop, tickets, state), nil
+				}
+				// Back off briefly on non-infra check errors to avoid tight CPU spin.
+				backoffMS := min(waitMS, 1000)
+				if backoffMS > 0 {
+					timer := time.NewTimer(time.Duration(backoffMS) * time.Millisecond)
+					select {
+					case <-ctx.Done():
+						timer.Stop()
+						return e.buildReport(prop, tickets, state), ctx.Err()
+					case <-timer.C:
+					}
+				}
 			}
 		}
 	}
@@ -454,7 +483,7 @@ func (e *Engine) dispatchImplementer(ctx context.Context, prop *tracker.Proposal
 		return nil
 	}
 
-	// Prepare local isolated worktree when running locally and no worktree exists yet.
+	// Prepare local isolated worktree when running locally unless policy is shared/current.
 	if ts.WorktreePath == "" {
 		baseSHA, err := HeadSHA(ctx, e.ProjectRoot)
 		if err != nil {
@@ -462,14 +491,19 @@ func (e *Engine) dispatchImplementer(ctx context.Context, prop *tracker.Proposal
 		}
 		ts.BaseSHA = baseSHA
 		if strings.EqualFold(route.Env, "local") {
-			wtDir := filepath.Join(RunDir(e.ProjectRoot, prop.ID), "worktrees", t.ID)
-			branchName := fmt.Sprintf("ff/%s/%s", prop.Slug, t.ID)
-			_ = os.MkdirAll(filepath.Dir(wtDir), 0o755)
-			if err := CreateWorktree(ctx, e.ProjectRoot, wtDir, branchName, state.IntegrationBranch); err != nil {
-				return fmt.Errorf("create local worktree for %s: %w", t.ID, err)
+			if isSharedWorktreePolicy(route.Worktree) {
+				ts.WorktreePath = e.ProjectRoot
+				ts.BranchName = ""
+			} else {
+				wtDir := filepath.Join(RunDir(e.ProjectRoot, prop.ID), "worktrees", t.ID)
+				branchName := fmt.Sprintf("ff/%s/%s", prop.Slug, t.ID)
+				_ = os.MkdirAll(filepath.Dir(wtDir), 0o755)
+				if err := CreateWorktree(ctx, e.ProjectRoot, wtDir, branchName, state.IntegrationBranch); err != nil {
+					return fmt.Errorf("create local worktree for %s: %w", t.ID, err)
+				}
+				ts.WorktreePath = wtDir
+				ts.BranchName = branchName
 			}
-			ts.WorktreePath = wtDir
-			ts.BranchName = branchName
 		} else {
 			ts.WorktreePath = e.ProjectRoot
 			ts.BranchName = fmt.Sprintf("ff/%s/%s", prop.Slug, t.ID)
@@ -500,27 +534,8 @@ func (e *Engine) dispatchImplementer(ctx context.Context, prop *tracker.Proposal
 		return err
 	}
 
-	wtArg := ts.WorktreePath
-	setup := ""
-	if !strings.EqualFold(route.Env, "local") {
-		wtArg = "new-top-level"
-		setup = "run"
-	}
-	receipt, err := e.Orca.WorkerStart(ctx, orca.WorkerStartRequest{
-		RunID:      state.OrcaRunID,
-		On:         route.Env,
-		Repo:       e.Config.EnvRepo(route.Env),
-		Worktree:   wtArg,
-		BaseBranch: state.IntegrationBranch,
-		Name:       fmt.Sprintf("%s-%s", prop.Slug, t.ID),
-		Setup:      setup,
-		Agent:      route.Agent,
-		Model:      route.Model,
-		Effort:     route.Effort,
-		SpecFile:   briefPath,
-		TimeoutMS:  route.TimeoutSec * 1000,
-		TaskTitle:  fmt.Sprintf("%s: %s", t.ID, t.Title),
-	})
+	startReq := e.buildImplementStartReq(route.Env, route.Worktree, ts.WorktreePath, state.IntegrationBranch, prop.Slug, t.ID, fmt.Sprintf("%s: %s", t.ID, t.Title), route.Agent, route.Model, route.Effort, briefPath, route.TimeoutSec, state.OrcaRunID, "")
+	receipt, err := e.Orca.WorkerStart(ctx, startReq)
 	if err != nil {
 		if orca.IsInfraError(err) {
 			// NEVER penalize Attempt on infra/429 error!
@@ -531,27 +546,29 @@ func (e *Engine) dispatchImplementer(ctx context.Context, prop *tracker.Proposal
 				if fb.Env == "" {
 					fb.Env = route.Env
 				}
-				fbReceipt, fbErr := e.Orca.WorkerStart(ctx, orca.WorkerStartRequest{
-					RunID:      state.OrcaRunID,
-					On:         fb.Env,
-					Repo:       e.Config.EnvRepo(fb.Env),
-					Worktree:   wtArg,
-					BaseBranch: state.IntegrationBranch,
-					Name:       fmt.Sprintf("%s-%s-fb", prop.Slug, t.ID),
-					Setup:      setup,
-					Agent:      fb.Agent,
-					Model:      fb.Model,
-					Effort:     fb.Effort,
-					SpecFile:   briefPath,
-					TimeoutMS:  route.TimeoutSec * 1000,
-					TaskTitle:  fmt.Sprintf("%s: %s (fallback)", t.ID, t.Title),
-				})
+				fbWorktreePath := ts.WorktreePath
+				fbBranchName := ts.BranchName
+				if strings.EqualFold(fb.Env, "local") && !isSharedWorktreePolicy(route.Worktree) && fbWorktreePath == e.ProjectRoot {
+					wtDir := filepath.Join(RunDir(e.ProjectRoot, prop.ID), "worktrees", t.ID)
+					branchName := fmt.Sprintf("ff/%s/%s", prop.Slug, t.ID)
+					_ = os.MkdirAll(filepath.Dir(wtDir), 0o755)
+					if wtErr := CreateWorktree(ctx, e.ProjectRoot, wtDir, branchName, state.IntegrationBranch); wtErr == nil {
+						fbWorktreePath = wtDir
+						fbBranchName = branchName
+					} else {
+						return fmt.Errorf("create local fallback worktree for %s: %w", t.ID, wtErr)
+					}
+				}
+				fbReq := e.buildImplementStartReq(fb.Env, route.Worktree, fbWorktreePath, state.IntegrationBranch, prop.Slug, t.ID, fmt.Sprintf("%s: %s (fallback)", t.ID, t.Title), fb.Agent, fb.Model, fb.Effort, briefPath, route.TimeoutSec, state.OrcaRunID, "-fb")
+				fbReceipt, fbErr := e.Orca.WorkerStart(ctx, fbReq)
 				if fbErr == nil {
 					ts.Attempt++
 					ts.Env = fb.Env
 					ts.Agent = fb.Agent
 					ts.Model = fb.Model
 					ts.Effort = fb.Effort
+					ts.WorktreePath = fbWorktreePath
+					ts.BranchName = fbBranchName
 					receipt = fbReceipt
 					err = nil
 				} else {
@@ -693,11 +710,14 @@ func (e *Engine) runReviewGate(ctx context.Context, prop *tracker.Proposal, t *t
 		if err := os.WriteFile(briefPath, []byte(revBrief), 0o644); err != nil {
 			return false, err
 		}
+		revWorktree := ts.WorktreePath
+		if strings.EqualFold(route.Env, "local") && (revWorktree == "" || revWorktree == e.ProjectRoot) {
+			revWorktree = "current"
+		}
 		receipt, err := e.Orca.WorkerStart(ctx, orca.WorkerStartRequest{
 			RunID:     state.OrcaRunID,
 			On:        route.Env,
-			Repo:      e.Config.EnvRepo(route.Env),
-			Worktree:  ts.WorktreePath,
+			Worktree:  revWorktree,
 			Agent:     route.Agent,
 			Model:     route.Model,
 			Effort:    route.Effort,
@@ -721,16 +741,31 @@ func (e *Engine) runReviewGate(ctx context.Context, prop *tracker.Proposal, t *t
 	if !st.Settled {
 		return true, nil
 	}
-	raw, err := e.Orca.WorkerRead(ctx, route.Env, ts.ReviewerDispatchID)
+	raw, readErr := e.Orca.WorkerRead(ctx, route.Env, ts.ReviewerDispatchID)
 	_ = e.Orca.WorkerRelease(ctx, route.Env, ts.ReviewerDispatchID)
 	ts.ReviewerDispatchID = ""
-	if err != nil {
-		return false, err
-	}
 
-	verdict, err := ParseReviewVerdict(raw, ts.ReviewRound)
-	if err != nil {
-		e.markBlocked(t, ts, "invalid review verdict: "+err.Error())
+	var verdict *ReviewVerdict
+	var parseErr error
+	if readErr == nil {
+		verdict, parseErr = ParseReviewVerdict(raw, ts.ReviewRound)
+	}
+	if (readErr != nil || parseErr != nil) && strings.TrimSpace(st.Summary) != "" {
+		if fbVerdict, fbErr := ParseReviewVerdict(st.Summary, ts.ReviewRound); fbErr == nil {
+			verdict = fbVerdict
+			parseErr = nil
+			readErr = nil
+		} else if parseErr == nil {
+			parseErr = fbErr
+		}
+	}
+	if readErr != nil {
+		if verdict == nil && parseErr == nil {
+			return false, readErr
+		}
+	}
+	if parseErr != nil {
+		e.markBlocked(t, ts, "invalid review verdict: "+parseErr.Error())
 		return false, nil
 	}
 	ts.Deferred = append(ts.Deferred, verdict.Deferred...)
@@ -948,6 +983,42 @@ func shortID(sha string) string {
 		return sha[:8]
 	}
 	return sha
+}
+
+func isSharedWorktreePolicy(policy string) bool {
+	switch strings.ToLower(strings.TrimSpace(policy)) {
+	case "current", "shared", "none":
+		return true
+	}
+	return false
+}
+
+func (e *Engine) buildImplementStartReq(routeEnv, worktreePolicy, worktreePath, integrationBranch, slug, ticketID, title, agent, model, effort, briefPath string, timeoutSec int, runID, nameSuffix string) orca.WorkerStartRequest {
+	req := orca.WorkerStartRequest{
+		RunID:     runID,
+		Agent:     agent,
+		Model:     model,
+		Effort:    effort,
+		SpecFile:  briefPath,
+		TimeoutMS: timeoutSec * 1000,
+		TaskTitle: title,
+	}
+	if !strings.EqualFold(routeEnv, "local") {
+		req.On = routeEnv
+		req.Repo = e.Config.EnvRepo(routeEnv)
+		req.Worktree = "new-top-level"
+		req.BaseBranch = integrationBranch
+		req.Name = fmt.Sprintf("%s-%s%s", slug, ticketID, nameSuffix)
+		req.Setup = "run"
+		return req
+	}
+	req.On = "local"
+	if isSharedWorktreePolicy(worktreePolicy) || worktreePath == "" || worktreePath == e.ProjectRoot {
+		req.Worktree = "current"
+	} else {
+		req.Worktree = worktreePath
+	}
+	return req
 }
 
 func nonEmpty(s, fb string) string {

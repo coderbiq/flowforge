@@ -21,8 +21,11 @@ type mockOrca struct {
 	mu          sync.Mutex
 	nextID      int
 	starts      []orca.WorkerStartRequest
+	runUses     []string
+	runCreates  int
+	onRunUse    func(runID string) error
 	onStart     func(req orca.WorkerStartRequest) (*orca.WorkerStartReceipt, error)
-	onRead      func(dispatchID string) string
+	onRead      func(dispatchID string) (string, error)
 	onShow      func(dispatchID string) (*orca.WorkerStatus, error)
 	reviewByDis map[string]string
 }
@@ -38,7 +41,20 @@ func (m *mockOrca) AgentModels(_ context.Context, _ string) ([]orca.AgentModelIn
 	return nil, nil
 }
 func (m *mockOrca) RunCreate(_ context.Context, _ string) (string, error) {
-	return "run_test", nil
+	m.mu.Lock()
+	m.runCreates++
+	n := m.runCreates
+	m.mu.Unlock()
+	return fmt.Sprintf("run_test_%d", n), nil
+}
+func (m *mockOrca) RunUse(_ context.Context, runID string) error {
+	m.mu.Lock()
+	m.runUses = append(m.runUses, runID)
+	m.mu.Unlock()
+	if m.onRunUse != nil {
+		return m.onRunUse(runID)
+	}
+	return nil
 }
 func (m *mockOrca) WorkerStart(_ context.Context, req orca.WorkerStartRequest) (*orca.WorkerStartReceipt, error) {
 	m.mu.Lock()
@@ -71,7 +87,7 @@ func (m *mockOrca) WorkerShow(_ context.Context, _, dispatchID string) (*orca.Wo
 }
 func (m *mockOrca) WorkerRead(_ context.Context, _, dispatchID string) (string, error) {
 	if m.onRead != nil {
-		return m.onRead(dispatchID), nil
+		return m.onRead(dispatchID)
 	}
 	return "```json\n{\"verdict\":\"pass\",\"design_return\":false,\"standards_blockers\":[],\"spec_blockers\":[],\"deferred\":[],\"summary\":\"ok\"}\n```", nil
 }
@@ -310,12 +326,12 @@ func TestScenario6_ReviewBlockFixThenPassWithDeferred(t *testing.T) {
 
 	revCount := 0
 	mock := newMockOrca()
-	mock.onRead = func(_ string) string {
+	mock.onRead = func(_ string) (string, error) {
 		revCount++
 		if revCount == 1 {
-			return "```json\n{\"verdict\":\"block\",\"design_return\":false,\"standards_blockers\":[],\"spec_blockers\":[\"[High] missing check\"],\"deferred\":[],\"summary\":\"fix check\"}\n```"
+			return "```json\n{\"verdict\":\"block\",\"design_return\":false,\"standards_blockers\":[],\"spec_blockers\":[\"[High] missing check\"],\"deferred\":[],\"summary\":\"fix check\"}\n```", nil
 		}
-		return "```json\n{\"verdict\":\"pass\",\"design_return\":false,\"standards_blockers\":[],\"spec_blockers\":[],\"deferred\":[\"[Low] minor naming\"],\"summary\":\"lgtm\"}\n```"
+		return "```json\n{\"verdict\":\"pass\",\"design_return\":false,\"standards_blockers\":[],\"spec_blockers\":[],\"deferred\":[\"[Low] minor naming\"],\"summary\":\"lgtm\"}\n```", nil
 	}
 	eng := &Engine{ProjectRoot: dir, Config: loadCfg(t, dir), Orca: mock, Out: &bytes.Buffer{}}
 	rep, err := eng.Run(context.Background(), RunOptions{ProposalQuery: "demo"})
@@ -336,8 +352,8 @@ func TestScenario7_ReviewCapHardStop(t *testing.T) {
 	gitExec(t, dir, "commit", "-m", "tickets")
 
 	mock := newMockOrca()
-	mock.onRead = func(_ string) string {
-		return "```json\n{\"verdict\":\"block\",\"design_return\":false,\"standards_blockers\":[\"[High] still broken\"],\"spec_blockers\":[],\"deferred\":[],\"summary\":\"not converged\"}\n```"
+	mock.onRead = func(_ string) (string, error) {
+		return "```json\n{\"verdict\":\"block\",\"design_return\":false,\"standards_blockers\":[\"[High] still broken\"],\"spec_blockers\":[],\"deferred\":[],\"summary\":\"not converged\"}\n```", nil
 	}
 	eng := &Engine{ProjectRoot: dir, Config: loadCfg(t, dir), Orca: mock, Out: &bytes.Buffer{}}
 	rep, err := eng.Run(context.Background(), RunOptions{ProposalQuery: "demo"})
@@ -430,5 +446,124 @@ func TestScenario10_InfraErrorPausedAndResume(t *testing.T) {
 	rep2, err := eng.Run(context.Background(), RunOptions{ProposalQuery: "demo", Resume: true, NoReview: true})
 	if err != nil || rep2.Status != string(RunCompleted) {
 		t.Fatalf("expected resume completion, got rep=%+v err=%v", rep2, err)
+	}
+}
+
+func TestLocalStartRequestsOmitCreationFlags(t *testing.T) {
+	dir, pDir := setupRepo(t, "internal")
+	writeTicket(t, pDir, "01-a.md", "---\nid: \"01\"\ntitle: A\nstatus: open\ncapability: backend\ndesign_rev: 1\nwrite_set: [\"pkg/a/**\"]\nverify_cmd: [\"test -f pkg/a/a.txt\"]\n---\n")
+	gitExec(t, dir, "add", "-A")
+	gitExec(t, dir, "commit", "-m", "tickets")
+
+	mock := newMockOrca()
+	eng := &Engine{ProjectRoot: dir, Config: loadCfg(t, dir), Orca: mock, Out: &bytes.Buffer{}}
+	rep, err := eng.Run(context.Background(), RunOptions{ProposalQuery: "demo"})
+	if err != nil || rep.Status != string(RunCompleted) {
+		t.Fatalf("Run failed: rep=%+v err=%v", rep, err)
+	}
+	if len(mock.starts) != 2 {
+		t.Fatalf("expected 2 starts (implementer + reviewer), got %d", len(mock.starts))
+	}
+	for _, req := range mock.starts {
+		if req.Repo != "" || req.BaseBranch != "" || req.Name != "" || req.Setup != "" {
+			t.Fatalf("local WorkerStartRequest must not set creation/setup flags: %+v", req)
+		}
+	}
+}
+
+func TestSharedWorktreePolicyUsesCurrentAndSkipsGitWorktree(t *testing.T) {
+	dir, pDir := setupRepo(t, "internal")
+	_ = os.WriteFile(filepath.Join(dir, ".flowforge", "config.yaml"), []byte("version: \"6.0.0\"\ndocs_dir: ff-wiki\nrouting:\n  backend:\n    agent: codex\n    model: gpt-6.2-sol\n    env: local\n    worktree: current\n  reviewer:\n    agent: codex\n    model: gpt-6.2-sol\n    env: local\n    worktree: current\n"), 0o644)
+	writeTicket(t, pDir, "01-a.md", "---\nid: \"01\"\ntitle: A\nstatus: open\ncapability: backend\ndesign_rev: 1\nwrite_set: [\"pkg/a/**\"]\nverify_cmd: [\"test -f pkg/a/a.txt\"]\n---\n")
+	gitExec(t, dir, "add", "-A")
+	gitExec(t, dir, "commit", "-m", "tickets")
+
+	mock := newMockOrca()
+	eng := &Engine{ProjectRoot: dir, Config: loadCfg(t, dir), Orca: mock, Out: &bytes.Buffer{}}
+	rep, err := eng.Run(context.Background(), RunOptions{ProposalQuery: "demo"})
+	if err != nil || rep.Status != string(RunCompleted) {
+		t.Fatalf("Run failed: rep=%+v err=%v", rep, err)
+	}
+	for _, req := range mock.starts {
+		if req.Worktree != "current" {
+			t.Fatalf("expected Worktree=current, got %+v", req)
+		}
+	}
+	wtDir := filepath.Join(RunDir(dir, "2026/12/demo"), "worktrees", "01")
+	if _, err := os.Stat(wtDir); !os.IsNotExist(err) {
+		t.Fatalf("expected no isolated worktree created at %s", wtDir)
+	}
+}
+
+func TestReviewerFallsBackToWorkerShowSummary(t *testing.T) {
+	dir, pDir := setupRepo(t, "internal")
+	writeTicket(t, pDir, "01-a.md", "---\nid: \"01\"\ntitle: A\nstatus: open\ncapability: backend\ndesign_rev: 1\nwrite_set: [\"pkg/a/**\"]\nverify_cmd: [\"test -f pkg/a/a.txt\"]\n---\n")
+	gitExec(t, dir, "add", "-A")
+	gitExec(t, dir, "commit", "-m", "tickets")
+
+	mock := newMockOrca()
+	mock.onRead = func(_ string) (string, error) {
+		return "", errors.New("archive_unavailable")
+	}
+	mock.onShow = func(dispatchID string) (*orca.WorkerStatus, error) {
+		return &orca.WorkerStatus{
+			DispatchID: dispatchID,
+			State:      "succeeded",
+			Settled:    true,
+			Summary:    "```json\n{\"verdict\":\"pass\",\"design_return\":false,\"standards_blockers\":[],\"spec_blockers\":[],\"deferred\":[],\"summary\":\"fallback ok\"}\n```",
+		}, nil
+	}
+	eng := &Engine{ProjectRoot: dir, Config: loadCfg(t, dir), Orca: mock, Out: &bytes.Buffer{}}
+	rep, err := eng.Run(context.Background(), RunOptions{ProposalQuery: "demo"})
+	if err != nil || rep.Status != string(RunCompleted) {
+		t.Fatalf("expected fallback review pass, got rep=%+v err=%v", rep, err)
+	}
+}
+
+func TestResumeCallsRunUseAndRecreatesWhenNotFound(t *testing.T) {
+	dir, pDir := setupRepo(t, "internal")
+	writeTicket(t, pDir, "01-a.md", "---\nid: \"01\"\ntitle: A\nstatus: open\ncapability: backend\ndesign_rev: 1\nwrite_set: [\"pkg/a/**\"]\nverify_cmd: [\"test -f pkg/a/a.txt\"]\n---\n")
+	gitExec(t, dir, "add", "-A")
+	gitExec(t, dir, "commit", "-m", "tickets")
+
+	st, _, _ := LoadOrNewState(dir, "2026/12/demo", "main")
+	st.OrcaRunID = "run_existing"
+	if err := st.Save(dir); err != nil {
+		t.Fatal(err)
+	}
+
+	mock := newMockOrca()
+	eng := &Engine{ProjectRoot: dir, Config: loadCfg(t, dir), Orca: mock, Out: &bytes.Buffer{}}
+	rep, err := eng.Run(context.Background(), RunOptions{ProposalQuery: "demo", Resume: true, NoReview: true})
+	if err != nil || rep.Status != string(RunCompleted) {
+		t.Fatalf("resume with existing run failed: rep=%+v err=%v", rep, err)
+	}
+	if len(mock.runUses) != 1 || mock.runUses[0] != "run_existing" || mock.runCreates != 0 {
+		t.Fatalf("expected RunUse(run_existing) without RunCreate, got uses=%v creates=%d", mock.runUses, mock.runCreates)
+	}
+
+	// Now simulate stale Run ID returning not_found: must recreate fresh Run.
+	writeTicket(t, pDir, "01-a.md", "---\nid: \"01\"\ntitle: A\nstatus: open\ncapability: backend\ndesign_rev: 1\nwrite_set: [\"pkg/a/**\"]\nverify_cmd: [\"test -f pkg/a/a.txt\"]\n---\n")
+	st2 := &RunState{
+		ProposalID:        "2026/12/demo",
+		OrcaRunID:         "run_stale",
+		IntegrationBranch: "main",
+		Status:            RunPausedInfra,
+		Tickets:           map[string]*TicketRunState{},
+	}
+	if err := st2.Save(dir); err != nil {
+		t.Fatal(err)
+	}
+	mock2 := newMockOrca()
+	mock2.onRunUse = func(_ string) error {
+		return errors.New("orca [task] orchestration run-use: not_found: run does not exist")
+	}
+	eng2 := &Engine{ProjectRoot: dir, Config: loadCfg(t, dir), Orca: mock2, Out: &bytes.Buffer{}}
+	rep2, err := eng2.Run(context.Background(), RunOptions{ProposalQuery: "demo", Resume: true, NoReview: true})
+	if err != nil || rep2.Status != string(RunCompleted) {
+		t.Fatalf("resume after not_found failed: rep=%+v err=%v", rep2, err)
+	}
+	if len(mock2.runUses) != 1 || mock2.runUses[0] != "run_stale" || mock2.runCreates != 1 {
+		t.Fatalf("expected RunUse(run_stale) then RunCreate, got uses=%v creates=%d", mock2.runUses, mock2.runCreates)
 	}
 }

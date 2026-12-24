@@ -74,6 +74,7 @@ func looksLikeInfraMessage(s string) bool {
 		"insufficient_quota",
 		"agent_readiness",
 		"runtime_timeout",
+		"runtime_unavailable",
 		"connection refused",
 		"connection reset",
 		"network unreachable",

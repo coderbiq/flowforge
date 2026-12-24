@@ -22,6 +22,7 @@ func (s *stubOrcaClient) AgentModels(_ context.Context, env string) ([]orca.Agen
 	return s.models[env], nil
 }
 func (s *stubOrcaClient) RunCreate(_ context.Context, _ string) (string, error) { return "", nil }
+func (s *stubOrcaClient) RunUse(_ context.Context, _ string) error              { return nil }
 func (s *stubOrcaClient) WorkerStart(_ context.Context, _ orca.WorkerStartRequest) (*orca.WorkerStartReceipt, error) {
 	return nil, nil
 }

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
 	"os/exec"
 	"strconv"
 	"strings"
@@ -20,10 +21,14 @@ type CLIClient struct {
 	Runner RunnerFunc
 }
 
-// NewCLIClient constructs a CLIClient using the `orca` binary on PATH.
+// NewCLIClient constructs a CLIClient using ORCA_CLI_COMMAND when set, else `orca` on PATH.
 func NewCLIClient() *CLIClient {
+	bin := strings.TrimSpace(os.Getenv("ORCA_CLI_COMMAND"))
+	if bin == "" {
+		bin = "orca"
+	}
 	return &CLIClient{
-		Bin:    "orca",
+		Bin:    bin,
 		Runner: defaultRunner,
 	}
 }
@@ -82,11 +87,51 @@ func isRemoteEnv(env string) bool {
 	return e != "" && !strings.EqualFold(e, "local")
 }
 
+func isNewWorktreeMode(wt string) bool {
+	s := strings.ToLower(strings.TrimSpace(wt))
+	return s == "new-child" || s == "new-top-level"
+}
+
+func normalizeWorktreeSelector(wt string) string {
+	s := strings.TrimSpace(wt)
+	if s == "" {
+		return ""
+	}
+	low := strings.ToLower(s)
+	switch low {
+	case "current", "active", "new-child", "new-top-level":
+		return low
+	}
+	for _, prefix := range []string{
+		"identity:",
+		"id:",
+		"folder:",
+		"name:",
+		"branch:",
+		"issue:",
+		"path:",
+		"worktree:",
+	} {
+		if strings.HasPrefix(low, prefix) {
+			return s
+		}
+	}
+	if strings.Contains(s, "::") {
+		return "id:" + s
+	}
+	if strings.HasPrefix(s, "/") || (len(s) >= 3 && s[1] == ':' && (s[2] == '\\' || s[2] == '/')) {
+		return "path:" + s
+	}
+	return s
+}
+
 // AgentInstalled queries installed agent CLIs on env (empty or "local" for host).
 func (c *CLIClient) AgentInstalled(ctx context.Context, env string) ([]InstalledAgent, error) {
 	args := []string{"agent", "installed"}
 	if isRemoteEnv(env) {
 		args = append(args, "--environment", env)
+	} else {
+		args = append(args, "--environment", "local")
 	}
 	args = append(args, "--json")
 	raw, err := c.exec(ctx, args...)
@@ -116,6 +161,8 @@ func (c *CLIClient) AgentModels(ctx context.Context, env string) ([]AgentModelIn
 	args := []string{"agent", "models"}
 	if isRemoteEnv(env) {
 		args = append(args, "--environment", env)
+	} else {
+		args = append(args, "--environment", "local")
 	}
 	args = append(args, "--json")
 	raw, err := c.exec(ctx, args...)
@@ -141,7 +188,7 @@ func (c *CLIClient) AgentModels(ctx context.Context, env string) ([]AgentModelIn
 
 // RunCreate creates and binds a lightweight Orca orchestration Run.
 func (c *CLIClient) RunCreate(ctx context.Context, objective string) (string, error) {
-	args := []string{"orchestration", "run-create", "--objective", objective, "--json"}
+	args := []string{"orchestration", "run-create", "--environment", "local", "--objective", objective, "--json"}
 	raw, err := c.exec(ctx, args...)
 	if err != nil {
 		return "", err
@@ -167,33 +214,50 @@ func (c *CLIClient) RunCreate(ctx context.Context, objective string) (string, er
 	return "", fmt.Errorf("run-create response missing runId: %s", string(res))
 }
 
+// RunUse binds an existing local Orca orchestration Run to the current caller.
+func (c *CLIClient) RunUse(ctx context.Context, runID string) error {
+	args := []string{"orchestration", "run-use", "--environment", "local", "--id", runID, "--json"}
+	raw, err := c.exec(ctx, args...)
+	if err != nil {
+		return err
+	}
+	_, err = unwrapEnvelope("orchestration run-use", raw)
+	return err
+}
+
 // BuildWorkerStartArgs builds the deterministic argv slice for `orca orchestration worker-start`.
 // Exposed for unit testing explicit --model and --effort forwarding.
 func BuildWorkerStartArgs(req WorkerStartRequest) []string {
 	args := []string{"orchestration", "worker-start"}
+	if isRemoteEnv(req.On) {
+		args = append(args, "--on", req.On)
+	} else {
+		args = append(args, "--environment", "local")
+	}
 	if req.SpecFile != "" {
 		args = append(args, "--spec-file", req.SpecFile)
 	}
 	if req.RunID != "" {
 		args = append(args, "--run", req.RunID)
 	}
-	if isRemoteEnv(req.On) {
-		args = append(args, "--on", req.On)
+	wt := normalizeWorktreeSelector(req.Worktree)
+	if wt != "" {
+		args = append(args, "--worktree", wt)
 	}
-	if req.Repo != "" {
-		args = append(args, "--repo", req.Repo)
-	}
-	if req.Worktree != "" {
-		args = append(args, "--worktree", req.Worktree)
-	}
-	if req.BaseBranch != "" {
-		args = append(args, "--base-branch", req.BaseBranch)
-	}
-	if req.Name != "" {
-		args = append(args, "--name", req.Name)
-	}
-	if req.Setup != "" {
-		args = append(args, "--setup", req.Setup)
+	// Orca 1.4.320 rejects creation/setup flags for current/existing worktrees.
+	if isNewWorktreeMode(wt) {
+		if req.Repo != "" {
+			args = append(args, "--repo", req.Repo)
+		}
+		if req.BaseBranch != "" {
+			args = append(args, "--base-branch", req.BaseBranch)
+		}
+		if req.Name != "" {
+			args = append(args, "--name", req.Name)
+		}
+		if req.Setup != "" {
+			args = append(args, "--setup", req.Setup)
+		}
 	}
 	if req.TaskTitle != "" {
 		args = append(args, "--task-title", req.TaskTitle)
@@ -232,15 +296,44 @@ func (c *CLIClient) WorkerStart(ctx context.Context, req WorkerStartRequest) (*W
 	if err := json.Unmarshal(res, &payload); err == nil {
 		receipt.DispatchID = firstString(payload, "dispatchId", "dispatch_id", "id")
 		receipt.RunID = firstString(payload, "runId", "run_id")
-		receipt.Worktree = firstString(payload, "worktree", "worktreePath")
+		receipt.Worktree = firstString(payload, "workspace", "worktree", "worktreeId", "worktreePath")
 		receipt.Branch = firstString(payload, "branch")
-		receipt.Terminal = firstString(payload, "terminal", "terminalHandle")
+		receipt.Terminal = firstString(payload, "terminal", "terminalHandle", "agentTerminalHandle")
 		if dObj, ok := payload["dispatch"].(map[string]any); ok {
 			if receipt.DispatchID == "" {
 				receipt.DispatchID = firstString(dObj, "id", "dispatchId")
 			}
+			if receipt.RunID == "" {
+				receipt.RunID = firstString(dObj, "runId")
+			}
 			if receipt.Worktree == "" {
 				receipt.Worktree = firstString(dObj, "worktree", "worktreePath")
+			}
+		}
+		if wObj, ok := payload["worker"].(map[string]any); ok {
+			if receipt.DispatchID == "" {
+				receipt.DispatchID = firstString(wObj, "dispatchId")
+			}
+			if receipt.Worktree == "" {
+				receipt.Worktree = firstString(wObj, "worktreeId")
+			}
+			if receipt.Worktree == "" {
+				if so, ok := wObj["startOptions"].(map[string]any); ok {
+					receipt.Worktree = firstString(so, "resolvedWorktreeId")
+				}
+			}
+			if receipt.Branch == "" {
+				receipt.Branch = firstString(wObj, "branch")
+			}
+			if receipt.Terminal == "" {
+				receipt.Terminal = firstString(wObj, "agentTerminalHandle")
+			}
+		}
+		if receipt.Worktree == "" {
+			if pObj, ok := payload["projection"].(map[string]any); ok {
+				if wsObj, ok := pObj["workspace"].(map[string]any); ok {
+					receipt.Worktree = firstString(wsObj, "id")
+				}
 			}
 		}
 	}
@@ -249,7 +342,7 @@ func (c *CLIClient) WorkerStart(ctx context.Context, req WorkerStartRequest) (*W
 
 // CheckWait blocks until a matching orchestration message arrives or timeout expires.
 func (c *CLIClient) CheckWait(ctx context.Context, req CheckWaitRequest) (*CheckDelivery, error) {
-	args := []string{"orchestration", "check", "--wait"}
+	args := []string{"orchestration", "check", "--wait", "--environment", "local"}
 	if req.RunID != "" {
 		args = append(args, "--run", req.RunID)
 	}
@@ -282,13 +375,9 @@ func (c *CLIClient) CheckWait(ctx context.Context, req CheckWaitRequest) (*Check
 	return delivery, nil
 }
 
-// WorkerShow inspects one supervised worker dispatch.
-func (c *CLIClient) WorkerShow(ctx context.Context, env, dispatchID string) (*WorkerStatus, error) {
-	args := []string{"orchestration", "worker-show", "--dispatch", dispatchID}
-	if isRemoteEnv(env) {
-		args = append(args, "--environment", env)
-	}
-	args = append(args, "--json")
+// WorkerShow inspects one supervised worker dispatch at the local Run home.
+func (c *CLIClient) WorkerShow(ctx context.Context, _ string, dispatchID string) (*WorkerStatus, error) {
+	args := []string{"orchestration", "worker-show", "--environment", "local", "--dispatch", dispatchID, "--json"}
 	raw, err := c.exec(ctx, args...)
 	if err != nil {
 		return nil, err
@@ -299,38 +388,104 @@ func (c *CLIClient) WorkerShow(ctx context.Context, env, dispatchID string) (*Wo
 	}
 	st := &WorkerStatus{DispatchID: dispatchID}
 	var payload struct {
-		State       string `json:"state"`
-		Status      string `json:"status"`
-		Worktree    string `json:"worktree"`
-		Summary     string `json:"summary"`
+		State          string          `json:"state"`
+		Status         string          `json:"status"`
+		Stage          string          `json:"stage"`
+		Workspace      string          `json:"workspace"`
+		Worktree       string          `json:"worktree"`
+		LastReport     string          `json:"lastReport"`
+		Summary        string          `json:"summary"`
+		WaitingOnHuman json.RawMessage `json:"waitingOnHuman"`
+		Worker         struct {
+			State      string `json:"state"`
+			Stage      string `json:"stage"`
+			WorktreeID string `json:"worktreeId"`
+		} `json:"worker"`
+		Projection struct {
+			Stage struct {
+				Worker string `json:"worker"`
+			} `json:"stage"`
+			Workspace struct {
+				ID string `json:"id"`
+			} `json:"workspace"`
+		} `json:"projection"`
 		Observation struct {
 			AgentWait *AgentWaitInfo `json:"agentWait"`
 		} `json:"observation"`
 	}
 	if err := json.Unmarshal(res, &payload); err == nil {
-		if payload.State != "" {
-			st.State = payload.State
-		} else {
-			st.State = payload.Status
-		}
-		st.Worktree = payload.Worktree
-		st.Summary = payload.Summary
+		st.State = firstNonEmpty(payload.State, payload.Status, payload.Worker.State, payload.Projection.Stage.Worker)
+		stage := firstNonEmpty(payload.Stage, payload.Worker.Stage)
+		st.Worktree = firstNonEmpty(payload.Workspace, payload.Worktree, payload.Worker.WorktreeID, payload.Projection.Workspace.ID)
+		st.Summary = firstNonEmpty(payload.LastReport, payload.Summary)
 		st.AgentWait = payload.Observation.AgentWait
+		if st.AgentWait == nil {
+			st.AgentWait = parseWaitingOnHuman(payload.WaitingOnHuman)
+		}
 		low := strings.ToLower(st.State)
-		st.Settled = low == "completed" || low == "done" || low == "settled" || low == "succeeded" || low == "stopped" || low == "failed"
-		st.Failed = low == "failed" || low == "error" || low == "timed_out"
+		st.Settled = strings.EqualFold(stage, "settled") || isSettledWorkerState(low)
+		st.Failed = isFailedWorkerState(low)
 	}
 	return st, nil
 }
 
+func isSettledWorkerState(low string) bool {
+	switch low {
+	case "completed", "done", "settled", "succeeded", "stopped", "failed", "error", "timed_out", "abandoned", "canceled", "cancelled", "lost":
+		return true
+	}
+	return false
+}
+
+func isFailedWorkerState(low string) bool {
+	switch low {
+	case "failed", "error", "timed_out", "stopped", "abandoned", "canceled", "cancelled", "lost":
+		return true
+	}
+	return false
+}
+
+func parseWaitingOnHuman(raw json.RawMessage) *AgentWaitInfo {
+	trimmed := strings.TrimSpace(string(raw))
+	if trimmed == "" || trimmed == "null" {
+		return nil
+	}
+	var b bool
+	if err := json.Unmarshal(raw, &b); err == nil {
+		if b {
+			return &AgentWaitInfo{Kind: "human-input", Prompt: "worker waiting on human input"}
+		}
+		return nil
+	}
+	var s string
+	if err := json.Unmarshal(raw, &s); err == nil {
+		s = strings.TrimSpace(s)
+		if s == "" {
+			return nil
+		}
+		switch strings.ToLower(s) {
+		case "false", "no", "none", "unknown":
+			return nil
+		default:
+			return &AgentWaitInfo{Kind: "human-input", Prompt: s}
+		}
+	}
+	var info AgentWaitInfo
+	if err := json.Unmarshal(raw, &info); err == nil {
+		if info.Kind == "" && info.Prompt == "" && info.Evidence == "" {
+			info.Kind = "human-input"
+		}
+		return &info
+	}
+	return nil
+}
+
 // WorkerRead returns bounded output from one supervised worker dispatch.
 func (c *CLIClient) WorkerRead(ctx context.Context, env, dispatchID string) (string, error) {
-	args := []string{"orchestration", "worker-read", "--dispatch", dispatchID}
-	if isRemoteEnv(env) {
-		args = append(args, "--environment", env)
+	raw, err := c.exec(ctx, "orchestration", "worker-read", "--environment", "local", "--dispatch", dispatchID, "--source", "auto", "--json")
+	if err != nil && isRemoteEnv(env) {
+		raw, err = c.exec(ctx, "orchestration", "worker-read", "--environment", env, "--dispatch", dispatchID, "--source", "auto", "--json")
 	}
-	args = append(args, "--json")
-	raw, err := c.exec(ctx, args...)
 	if err != nil {
 		return "", err
 	}
@@ -338,33 +493,70 @@ func (c *CLIClient) WorkerRead(ctx context.Context, env, dispatchID string) (str
 	if err != nil {
 		return "", err
 	}
-	var payload map[string]any
-	if err := json.Unmarshal(res, &payload); err == nil {
-		if out := firstString(payload, "output", "text", "content"); out != "" {
-			return out, nil
-		}
-	}
-	return string(res), nil
+	return extractWorkerReadText(res), nil
 }
 
-// WorkerStop stops a supervised worker dispatch.
-func (c *CLIClient) WorkerStop(ctx context.Context, env, dispatchID string) error {
-	args := []string{"orchestration", "worker-stop", "--dispatch", dispatchID}
-	if isRemoteEnv(env) {
-		args = append(args, "--environment", env)
+func extractWorkerReadText(res json.RawMessage) string {
+	var payload struct {
+		Output     string   `json:"output"`
+		Text       string   `json:"text"`
+		Content    string   `json:"content"`
+		Tail       []string `json:"tail"`
+		Transcript struct {
+			Messages []struct {
+				Role   string `json:"role"`
+				Blocks []struct {
+					Type string `json:"type"`
+					Text string `json:"text"`
+				} `json:"blocks"`
+			} `json:"messages"`
+		} `json:"transcript"`
+		Terminal struct {
+			Tail []string `json:"tail"`
+		} `json:"terminal"`
 	}
-	args = append(args, "--json")
+	if err := json.Unmarshal(res, &payload); err == nil {
+		if out := firstNonEmpty(payload.Output, payload.Text, payload.Content); out != "" {
+			return out
+		}
+		var assistantTexts []string
+		var anyTexts []string
+		for _, msg := range payload.Transcript.Messages {
+			for _, blk := range msg.Blocks {
+				if blk.Type == "text" && strings.TrimSpace(blk.Text) != "" {
+					anyTexts = append(anyTexts, blk.Text)
+					if strings.EqualFold(msg.Role, "assistant") {
+						assistantTexts = append(assistantTexts, blk.Text)
+					}
+				}
+			}
+		}
+		if len(assistantTexts) > 0 {
+			return strings.Join(assistantTexts, "\n\n")
+		}
+		if len(anyTexts) > 0 {
+			return strings.Join(anyTexts, "\n\n")
+		}
+		if len(payload.Terminal.Tail) > 0 {
+			return strings.Join(payload.Terminal.Tail, "\n")
+		}
+		if len(payload.Tail) > 0 {
+			return strings.Join(payload.Tail, "\n")
+		}
+	}
+	return string(res)
+}
+
+// WorkerStop stops a supervised worker dispatch via the local Run home.
+func (c *CLIClient) WorkerStop(ctx context.Context, _ string, dispatchID string) error {
+	args := []string{"orchestration", "worker-stop", "--environment", "local", "--dispatch", dispatchID, "--json"}
 	_, err := c.exec(ctx, args...)
 	return err
 }
 
-// WorkerRelease releases the terminal of a settled supervised worker.
-func (c *CLIClient) WorkerRelease(ctx context.Context, env, dispatchID string) error {
-	args := []string{"orchestration", "worker-release", "--dispatch", dispatchID}
-	if isRemoteEnv(env) {
-		args = append(args, "--environment", env)
-	}
-	args = append(args, "--json")
+// WorkerRelease releases the terminal of a settled supervised worker via the local Run home.
+func (c *CLIClient) WorkerRelease(ctx context.Context, _ string, dispatchID string) error {
+	args := []string{"orchestration", "worker-release", "--environment", "local", "--dispatch", dispatchID, "--json"}
 	_, err := c.exec(ctx, args...)
 	return err
 }
@@ -441,6 +633,15 @@ func firstString(m map[string]any, keys ...string) string {
 	for _, k := range keys {
 		if s, ok := m[k].(string); ok && s != "" {
 			return s
+		}
+	}
+	return ""
+}
+
+func firstNonEmpty(vals ...string) string {
+	for _, v := range vals {
+		if strings.TrimSpace(v) != "" {
+			return v
 		}
 	}
 	return ""

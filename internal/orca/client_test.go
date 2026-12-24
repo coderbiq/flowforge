@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -51,6 +52,7 @@ func TestIsInfraErrorClassification(t *testing.T) {
 		"HTTP 429 Too Many Requests",
 		"quota exceeded for account",
 		"agent_readiness timeout",
+		"runtime_unavailable: Orca is restarting",
 		"ssh: connection refused",
 	} {
 		err := ClassifyError("worker-start", msg, errors.New("exit 1"))
@@ -83,11 +85,14 @@ func TestCLIClientParseInstalledAndModels(t *testing.T) {
 	}
 }
 
-func TestRunCreateUsesObjectiveFlag(t *testing.T) {
-	var captured []string
+func TestRunCreateAndRunUsePinLocalEnvironment(t *testing.T) {
+	var captured [][]string
 	cli := &CLIClient{
 		Runner: func(_ context.Context, _ string, args ...string) ([]byte, []byte, error) {
-			captured = append([]string(nil), args...)
+			captured = append(captured, append([]string(nil), args...))
+			if args[1] == "run-create" {
+				return []byte(`{"ok":true,"result":{"runId":"run_42"}}`), nil, nil
+			}
 			return []byte(`{"ok":true,"result":{"runId":"run_42"}}`), nil, nil
 		},
 	}
@@ -95,7 +100,228 @@ func TestRunCreateUsesObjectiveFlag(t *testing.T) {
 	if err != nil || id != "run_42" {
 		t.Fatalf("RunCreate = (%q, %v), want (run_42, nil)", id, err)
 	}
-	if !slices.Contains(captured, "--objective") || slices.Contains(captured, "--title") {
-		t.Fatalf("RunCreate must pass --objective (not --title), got: %v", captured)
+	if !slices.Contains(captured[0], "--objective") || slices.Contains(captured[0], "--title") {
+		t.Fatalf("RunCreate must pass --objective (not --title), got: %v", captured[0])
+	}
+	if idx := slices.Index(captured[0], "--environment"); idx < 0 || captured[0][idx+1] != "local" {
+		t.Fatalf("RunCreate must pin --environment local, got: %v", captured[0])
+	}
+
+	if err := cli.RunUse(context.Background(), "run_42"); err != nil {
+		t.Fatalf("RunUse failed: %v", err)
+	}
+	if idx := slices.Index(captured[1], "--id"); idx < 0 || captured[1][idx+1] != "run_42" {
+		t.Fatalf("RunUse must pass --id run_42, got: %v", captured[1])
+	}
+	if idx := slices.Index(captured[1], "--environment"); idx < 0 || captured[1][idx+1] != "local" {
+		t.Fatalf("RunUse must pin --environment local, got: %v", captured[1])
+	}
+}
+
+func TestBuildWorkerStartArgsExistingWorktreeStripsCreationFlags(t *testing.T) {
+	cases := []struct {
+		name     string
+		worktree string
+		wantWT   string
+	}{
+		{"abs path", "/tmp/worktrees/01", "path:/tmp/worktrees/01"},
+		{"current", "current", "current"},
+		{"bare repo::path", "repo-1::/tmp/repo", "id:repo-1::/tmp/repo"},
+		{"id prefixed", "id:repo-1::/tmp/repo", "id:repo-1::/tmp/repo"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			args := BuildWorkerStartArgs(WorkerStartRequest{
+				RunID:      "run_1",
+				On:         "local",
+				Repo:       "id:repo-1",
+				Worktree:   tc.worktree,
+				BaseBranch: "main",
+				Name:       "demo-01",
+				Setup:      "run",
+				Agent:      "codex",
+			})
+			for _, forbidden := range []string{"--repo", "--base-branch", "--name", "--setup", "--on"} {
+				if slices.Contains(args, forbidden) {
+					t.Fatalf("forbidden flag %s present for existing worktree %q: %v", forbidden, tc.worktree, args)
+				}
+			}
+			if idx := slices.Index(args, "--environment"); idx < 0 || args[idx+1] != "local" {
+				t.Fatalf("missing --environment local in %v", args)
+			}
+			if idx := slices.Index(args, "--worktree"); idx < 0 || args[idx+1] != tc.wantWT {
+				t.Fatalf("got --worktree %v, want %q", args, tc.wantWT)
+			}
+		})
+	}
+
+	// new-child and new-top-level retain creation/setup flags and emit --on for remote.
+	for _, mode := range []string{"new-child", "new-top-level"} {
+		args := BuildWorkerStartArgs(WorkerStartRequest{
+			On:         "NUC",
+			Repo:       "id:repo-nuc",
+			Worktree:   mode,
+			BaseBranch: "feat/x",
+			Name:       "demo-01",
+			Setup:      "run",
+			Agent:      "pi",
+		})
+		for _, pair := range [][2]string{
+			{"--on", "NUC"},
+			{"--worktree", mode},
+			{"--repo", "id:repo-nuc"},
+			{"--base-branch", "feat/x"},
+			{"--name", "demo-01"},
+			{"--setup", "run"},
+		} {
+			idx := slices.Index(args, pair[0])
+			if idx < 0 || idx+1 >= len(args) || args[idx+1] != pair[1] {
+				t.Fatalf("mode %s missing %s %s in %v", mode, pair[0], pair[1], args)
+			}
+		}
+	}
+}
+
+func TestWorkerReadParsesOrca14320FormatsAndRetriesRemote(t *testing.T) {
+	// Transcript messages with escaped JSON verdict.
+	var firstArgs []string
+	cli := &CLIClient{
+		Runner: func(_ context.Context, _ string, args ...string) ([]byte, []byte, error) {
+			firstArgs = append([]string(nil), args...)
+			return []byte(`{"ok":true,"result":{"dispatchId":"ctx_1","source":"transcript","transcript":{"messages":[{"role":"user","blocks":[{"type":"text","text":"review this"}]},{"role":"assistant","blocks":[{"type":"tool-call","name":"exec"}]},{"role":"assistant","blocks":[{"type":"text","text":"Done reviewing.\n\n` + "```json\\n{\\\"verdict\\\":\\\"pass\\\",\\\"design_return\\\":false,\\\"standards_blockers\\\":[],\\\"spec_blockers\\\":[],\\\"deferred\\\":[],\\\"summary\\\":\\\"ok\\\"}\\n```" + `"}]}]}}}`), nil, nil
+		},
+	}
+	out, err := cli.WorkerRead(context.Background(), "local", "ctx_1")
+	if err != nil {
+		t.Fatalf("WorkerRead failed: %v", err)
+	}
+	if !strings.Contains(out, `"verdict":"pass"`) || strings.Contains(out, `\"verdict\"`) {
+		t.Fatalf("expected unescaped assistant verdict text, got: %q", out)
+	}
+	if idx := slices.Index(firstArgs, "--environment"); idx < 0 || firstArgs[idx+1] != "local" {
+		t.Fatalf("expected --environment local, got %v", firstArgs)
+	}
+	if idx := slices.Index(firstArgs, "--source"); idx < 0 || firstArgs[idx+1] != "auto" {
+		t.Fatalf("expected --source auto, got %v", firstArgs)
+	}
+
+	// Terminal tail fallback.
+	cliTail := &CLIClient{
+		Runner: func(_ context.Context, _ string, _ ...string) ([]byte, []byte, error) {
+			return []byte(`{"ok":true,"result":{"terminal":{"tail":["line 1","line 2"]}}}`), nil, nil
+		},
+	}
+	tailOut, err := cliTail.WorkerRead(context.Background(), "local", "ctx_2")
+	if err != nil || tailOut != "line 1\nline 2" {
+		t.Fatalf("terminal tail mismatch: out=%q err=%v", tailOut, err)
+	}
+
+	// Legacy output field.
+	cliLegacy := &CLIClient{
+		Runner: func(_ context.Context, _ string, _ ...string) ([]byte, []byte, error) {
+			return []byte(`{"ok":true,"result":{"output":"legacy ok"}}`), nil, nil
+		},
+	}
+	legOut, err := cliLegacy.WorkerRead(context.Background(), "local", "ctx_3")
+	if err != nil || legOut != "legacy ok" {
+		t.Fatalf("legacy output mismatch: out=%q err=%v", legOut, err)
+	}
+
+	// Retry with --environment <remote> on local failure for remote worker.
+	var calls [][]string
+	cliRemote := &CLIClient{
+		Runner: func(_ context.Context, _ string, args ...string) ([]byte, []byte, error) {
+			calls = append(calls, append([]string(nil), args...))
+			if len(calls) == 1 {
+				return nil, []byte("archive_unavailable"), errors.New("exit 1")
+			}
+			return []byte(`{"ok":true,"result":{"output":"from nuc"}}`), nil, nil
+		},
+	}
+	remOut, err := cliRemote.WorkerRead(context.Background(), "NUC", "ctx_4")
+	if err != nil || remOut != "from nuc" || len(calls) != 2 {
+		t.Fatalf("remote retry failed: out=%q err=%v calls=%v", remOut, err, calls)
+	}
+	if idx := slices.Index(calls[1], "--environment"); idx < 0 || calls[1][idx+1] != "NUC" {
+		t.Fatalf("expected second call with --environment NUC, got %v", calls[1])
+	}
+}
+
+func TestWorkerShowParsesConciseFullAndTerminalStates(t *testing.T) {
+	var captured []string
+	cli := &CLIClient{
+		Runner: func(_ context.Context, _ string, args ...string) ([]byte, []byte, error) {
+			captured = append([]string(nil), args...)
+			return []byte(`{"ok":true,"result":{"dispatchId":"ctx_1","state":"abandoned","stage":"settled","workspace":"folder:abc","lastReport":"stopped by user","waitingOnHuman":"need approval"}}`), nil, nil
+		},
+	}
+	st, err := cli.WorkerShow(context.Background(), "NUC", "ctx_1")
+	if err != nil {
+		t.Fatalf("WorkerShow failed: %v", err)
+	}
+	if idx := slices.Index(captured, "--environment"); idx < 0 || captured[idx+1] != "local" {
+		t.Fatalf("WorkerShow must target Run home --environment local, got %v", captured)
+	}
+	if st.Worktree != "folder:abc" || st.Summary != "stopped by user" || !st.Settled || !st.Failed || st.AgentWait == nil {
+		t.Fatalf("unexpected concise WorkerStatus: %+v", st)
+	}
+
+	// Unknown waitingOnHuman must NOT flag AgentWait.
+	for _, state := range []string{"stopped", "timed_out"} {
+		cli2 := &CLIClient{
+			Runner: func(_ context.Context, _ string, _ ...string) ([]byte, []byte, error) {
+				return []byte(`{"ok":true,"result":{"state":"` + state + `","waitingOnHuman":"unknown","observation":{"agentWait":{"kind":"hook","prompt":"confirm"}}}}`), nil, nil
+			},
+		}
+		st2, err := cli2.WorkerShow(context.Background(), "local", "ctx_2")
+		if err != nil || !st2.Settled || !st2.Failed || st2.AgentWait == nil || st2.AgentWait.Prompt != "confirm" {
+			t.Fatalf("state=%s unexpected status: %+v err=%v", state, st2, err)
+		}
+	}
+
+	cliUnknown := &CLIClient{
+		Runner: func(_ context.Context, _ string, _ ...string) ([]byte, []byte, error) {
+			return []byte(`{"ok":true,"result":{"state":"running","waitingOnHuman":"unknown"}}`), nil, nil
+		},
+	}
+	stUnknown, err := cliUnknown.WorkerShow(context.Background(), "local", "ctx_3")
+	if err != nil || stUnknown.Settled || stUnknown.AgentWait != nil {
+		t.Fatalf("expected running without wait, got %+v err=%v", stUnknown, err)
+	}
+}
+
+func TestWorkerStartReceiptParsesOrca14320Fields(t *testing.T) {
+	cli := &CLIClient{
+		Runner: func(_ context.Context, _ string, _ ...string) ([]byte, []byte, error) {
+			return []byte(`{"ok":true,"result":{"dispatchId":"ctx_9","runId":"run_9","worker":{"worktreeId":"repo::/wt/path","agentTerminalHandle":"term_9"}}}`), nil, nil
+		},
+	}
+	rec, err := cli.WorkerStart(context.Background(), WorkerStartRequest{Worktree: "current", Agent: "codex"})
+	if err != nil {
+		t.Fatalf("WorkerStart failed: %v", err)
+	}
+	if rec.DispatchID != "ctx_9" || rec.RunID != "run_9" || rec.Worktree != "repo::/wt/path" || rec.Terminal != "term_9" {
+		t.Fatalf("unexpected receipt: %+v", rec)
+	}
+}
+
+func TestWorkerStopAndReleasePinLocalRunHome(t *testing.T) {
+	var calls [][]string
+	cli := &CLIClient{
+		Runner: func(_ context.Context, _ string, args ...string) ([]byte, []byte, error) {
+			calls = append(calls, append([]string(nil), args...))
+			return []byte(`{"ok":true,"result":{}}`), nil, nil
+		},
+	}
+	if err := cli.WorkerStop(context.Background(), "NUC", "ctx_1"); err != nil {
+		t.Fatalf("WorkerStop: %v", err)
+	}
+	if err := cli.WorkerRelease(context.Background(), "NUC", "ctx_1"); err != nil {
+		t.Fatalf("WorkerRelease: %v", err)
+	}
+	for _, call := range calls {
+		if idx := slices.Index(call, "--environment"); idx < 0 || call[idx+1] != "local" {
+			t.Fatalf("expected --environment local, got %v", call)
+		}
 	}
 }

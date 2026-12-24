@@ -122,9 +122,9 @@ func newHandoffCmd() *cobra.Command {
 			if wtMode == "new" {
 				launchArgs = orca.WorktreeCreateArgs(targetEnv, repo, prop.Slug, targetBranch, agent, model, effort, briefText)
 			} else {
-				wtSel := repo
-				if wtSel == "" {
-					wtSel = "active"
+				wtSel := "active"
+				if strings.Contains(repo, "::") {
+					wtSel = repo
 				}
 				launchArgs = orca.AgentLaunchArgs(targetEnv, wtSel, agent, model, effort, briefText)
 			}
