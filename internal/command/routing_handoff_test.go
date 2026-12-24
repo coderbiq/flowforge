@@ -35,6 +35,12 @@ func (s *stubOrcaClient) WorkerShow(_ context.Context, _, _ string) (*orca.Worke
 func (s *stubOrcaClient) WorkerRead(_ context.Context, _, _ string) (string, error) { return "", nil }
 func (s *stubOrcaClient) WorkerStop(_ context.Context, _, _ string) error           { return nil }
 func (s *stubOrcaClient) WorkerRelease(_ context.Context, _, _ string) error        { return nil }
+func (s *stubOrcaClient) WorktreeShow(_ context.Context, _, _ string) (*orca.WorktreeInfo, error) {
+	return nil, nil
+}
+func (s *stubOrcaClient) WorktreeRemove(_ context.Context, _, _ string, _, _ bool) error {
+	return nil
+}
 
 func TestRoutingShowCheckAndHandoffDryRun(t *testing.T) {
 	dir := t.TempDir()
@@ -97,5 +103,39 @@ routing:
 	dryOut, _, err := execCLI(t, "handoff", "demo", "--on", "NUC", "--agent", "codex", "--dry-run")
 	if err != nil || !strings.Contains(dryOut, "flowforge run 2026/12/demo --local-only") {
 		t.Fatalf("handoff --dry-run unexpected: err=%v out=%s", err, dryOut)
+	}
+}
+
+func TestHandoffRejectsMultiGitAndGitignoredDocs(t *testing.T) {
+	dir := t.TempDir()
+	_ = initTestGitRepo(t, dir)
+	_ = os.WriteFile(filepath.Join(dir, ".gitignore"), []byte("/local/*\n/src/*\n"), 0o644)
+	_ = os.MkdirAll(filepath.Join(dir, ".flowforge"), 0o755)
+	cfg := `version: "6.0.0"
+docs_dir: local/flowforge
+orca:
+  default_env: local
+  envs:
+    NUC:
+      repo: "id:repo-nuc"
+`
+	_ = os.WriteFile(filepath.Join(dir, ".flowforge", "config.yaml"), []byte(cfg), 0o644)
+	pDir := filepath.Join(dir, "local", "flowforge", "proposals", "2026", "12", "demo")
+	_ = os.MkdirAll(filepath.Join(pDir, "tickets"), 0o755)
+	_ = os.WriteFile(filepath.Join(pDir, "README.md"), []byte("---\nid: 2026/12/demo\ntitle: Demo\nstatus: active\nruntime: internal\n---\n"), 0o644)
+	_ = os.WriteFile(filepath.Join(pDir, "tickets", "01-a.md"), []byte("---\nid: \"01\"\ntitle: A\nstatus: open\n---\n"), 0o644)
+
+	// Add a nested git repo under src/svc.
+	svc := filepath.Join(dir, "src", "svc")
+	_ = os.MkdirAll(svc, 0o755)
+	_ = initTestGitRepo(t, svc)
+	// Update config with projects so DetectTopology identifies multi-git.
+	cfg += "projects:\n  - id: svc\n    srcDirs: [src/svc]\n"
+	_ = os.WriteFile(filepath.Join(dir, ".flowforge", "config.yaml"), []byte(cfg), 0o644)
+
+	withWorkingDir(t, dir)
+	_, _, err := execCLI(t, "handoff", "demo", "--on", "NUC")
+	if err == nil || !strings.Contains(err.Error(), "multi-git") || !strings.Contains(err.Error(), "gitignored") {
+		t.Fatalf("expected multi-git + gitignored docs_dir rejection, got %v", err)
 	}
 }

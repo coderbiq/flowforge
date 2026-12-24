@@ -81,3 +81,66 @@ func TestCompileReviewBriefRound2AntiGoalpost(t *testing.T) {
 		}
 	}
 }
+
+func TestBriefSingleRepoAndSubrepoTargets(t *testing.T) {
+	ticket := &tracker.Issue{
+		ID:      "01",
+		Title:   "Demo",
+		Feature: "2026/12/demo",
+		WriteSet: []string{
+			"worktrees/svc/feat/pkg/a.go",
+		},
+	}
+
+	singleImpl, err := CompileImplementBrief(ImplementBriefOptions{
+		Ticket:  ticket,
+		Branch:  "main",
+		BaseSHA: "aaa",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(singleImpl, "Target Git Checkout:") {
+		t.Fatalf("single-repo implement brief should not include Target Git Checkout:\n%s", singleImpl)
+	}
+
+	singleRev, err := CompileReviewBrief(ReviewBriefOptions{
+		Ticket:  ticket,
+		BaseSHA: "aaa",
+		HeadSHA: "bbb",
+		Round:   1,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(singleRev, "`git diff aaa..bbb`") {
+		t.Fatalf("expected standard git diff in single-repo review brief:\n%s", singleRev)
+	}
+
+	subImpl, err := CompileImplementBrief(ImplementBriefOptions{
+		Ticket:    ticket,
+		Branch:    "feat/x",
+		BaseSHA:   "aaa",
+		TargetKey: "worktrees/svc/feat",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(subImpl, "Target Git Checkout:** `worktrees/svc/feat`") || !strings.Contains(subImpl, "inside `worktrees/svc/feat`") {
+		t.Fatalf("expected subrepo guidance in implement brief:\n%s", subImpl)
+	}
+
+	subRev, err := CompileReviewBrief(ReviewBriefOptions{
+		Ticket:    ticket,
+		BaseSHA:   "aaa",
+		HeadSHA:   "bbb",
+		TargetKey: "worktrees/svc/feat",
+		Round:     1,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(subRev, "git -C worktrees/svc/feat diff aaa..bbb") || !strings.Contains(subRev, "git -C worktrees/svc/feat log aaa..bbb --oneline") {
+		t.Fatalf("expected git -C diff/log in subrepo review brief:\n%s", subRev)
+	}
+}

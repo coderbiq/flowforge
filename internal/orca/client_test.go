@@ -325,3 +325,78 @@ func TestWorkerStopAndReleasePinLocalRunHome(t *testing.T) {
 		}
 	}
 }
+
+func TestWorktreeShowParsesNestedAndStripsRefsHeads(t *testing.T) {
+	var captured []string
+	cli := &CLIClient{
+		Runner: func(_ context.Context, _ string, args ...string) ([]byte, []byte, error) {
+			captured = append([]string(nil), args...)
+			return []byte(`{"ok":true,"result":{"worktree":{"id":"repo-1::/tmp/wt","repoId":"repo-1","path":"/tmp/wt","branch":"refs/heads/ff/demo/01","head":"abc123","displayName":"demo-01","git":{"path":"/tmp/wt","branch":"refs/heads/ff/demo/01","head":"abc123"}}}}`), nil, nil
+		},
+	}
+	info, err := cli.WorktreeShow(context.Background(), "local", "repo-1::/tmp/wt")
+	if err != nil {
+		t.Fatalf("WorktreeShow failed: %v", err)
+	}
+	if idx := slices.Index(captured, "--worktree"); idx < 0 || captured[idx+1] != "id:repo-1::/tmp/wt" {
+		t.Fatalf("expected normalized id: selector, got %v", captured)
+	}
+	if info.ID != "repo-1::/tmp/wt" || info.Path != "/tmp/wt" || info.Branch != "ff/demo/01" || info.Head != "abc123" || info.DisplayName != "demo-01" {
+		t.Fatalf("unexpected WorktreeInfo: %+v", info)
+	}
+}
+
+func TestWorktreeRemoveArgsAndSelectorNormalization(t *testing.T) {
+	var captured []string
+	cli := &CLIClient{
+		Runner: func(_ context.Context, _ string, args ...string) ([]byte, []byte, error) {
+			captured = append([]string(nil), args...)
+			return []byte(`{"ok":true,"result":{"removed":true}}`), nil, nil
+		},
+	}
+	// Must refuse implicit selectors before invoking CLI.
+	for _, bad := range []string{"", "current", "active", "CURRENT"} {
+		if err := cli.WorktreeRemove(context.Background(), "local", bad, true, true); err == nil {
+			t.Fatalf("expected refusal for selector %q", bad)
+		}
+	}
+	if len(captured) != 0 {
+		t.Fatalf("CLI must not be invoked for refused selectors, got %v", captured)
+	}
+	if err := cli.WorktreeRemove(context.Background(), "local", "repo-1::/tmp/wt", true, true); err != nil {
+		t.Fatalf("WorktreeRemove failed: %v", err)
+	}
+	for _, want := range []string{"worktree", "rm", "--environment", "local", "--worktree", "id:repo-1::/tmp/wt", "--force", "--delete-branch", "--json"} {
+		if !slices.Contains(captured, want) {
+			t.Fatalf("missing %q in %v", want, captured)
+		}
+	}
+}
+
+func TestBuildWorkerStartArgsLocalNewChildKeepsCreationFlags(t *testing.T) {
+	args := BuildWorkerStartArgs(WorkerStartRequest{
+		RunID:      "run_1",
+		On:         "local",
+		Worktree:   "new-child",
+		BaseBranch: "main",
+		Name:       "demo-01",
+		Setup:      "run",
+		Agent:      "codex",
+		Model:      "gpt-6.2-sol",
+	})
+	for _, pair := range [][2]string{
+		{"--environment", "local"},
+		{"--worktree", "new-child"},
+		{"--base-branch", "main"},
+		{"--name", "demo-01"},
+		{"--setup", "run"},
+	} {
+		idx := slices.Index(args, pair[0])
+		if idx < 0 || idx+1 >= len(args) || args[idx+1] != pair[1] {
+			t.Fatalf("missing %s %s in %v", pair[0], pair[1], args)
+		}
+	}
+	if slices.Contains(args, "--on") || slices.Contains(args, "--repo") {
+		t.Fatalf("local new-child must not include --on or empty --repo: %v", args)
+	}
+}

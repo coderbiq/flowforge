@@ -16,8 +16,10 @@ const (
 
 // OrcaConfig configures Orca execution environments for cross-host dispatch.
 type OrcaConfig struct {
-	DefaultEnv string                   `yaml:"default_env,omitempty" mapstructure:"default_env"`
-	Envs       map[string]OrcaEnvConfig `yaml:"envs,omitempty" mapstructure:"envs"`
+	DefaultEnv      string                   `yaml:"default_env,omitempty" mapstructure:"default_env"`
+	DefaultWorktree string                   `yaml:"default_worktree,omitempty" mapstructure:"default_worktree"`
+	IsolatedBackend string                   `yaml:"isolated_backend,omitempty" mapstructure:"isolated_backend"` // "" | "auto" | "orca" | "new-child" | "git"
+	Envs            map[string]OrcaEnvConfig `yaml:"envs,omitempty" mapstructure:"envs"`
 }
 
 // OrcaEnvConfig describes one target Orca host (e.g. "NUC").
@@ -125,9 +127,48 @@ func (c *Config) EffectiveRouting(activeSet string) (map[string]RouteRule, error
 		}
 	}
 	for k, v := range result {
+		if v.Worktree == "" && strings.TrimSpace(c.Orca.DefaultWorktree) != "" {
+			v.Worktree = strings.TrimSpace(c.Orca.DefaultWorktree)
+		}
 		result[k] = v.Normalize(c.Orca.DefaultEnv)
 	}
 	return result, nil
+}
+
+// ExplicitRouteWorktree returns the explicitly configured worktree policy for
+// capability without falling back to DefaultWorktreePolicy ("isolated").
+// Precedence: active model_set routing > base routing > (frontend_reviewer -> reviewer) > orca.default_worktree.
+func (c *Config) ExplicitRouteWorktree(activeSet, capability string) string {
+	if c == nil {
+		return ""
+	}
+	key := strings.ToLower(strings.TrimSpace(capability))
+	lookup := func(capName string) string {
+		if activeSet != "" {
+			if set, ok := ResolveModelSet(&c.Agents, activeSet); ok {
+				for k, v := range set.Routing {
+					if strings.ToLower(strings.TrimSpace(k)) == capName && strings.TrimSpace(v.Worktree) != "" {
+						return strings.TrimSpace(v.Worktree)
+					}
+				}
+			}
+		}
+		for k, v := range c.Routing {
+			if strings.ToLower(strings.TrimSpace(k)) == capName && strings.TrimSpace(v.Worktree) != "" {
+				return strings.TrimSpace(v.Worktree)
+			}
+		}
+		return ""
+	}
+	if wt := lookup(key); wt != "" {
+		return wt
+	}
+	if key == "frontend_reviewer" {
+		if wt := lookup("reviewer"); wt != "" {
+			return wt
+		}
+	}
+	return strings.TrimSpace(c.Orca.DefaultWorktree)
 }
 
 // EffectiveRoutingForProject reads the active model-set pointer from disk and

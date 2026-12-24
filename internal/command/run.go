@@ -12,14 +12,16 @@ import (
 
 func newRunCmd() *cobra.Command {
 	var (
-		concurrency int
-		resume      bool
-		resetTicket string
-		dryRun      bool
-		localOnly   bool
-		noReview    bool
-		dir         string
-		jsonOut     bool
+		concurrency      int
+		resume           bool
+		resetTicket      string
+		dryRun           bool
+		localOnly        bool
+		noReview         bool
+		worktreeOverride string
+		allowDirty       bool
+		dir              string
+		jsonOut          bool
 	)
 	cmd := &cobra.Command{
 		Use:   "run <proposal-id-or-slug>",
@@ -41,14 +43,16 @@ func newRunCmd() *cobra.Command {
 				Out:         cmd.OutOrStdout(),
 			}
 			rep, err := eng.Run(cmd.Context(), orchestrator.RunOptions{
-				ProposalsRoot: dir,
-				ProposalQuery: args[0],
-				Concurrency:   concurrency,
-				Resume:        resume,
-				ResetTicket:   resetTicket,
-				DryRun:        dryRun,
-				LocalOnly:     localOnly,
-				NoReview:      noReview,
+				ProposalsRoot:    dir,
+				ProposalQuery:    args[0],
+				Concurrency:      concurrency,
+				Resume:           resume,
+				ResetTicket:      resetTicket,
+				DryRun:           dryRun,
+				LocalOnly:        localOnly,
+				NoReview:         noReview,
+				WorktreeOverride: worktreeOverride,
+				AllowDirty:       allowDirty,
 			})
 			if err != nil {
 				return err
@@ -79,6 +83,8 @@ func newRunCmd() *cobra.Command {
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Validate preflight and print dispatch plan without starting workers")
 	cmd.Flags().BoolVar(&localOnly, "local-only", false, "Force all routed workers to execute locally (used by NUC Full Handoff)")
 	cmd.Flags().BoolVar(&noReview, "no-review", false, "Skip independent review gate")
+	cmd.Flags().StringVar(&worktreeOverride, "worktree", "", "Override worktree policy: auto | isolated | new-child | current | <orca-selector>")
+	cmd.Flags().BoolVar(&allowDirty, "allow-dirty", false, "Allow dispatching in current mode when target checkout has pre-existing uncommitted changes")
 	cmd.Flags().StringVarP(&dir, "dir", "d", "", "Optional proposals directory override")
 	cmd.Flags().BoolVar(&jsonOut, "json", false, "Emit JSON run summary")
 	return cmd

@@ -23,6 +23,7 @@ type Config struct {
 	Version          string                  `yaml:"version" mapstructure:"version"`
 	VersionCheck     bool                    `yaml:"version_check" mapstructure:"version_check"`
 	DocsDir          string                  `yaml:"docs_dir,omitempty" mapstructure:"docs_dir"`
+	Workspace        WorkspaceConfig         `yaml:"workspace,omitempty" mapstructure:"workspace"`
 	Projects         []ProjectConfig         `yaml:"projects,omitempty" mapstructure:"projects"`
 	KnowledgeSources []KnowledgeSourceConfig `yaml:"knowledge_sources,omitempty" mapstructure:"knowledge_sources"`
 	Modules          []string                `yaml:"modules,omitempty" mapstructure:"modules"`
@@ -33,6 +34,12 @@ type Config struct {
 	Evidence         EvidenceConfig          `yaml:"evidence,omitempty" mapstructure:"evidence"`
 	Review           ReviewConfig            `yaml:"review,omitempty" mapstructure:"review"`
 	Plan             PlanConfig              `yaml:"plan,omitempty" mapstructure:"plan"`
+}
+
+// WorkspaceConfig controls workspace topology detection for single-git,
+// multi-git meta-repos, and plain folder workspaces.
+type WorkspaceConfig struct {
+	Topology string `yaml:"topology,omitempty" mapstructure:"topology"` // "" | "auto" | "single-git" | "multi-git" | "folder"
 }
 
 type StandardsConfig struct {
@@ -121,6 +128,7 @@ func (c *Config) Save(projectRoot string) error {
 		Version          string                  `yaml:"version"`
 		VersionCheck     bool                    `yaml:"version_check"`
 		DocsDir          string                  `yaml:"docs_dir,omitempty"`
+		Workspace        WorkspaceConfig         `yaml:"workspace,omitempty"`
 		Projects         []ProjectConfig         `yaml:"projects,omitempty"`
 		KnowledgeSources []KnowledgeSourceConfig `yaml:"knowledge_sources,omitempty"`
 		Modules          []string                `yaml:"modules,omitempty"`
@@ -137,6 +145,7 @@ func (c *Config) Save(projectRoot string) error {
 		Version:          c.Version,
 		VersionCheck:     c.VersionCheck,
 		DocsDir:          c.DocsDir,
+		Workspace:        c.Workspace,
 		Projects:         c.Projects,
 		KnowledgeSources: c.KnowledgeSources,
 		Modules:          c.Modules,

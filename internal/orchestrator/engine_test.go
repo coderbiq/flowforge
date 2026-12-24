@@ -25,9 +25,12 @@ type mockOrca struct {
 	runCreates  int
 	onRunUse    func(runID string) error
 	onStart     func(req orca.WorkerStartRequest) (*orca.WorkerStartReceipt, error)
-	onRead      func(dispatchID string) (string, error)
-	onShow      func(dispatchID string) (*orca.WorkerStatus, error)
-	reviewByDis map[string]string
+	onRead           func(dispatchID string) (string, error)
+	onShow           func(dispatchID string) (*orca.WorkerStatus, error)
+	onWorktreeShow   func(env, selector string) (*orca.WorktreeInfo, error)
+	onWorktreeRemove func(env, selector string, force, deleteBranch bool) error
+	removedWorktrees []string
+	reviewByDis      map[string]string
 }
 
 func newMockOrca() *mockOrca {
@@ -93,6 +96,21 @@ func (m *mockOrca) WorkerRead(_ context.Context, _, dispatchID string) (string, 
 }
 func (m *mockOrca) WorkerStop(_ context.Context, _, _ string) error    { return nil }
 func (m *mockOrca) WorkerRelease(_ context.Context, _, _ string) error { return nil }
+func (m *mockOrca) WorktreeShow(_ context.Context, env, selector string) (*orca.WorktreeInfo, error) {
+	if m.onWorktreeShow != nil {
+		return m.onWorktreeShow(env, selector)
+	}
+	return nil, errors.New("worktree show not configured")
+}
+func (m *mockOrca) WorktreeRemove(_ context.Context, env, selector string, force, deleteBranch bool) error {
+	m.mu.Lock()
+	m.removedWorktrees = append(m.removedWorktrees, selector)
+	m.mu.Unlock()
+	if m.onWorktreeRemove != nil {
+		return m.onWorktreeRemove(env, selector, force, deleteBranch)
+	}
+	return nil
+}
 
 func gitExec(t *testing.T, dir string, args ...string) string {
 	t.Helper()

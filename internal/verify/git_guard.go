@@ -43,6 +43,9 @@ type WorkspaceStatus struct {
 	// DirtyFiles lists every changed, staged, renamed, copied and untracked
 	// file, with rename/copy source and target paths kept as separate entries.
 	DirtyFiles []string
+	// UncommittedFiles lists working-tree dirty files from `git status` alone,
+	// normalized to projectRoot coordinates, excluding exemptions and AdditionalExempt.
+	UncommittedFiles []string
 	// WriteSet is the ticket's parsed `Write set:` / `write_set` paths.
 	WriteSet []string
 	// ProtectedTests is the ticket's `protected_tests` deny patterns.
@@ -56,10 +59,13 @@ type WorkspaceStatus struct {
 // GuardRules specifies v6 write-boundary rules evaluated across both dirty
 // working-tree files and (when BaseSHA is set) committed diff BaseSHA..HEAD.
 type GuardRules struct {
-	WriteSet         []string
-	ProtectedTests   []string
-	BaseSHA          string
-	AdditionalExempt []string
+	WriteSet                []string
+	ProtectedTests          []string
+	BaseSHA                 string
+	AdditionalExempt        []string
+	TargetRepoRoot          string // optional: actual Git repo root when different from projectRoot (e.g. nested subrepo/worktree)
+	TargetRelPrefix         string // optional: slash-terminated prefix from projectRoot to TargetRepoRoot (e.g. "worktrees/svc/feat/")
+	RequireCleanWorkingTree bool   // reserved signal for callers checking UncommittedFiles
 }
 
 // ParseWriteSet extracts the paths declared by a ticket's `## Constraints`
@@ -250,12 +256,17 @@ func InspectWorkspace(projectRoot, ticketPath string) (WorkspaceStatus, error) {
 func InspectWorkspaceWithRules(projectRoot, ticketPath string, rules GuardRules) (WorkspaceStatus, error) {
 	status := WorkspaceStatus{
 		DirtyFiles:          []string{},
+		UncommittedFiles:    []string{},
 		WriteSet:            []string{},
 		ProtectedTests:      []string{},
 		OutOfWriteSet:       []string{},
 		ProtectedViolations: []string{},
 	}
-	inGitRepo, err := probeGitWorkTree(projectRoot)
+	inspectDir := projectRoot
+	if rules.TargetRepoRoot != "" {
+		inspectDir = rules.TargetRepoRoot
+	}
+	inGitRepo, err := probeGitWorkTree(inspectDir)
 	if err != nil {
 		return WorkspaceStatus{}, err
 	}
@@ -264,38 +275,56 @@ func InspectWorkspaceWithRules(projectRoot, ticketPath string, rules GuardRules)
 	}
 	status.InGitRepo = true
 
-	head, err := headCommit(projectRoot)
+	head, err := headCommit(inspectDir)
 	if err != nil {
 		return WorkspaceStatus{}, err
 	}
 	status.HeadSHA = head
 
-	gitTopLevel, err := gitTopLevelDir(projectRoot)
+	gitTopLevel, err := gitTopLevelDir(inspectDir)
 	if err != nil {
 		return WorkspaceStatus{}, err
 	}
 
-	raw, err := gitOutput(projectRoot, "status", "--porcelain", "-z", "-uall")
+	relPrefix := rules.TargetRelPrefix
+	if rules.TargetRepoRoot != "" && relPrefix == "" {
+		relPrefix = relativeDirPrefix(projectRoot, gitTopLevel)
+	}
+	if relPrefix != "" {
+		relPrefix = strings.TrimSuffix(filepath.ToSlash(relPrefix), "/") + "/"
+	}
+
+	raw, err := gitOutput(inspectDir, "status", "--porcelain", "-z", "-uall")
 	if err != nil {
 		return WorkspaceStatus{}, fmt.Errorf("verify: inspecting workspace: git status --porcelain -z -uall: %w", err)
 	}
 	seen := map[string]bool{}
+	var statusFiles []string
 	for _, f := range parsePorcelainZ(raw) {
-		if f != "" && !seen[f] {
-			seen[f] = true
-			status.DirtyFiles = append(status.DirtyFiles, f)
+		if f == "" {
+			continue
+		}
+		norm := relPrefix + f
+		if !seen[norm] {
+			seen[norm] = true
+			status.DirtyFiles = append(status.DirtyFiles, norm)
+			statusFiles = append(statusFiles, norm)
 		}
 	}
 
 	if rules.BaseSHA != "" {
-		diffRaw, err := gitOutput(projectRoot, "diff", "--name-only", "-z", rules.BaseSHA+"..HEAD")
+		diffRaw, err := gitOutput(inspectDir, "diff", "--name-only", "-z", rules.BaseSHA+"..HEAD")
 		if err != nil {
 			return WorkspaceStatus{}, fmt.Errorf("verify: inspecting workspace: git diff --name-only -z %s..HEAD: %w", rules.BaseSHA, err)
 		}
 		for _, f := range strings.Split(diffRaw, "\x00") {
-			if f != "" && !seen[f] {
-				seen[f] = true
-				status.DirtyFiles = append(status.DirtyFiles, f)
+			if f == "" {
+				continue
+			}
+			norm := relPrefix + f
+			if !seen[norm] {
+				seen[norm] = true
+				status.DirtyFiles = append(status.DirtyFiles, norm)
 			}
 		}
 	}
@@ -313,11 +342,28 @@ func InspectWorkspaceWithRules(projectRoot, ticketPath string, rules GuardRules)
 		status.ProtectedTests = append([]string(nil), rules.ProtectedTests...)
 	}
 
-	projectPrefix := relativeDirPrefix(gitTopLevel, projectRoot)
+	projectPrefix := ""
+	if relPrefix == "" {
+		projectPrefix = relativeDirPrefix(gitTopLevel, projectRoot)
+	}
 	exempt := writeSetExemptions(gitTopLevel, projectPrefix, ticketPath)
-	exempt = append(exempt, rules.AdditionalExempt...)
+	if relPrefix != "" {
+		exempt = append(exempt, relPrefix+workspaceExemptPrefix)
+	}
+	for _, extra := range rules.AdditionalExempt {
+		if norm := normalizeWriteSetPath(extra); norm != "" {
+			exempt = append(exempt, norm)
+		}
+	}
 	effectiveWriteSet := scopedWriteSet(status.WriteSet, projectPrefix)
 	effectiveProtected := scopedWriteSet(status.ProtectedTests, projectPrefix)
+
+	for _, file := range statusFiles {
+		if !isExemptFromWriteSet(file, exempt) {
+			status.UncommittedFiles = append(status.UncommittedFiles, file)
+		}
+	}
+	sort.Strings(status.UncommittedFiles)
 
 	for _, file := range status.DirtyFiles {
 		// ProtectedTests ALWAYS wins as a deny rule (even when inside write_set).

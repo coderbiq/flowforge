@@ -22,8 +22,32 @@ func WriteProposalEvidence(proposal *tracker.Proposal, tickets []*tracker.Issue,
 	if proposal.Title != "" {
 		fmt.Fprintf(&b, "- **Title:** %s\n", proposal.Title)
 	}
+	if state != nil && state.Topology != "" && state.Topology != "single-git" {
+		fmt.Fprintf(&b, "- **Topology:** `%s`\n", state.Topology)
+	}
 	if state != nil && state.IntegrationBranch != "" {
 		fmt.Fprintf(&b, "- **Branch:** `%s`\n", state.IntegrationBranch)
+	}
+	if state != nil {
+		seenTargets := map[string]bool{}
+		var targets []string
+		for _, ts := range state.Tickets {
+			if ts == nil || ts.TargetKey == "" || ts.TargetKey == "." {
+				continue
+			}
+			label := ts.TargetKey
+			if ts.TargetBranch != "" {
+				label += " (`" + ts.TargetBranch + "`)"
+			}
+			if !seenTargets[label] {
+				seenTargets[label] = true
+				targets = append(targets, label)
+			}
+		}
+		sort.Strings(targets)
+		if len(targets) > 0 {
+			fmt.Fprintf(&b, "- **Target Checkout(s):** %s\n", strings.Join(targets, ", "))
+		}
 	}
 	fmt.Fprintf(&b, "- **Updated:** %s\n\n", time.Now().UTC().Format("2006-01-02T15:04:05Z"))
 

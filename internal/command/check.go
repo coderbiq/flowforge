@@ -8,6 +8,7 @@ import (
 
 	"flowforge/internal/config"
 	"flowforge/internal/tracker"
+	"flowforge/internal/workspace"
 )
 
 var (
@@ -44,6 +45,24 @@ DAG, and runs deterministic v6 checks:
 				return fmt.Errorf("discovering artifacts in %s: %w", dir, err)
 			}
 			issues := catalog.Tickets
+
+			if projectRoot, rerr := config.FindProjectRoot(dir); rerr == nil {
+				cfg, _ := config.Load(projectRoot)
+				for _, iss := range issues {
+					if iss.Status.IsTerminal() {
+						continue
+					}
+					if _, terr := workspace.ResolveTicketTarget(projectRoot, cfg, iss.WriteSet, iss.ProtectedTests); terr != nil {
+						catalog.Diagnostics = append(catalog.Diagnostics, tracker.Diagnostic{
+							Code:     tracker.DiagnosticCode("invalid-git-target"),
+							Severity: tracker.SeverityBlocker,
+							Artifact: iss.FilePath,
+							Message:  terr.Error(),
+							Source:   tracker.SourceLocation{Path: iss.FilePath},
+						})
+					}
+				}
+			}
 
 			g := tracker.BuildGraph(issues)
 			result := g.CheckDependencies()

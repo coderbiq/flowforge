@@ -24,16 +24,18 @@ type ImplementBriefOptions struct {
 	Ticket        *tracker.Issue
 	Branch        string
 	BaseSHA       string
+	TargetKey     string // "" or "." for single-repo; relative path for nested subrepo checkout
 	Attempt       int
 	PriorFailures []FailureRecord
 }
 
 // ReviewBriefOptions configures compiling an independent dual-axis review brief.
 type ReviewBriefOptions struct {
-	Ticket  *tracker.Issue
-	BaseSHA string
-	HeadSHA string
-	Round   int
+	Ticket    *tracker.Issue
+	BaseSHA   string
+	HeadSHA   string
+	TargetKey string // "" or "." for single-repo; relative path for nested subrepo checkout
+	Round     int
 }
 
 const frontendVisualContract = `
@@ -65,6 +67,9 @@ func CompileImplementBrief(opts ImplementBriefOptions) (string, error) {
 	if opts.Branch != "" {
 		fmt.Fprintf(&b, "- **Branch:** `%s`\n", opts.Branch)
 	}
+	if isSubrepoTarget(opts.TargetKey) {
+		fmt.Fprintf(&b, "- **Target Git Checkout:** `%s`\n", opts.TargetKey)
+	}
 	if opts.BaseSHA != "" {
 		fmt.Fprintf(&b, "- **Base SHA:** `%s`\n", opts.BaseSHA)
 	}
@@ -81,6 +86,9 @@ func CompileImplementBrief(opts ImplementBriefOptions) (string, error) {
 	b.WriteString("\n## Hard Anti-Drift Rules\n")
 	b.WriteString("- Modify ONLY files inside `write_set`. Do NOT edit or weaken `protected_tests`.\n")
 	b.WriteString("- Do NOT edit ticket status or append logs/notes into the ticket Markdown file.\n")
+	if isSubrepoTarget(opts.TargetKey) {
+		fmt.Fprintf(&b, "- Run git commands and commit cleanly inside `%s` (do NOT commit in the outer workspace repo).\n", opts.TargetKey)
+	}
 	b.WriteString("- Run the verify command(s), commit cleanly on the branch when green, and return a concise summary.\n")
 	if t.EffectiveMode() == "guided" {
 		b.WriteString("- Mode is `guided`: if a contract/symbol is missing or requires changes outside `write_set`, stop and return `BLOCKED: <reason>`.\n")
@@ -141,7 +149,12 @@ func CompileReviewBrief(opts ReviewBriefOptions) (string, error) {
 	fmt.Fprintf(&b, "- **Proposal:** `%s` | **Ticket:** `%s` — %s\n", t.Feature, t.ID, t.Title)
 	fmt.Fprintf(&b, "- **Review Round:** %d\n", round)
 	if opts.BaseSHA != "" && opts.HeadSHA != "" {
-		fmt.Fprintf(&b, "- **Fixed Diff:** `git diff %s..%s` (run `git log %s..%s --oneline`)\n", opts.BaseSHA, opts.HeadSHA, opts.BaseSHA, opts.HeadSHA)
+		if isSubrepoTarget(opts.TargetKey) {
+			fmt.Fprintf(&b, "- **Target Git Checkout:** `%s`\n", opts.TargetKey)
+			fmt.Fprintf(&b, "- **Fixed Diff:** `git -C %s diff %s..%s` (run `git -C %s log %s..%s --oneline`)\n", opts.TargetKey, opts.BaseSHA, opts.HeadSHA, opts.TargetKey, opts.BaseSHA, opts.HeadSHA)
+		} else {
+			fmt.Fprintf(&b, "- **Fixed Diff:** `git diff %s..%s` (run `git log %s..%s --oneline`)\n", opts.BaseSHA, opts.HeadSHA, opts.BaseSHA, opts.HeadSHA)
+		}
 	}
 	b.WriteString("\n## Review Axes\n")
 	b.WriteString("1. **Standards**: conformance to ticket Constraints & Standards, repo standards, and clear code smells (duplication, dead/speculative code, swallowed errors, broken boundaries).\n")
@@ -186,4 +199,9 @@ func nonEmpty(s, fallback string) string {
 		return fallback
 	}
 	return s
+}
+
+func isSubrepoTarget(targetKey string) bool {
+	k := strings.TrimSpace(targetKey)
+	return k != "" && k != "."
 }

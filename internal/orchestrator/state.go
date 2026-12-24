@@ -52,7 +52,14 @@ type TicketRunState struct {
 	Model              string                `json:"model,omitempty"`
 	Effort             string                `json:"effort,omitempty"`
 	WorktreePath       string                `json:"worktree_path,omitempty"`
+	WorktreeMode       string                `json:"worktree_mode,omitempty"`
+	WorktreeBackend    string                `json:"worktree_backend,omitempty"`
+	WorktreeSelector   string                `json:"worktree_selector,omitempty"`
 	BranchName         string                `json:"branch_name,omitempty"`
+	TargetKey          string                `json:"target_key,omitempty"`
+	TargetRepoRoot     string                `json:"target_repo_root,omitempty"`
+	TargetBranch       string                `json:"target_branch,omitempty"`
+	BaselineDirty      []string              `json:"baseline_dirty,omitempty"`
 	BaseSHA            string                `json:"base_sha,omitempty"`
 	HeadSHA            string                `json:"head_sha,omitempty"`
 	LastVerifyLog      string                `json:"last_verify_log,omitempty"`
@@ -66,6 +73,8 @@ type TicketRunState struct {
 type RunState struct {
 	ProposalID        string                     `json:"proposal_id"`
 	OrcaRunID         string                     `json:"orca_run_id,omitempty"`
+	Topology          string                     `json:"topology,omitempty"`
+	OriginWorkspaceID string                     `json:"origin_workspace_id,omitempty"`
 	IntegrationBranch string                     `json:"integration_branch"`
 	Status            RunStatus                  `json:"status"`
 	UpdatedAt         string                     `json:"updated_at"`

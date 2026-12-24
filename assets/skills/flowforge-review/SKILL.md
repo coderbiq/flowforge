@@ -5,7 +5,7 @@ description: Read-only fixed-commit review on independent Standards and Spec axe
 
 # Independent Review
 
-Review one fixed commit range (`git diff <base>..<head>`) read-only. Never modify production code, close tickets directly, or spawn nested review loops.
+Review one fixed commit range (`git diff <base>..<head>`, or `git -C <repo> diff <base>..<head>` for a subrepo checkout in multi-git workspaces) read-only. Never modify production code, close tickets directly, or spawn nested review loops.
 
 ## Axes (run in parallel inside your session when possible)
 

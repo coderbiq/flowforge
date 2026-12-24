@@ -41,12 +41,23 @@ type WorkerStartRequest struct {
 
 // WorkerStartReceipt summarizes the started worker dispatch.
 type WorkerStartReceipt struct {
-	DispatchID string `json:"dispatchId"`
-	RunID      string `json:"runId,omitempty"`
-	Worktree   string `json:"worktree,omitempty"`
-	Branch     string `json:"branch,omitempty"`
-	Terminal   string `json:"terminal,omitempty"`
-	Raw        string `json:"-"`
+	DispatchID   string `json:"dispatchId"`
+	RunID        string `json:"runId,omitempty"`
+	Worktree     string `json:"worktree,omitempty"`
+	WorktreePath string `json:"worktreePath,omitempty"`
+	Branch       string `json:"branch,omitempty"`
+	Terminal     string `json:"terminal,omitempty"`
+	Raw          string `json:"-"`
+}
+
+// WorktreeInfo summarizes `orca worktree show`.
+type WorktreeInfo struct {
+	ID          string `json:"id"`
+	RepoID      string `json:"repoId,omitempty"`
+	Path        string `json:"path"`
+	Branch      string `json:"branch,omitempty"`
+	Head        string `json:"head,omitempty"`
+	DisplayName string `json:"displayName,omitempty"`
 }
 
 // CheckWaitRequest configures waiting on an Orca orchestration inbox.

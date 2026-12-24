@@ -13,6 +13,7 @@ import (
 	"flowforge/internal/config"
 	"flowforge/internal/tracker"
 	"flowforge/internal/verify"
+	"flowforge/internal/workspace"
 )
 
 const defaultMaxFailures = 3
@@ -198,10 +199,21 @@ func runVerify(cmd *cobra.Command, opts verifyRunOptions) error {
 	result.Command = commandKey
 	result.Commands = joinedCmds
 
+	cfg, _ := config.Load(projectRoot)
+	target, targetErr := workspace.ResolveTicketTarget(workdir, cfg, issue.WriteSet, issue.ProtectedTests)
+	if targetErr != nil {
+		return newExitError(exitCodeUsage, "verify: %v", targetErr)
+	}
 	rules := verify.GuardRules{
-		WriteSet:       issue.WriteSet,
-		ProtectedTests: issue.ProtectedTests,
-		BaseSHA:        opts.BaseSHA,
+		WriteSet:        issue.WriteSet,
+		ProtectedTests:  issue.ProtectedTests,
+		BaseSHA:         opts.BaseSHA,
+		TargetRepoRoot:  target.RepoRoot,
+		TargetRelPrefix: target.RelPrefix,
+	}
+	fingerprintDir := workdir
+	if target.InGitRepo && target.RepoRoot != "" {
+		fingerprintDir = target.RepoRoot
 	}
 
 	preWorkspace, inspectErr := verify.InspectWorkspaceWithRules(workdir, ticketPath, rules)
@@ -215,7 +227,7 @@ func runVerify(cmd *cobra.Command, opts verifyRunOptions) error {
 		return newExitError(exitCodeUsage, "%v", err)
 	}
 	key := verify.BreakerKey(ticketRel, commandKey)
-	fp := verify.TreeFingerprint(workdir)
+	fp := verify.TreeFingerprint(fingerprintDir)
 	check := breaker.Check(key, fp, threshold, opts.ResetBreaker)
 	if saveErr := breaker.Save(); saveErr != nil {
 		return newExitError(exitCodeUsage, "%v", saveErr)
@@ -255,10 +267,10 @@ func runVerify(cmd *cobra.Command, opts verifyRunOptions) error {
 	result.Log = lastRun.LogPath
 	result.Summary = verify.FormatSummaryWithHead(lastRun.Output, lastRun.LogPath, preWorkspace.HeadSHA, verify.MaxSummaryLen)
 
-	workspace, inspectErr := verify.InspectWorkspaceWithRules(workdir, ticketPath, rules)
+	workspaceStatus, inspectErr := verify.InspectWorkspaceWithRules(workdir, ticketPath, rules)
 	if inspectErr != nil {
 		if lastRun.ExitCode != 0 {
-			breaker.RecordFailure(key, verify.TreeFingerprint(workdir), lastRun.LogPath, lastRun.ExitCode, threshold)
+			breaker.RecordFailure(key, verify.TreeFingerprint(fingerprintDir), lastRun.LogPath, lastRun.ExitCode, threshold)
 		} else {
 			breaker.RecordSuccess(key)
 		}
@@ -266,11 +278,11 @@ func runVerify(cmd *cobra.Command, opts verifyRunOptions) error {
 		return newExitError(exitCodeUsage, "verify: cannot inspect workspace after running command: %v", inspectErr)
 	}
 
-	result.GitDirty = len(workspace.DirtyFiles) > 0
-	result.OutOfWriteSet = workspace.OutOfWriteSet
-	result.ProtectedViolations = workspace.ProtectedViolations
+	result.GitDirty = len(workspaceStatus.DirtyFiles) > 0
+	result.OutOfWriteSet = workspaceStatus.OutOfWriteSet
+	result.ProtectedViolations = workspaceStatus.ProtectedViolations
 
-	guardViolation := (len(workspace.OutOfWriteSet) > 0 || len(workspace.ProtectedViolations) > 0) && !opts.AllowOutsideWriteSet
+	guardViolation := (len(workspaceStatus.OutOfWriteSet) > 0 || len(workspaceStatus.ProtectedViolations) > 0) && !opts.AllowOutsideWriteSet
 
 	if len(numbers) > 0 {
 		checked, writeErr := verify.WriteEvidence(verify.WriteRequest{
@@ -292,7 +304,7 @@ func runVerify(cmd *cobra.Command, opts verifyRunOptions) error {
 	}
 
 	if lastRun.ExitCode != 0 {
-		count, tripped := breaker.RecordFailure(key, verify.TreeFingerprint(workdir), lastRun.LogPath, lastRun.ExitCode, threshold)
+		count, tripped := breaker.RecordFailure(key, verify.TreeFingerprint(fingerprintDir), lastRun.LogPath, lastRun.ExitCode, threshold)
 		result.Tripped = tripped
 		if saveErr := breaker.Save(); saveErr != nil {
 			return newExitError(exitCodeUsage, "%v", saveErr)
@@ -324,14 +336,14 @@ func runVerify(cmd *cobra.Command, opts verifyRunOptions) error {
 
 	if guardViolation {
 		result.ExitCode = exitCodeWriteSetViolation
-		if len(workspace.ProtectedViolations) > 0 {
-			_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "verify: protected_tests violated: %s\n", strings.Join(workspace.ProtectedViolations, ", "))
+		if len(workspaceStatus.ProtectedViolations) > 0 {
+			_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "verify: protected_tests violated: %s\n", strings.Join(workspaceStatus.ProtectedViolations, ", "))
 		}
-		if len(workspace.OutOfWriteSet) > 0 {
-			_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "verify: files outside write_set: %s\n", strings.Join(workspace.OutOfWriteSet, ", "))
+		if len(workspaceStatus.OutOfWriteSet) > 0 {
+			_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "verify: files outside write_set: %s\n", strings.Join(workspaceStatus.OutOfWriteSet, ", "))
 		}
 		emitVerifyOutput(cmd, result, opts.JSON)
-		return newExitError(exitCodeWriteSetViolation, "verify: guard violation (out_of_write_set=%d, protected_violations=%d)", len(workspace.OutOfWriteSet), len(workspace.ProtectedViolations))
+		return newExitError(exitCodeWriteSetViolation, "verify: guard violation (out_of_write_set=%d, protected_violations=%d)", len(workspaceStatus.OutOfWriteSet), len(workspaceStatus.ProtectedViolations))
 	}
 
 	emitVerifyOutput(cmd, result, opts.JSON)
@@ -342,7 +354,12 @@ func runManualPass(cmd *cobra.Command, workdir string, issue *tracker.Issue, opt
 	if strings.TrimSpace(opts.Note) == "" {
 		return newExitError(exitCodeUsage, "verify: --manual-pass requires --note")
 	}
-	ws, err := verify.InspectWorkspaceWithRules(workdir, issue.FilePath, verify.GuardRules{})
+	cfg, _ := config.Load(workdir)
+	target, _ := workspace.ResolveTicketTarget(workdir, cfg, issue.WriteSet, issue.ProtectedTests)
+	ws, err := verify.InspectWorkspaceWithRules(workdir, issue.FilePath, verify.GuardRules{
+		TargetRepoRoot:  target.RepoRoot,
+		TargetRelPrefix: target.RelPrefix,
+	})
 	head := ""
 	if err == nil {
 		head = ws.HeadSHA

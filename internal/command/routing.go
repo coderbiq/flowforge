@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
 	"slices"
 	"strings"
 
@@ -11,6 +12,7 @@ import (
 
 	"flowforge/internal/config"
 	"flowforge/internal/orca"
+	"flowforge/internal/workspace"
 )
 
 // orcaClientFactory is a package seam so tests can inject a mock Orca client.
@@ -65,12 +67,25 @@ func newRoutingShowCmd() *cobra.Command {
 			if label == "" {
 				label = "default (base)"
 			}
-			cmd.Printf("Active model-set: %s\n", label)
+			topo := workspace.DetectTopology(root, cfg, os.Getenv("ORCA_WORKSPACE_ID"), nil)
+			defaultWT := cfg.Orca.DefaultWorktree
+			if defaultWT == "" {
+				if topo == workspace.TopologySingleGit {
+					defaultWT = "auto (isolated)"
+				} else {
+					defaultWT = "auto (current)"
+				}
+			}
+			isoBackendSuffix := ""
+			if strings.TrimSpace(cfg.Orca.IsolatedBackend) != "" {
+				isoBackendSuffix = fmt.Sprintf(" | Isolated backend: %s", strings.TrimSpace(cfg.Orca.IsolatedBackend))
+			}
+			cmd.Printf("Active model-set: %s | Workspace topology: %s | Default worktree: %s%s\n", label, topo, defaultWT, isoBackendSuffix)
 			if len(routing) == 0 {
 				cmd.Println("No routing entries configured in .flowforge/config.yaml.")
 				return nil
 			}
-			cmd.Printf("%-18s  %-12s  %-10s  %-28s  %-8s  %-10s  %s\n", "CAPABILITY", "AGENT", "ENV", "MODEL", "EFFORT", "WORKTREE", "LIMITS")
+			cmd.Printf("%-18s  %-12s  %-10s  %-28s  %-8s  %-18s  %s\n", "CAPABILITY", "AGENT", "ENV", "MODEL", "EFFORT", "WORKTREE", "LIMITS")
 			for _, key := range config.SortedRouteKeys(routing) {
 				r := routing[key]
 				effort := r.Effort
@@ -81,8 +96,16 @@ func newRoutingShowCmd() *cobra.Command {
 				if model == "" {
 					model = "(default)"
 				}
-				cmd.Printf("%-18s  %-12s  %-10s  %-28s  %-8s  %-10s  att=%d rnd=%d to=%ds\n",
-					key, r.Agent, r.Env, model, effort, r.Worktree, r.MaxAttempts, r.MaxRounds, r.TimeoutSec)
+				wt := r.Worktree
+				if cfg.ExplicitRouteWorktree(activeSet, key) == "" {
+					if topo == workspace.TopologySingleGit {
+						wt = "isolated (auto)"
+					} else {
+						wt = "current (auto)"
+					}
+				}
+				cmd.Printf("%-18s  %-12s  %-10s  %-28s  %-8s  %-18s  att=%d rnd=%d to=%ds\n",
+					key, r.Agent, r.Env, model, effort, wt, r.MaxAttempts, r.MaxRounds, r.TimeoutSec)
 			}
 			return nil
 		},

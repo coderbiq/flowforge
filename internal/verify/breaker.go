@@ -164,12 +164,16 @@ func (b *Breaker) RecordFailure(key, fingerprint, logRelPath string, exitCode, m
 	return state.Count, state.Count >= maxFailures
 }
 
-// TreeFingerprint hashes the working-tree state (`git status --porcelain` plus
-// `git diff HEAD`) so the breaker can tell "same broken tree" from "developer
-// changed something". Non-git directories and unreadable repos yield "".
+// TreeFingerprint hashes the HEAD commit plus working-tree state (`git rev-parse HEAD`,
+// `git status --porcelain`, and `git diff HEAD`) so the breaker can tell "same broken tree"
+// from "developer changed or committed something". Non-git directories and unreadable repos yield "".
 func TreeFingerprint(projectRoot string) string {
 	if !isGitWorkTree(projectRoot) {
 		return ""
+	}
+	head := ""
+	if out, err := gitOutput(projectRoot, "rev-parse", "HEAD"); err == nil {
+		head = strings.TrimSpace(out)
 	}
 	status, err := gitOutput(projectRoot, "status", "--porcelain")
 	if err != nil {
@@ -184,6 +188,8 @@ func TreeFingerprint(projectRoot string) string {
 	}
 
 	h := sha256.New()
+	h.Write([]byte(head))
+	h.Write([]byte{0})
 	h.Write([]byte(status))
 	h.Write([]byte{0})
 	h.Write([]byte(diff))

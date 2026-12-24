@@ -15,4 +15,6 @@ type Client interface {
 	WorkerRead(ctx context.Context, env, dispatchID string) (string, error)
 	WorkerStop(ctx context.Context, env, dispatchID string) error
 	WorkerRelease(ctx context.Context, env, dispatchID string) error
+	WorktreeShow(ctx context.Context, env, selector string) (*WorktreeInfo, error)
+	WorktreeRemove(ctx context.Context, env, selector string, force, deleteBranch bool) error
 }

@@ -21,6 +21,6 @@ Execute strictly from the assigned ticket (or compiled brief from `flowforge bri
    - Run `flowforge verify <ticket> [--base-sha <sha>]` (or the ticket's `verify_cmd`).
    - Retry a failing command at most 2 times with a concrete code change; stop on breaker trip (exit 3) or guard violation (exit 4).
 4. **Commit & hand back**:
-   - Commit changes cleanly on the assigned branch before returning.
+   - Commit changes cleanly on the assigned branch before returning (in multi-git workspaces, commit inside the ticket's target Git checkout repo, not the outer shell repo).
    - Do **not** mark the ticket `done` in `guided` mode or when run by `flowforge run` — the Go orchestrator owns verification gates, independent review, rebase, and closeout.
    - Return a concise summary: status (`COMPLETED` or `BLOCKED`), commit SHA, commands run + exit codes, and any blocker.

@@ -3,7 +3,9 @@ package command
 import (
 	"encoding/json"
 	"fmt"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -11,6 +13,7 @@ import (
 	"flowforge/internal/config"
 	"flowforge/internal/orca"
 	"flowforge/internal/tracker"
+	"flowforge/internal/workspace"
 )
 
 type handoffSyncStatus struct {
@@ -72,8 +75,37 @@ func newHandoffCmd() *cobra.Command {
 				activeSet = "default"
 			}
 
+			// Collect active tickets for preflight topology check and 5-element handoff brief.
+			var propTickets []*tracker.Issue
+			var activeTargets []workspace.GitTarget
+			for _, t := range cat.Tickets {
+				if t.Feature == prop.ID && !t.Status.IsTerminal() {
+					propTickets = append(propTickets, t)
+					if gt, terr := workspace.ResolveTicketTarget(root, cfg, t.WriteSet, t.ProtectedTests); terr == nil {
+						activeTargets = append(activeTargets, gt)
+					}
+				}
+			}
+
+			// Multi-git / folder / gitignored docs_dir cannot be safely synced via single-repo handoff.
+			topology := workspace.DetectTopology(root, cfg, os.Getenv("ORCA_WORKSPACE_ID"), activeTargets)
+			readmePath := filepath.Join(prop.DirPath, "README.md")
+			docsRepo, trackable := workspace.ResolveDocsCommitRepo(root, readmePath)
+			docsIgnored := docsRepo == "" || len(trackable) == 0
+
 			// Pure-Go Git Sync Gate.
-			gate := checkGitSyncGate(root, !dryRun)
+			gate := checkGitSyncGate(root, !dryRun && topology == workspace.TopologySingleGit && !docsIgnored)
+			if topology != workspace.TopologySingleGit || docsIgnored {
+				var reasons []string
+				if topology != workspace.TopologySingleGit {
+					reasons = append(reasons, fmt.Sprintf("workspace topology is %q (subrepos/worktrees will not sync with outer repo)", topology))
+				}
+				if docsIgnored {
+					reasons = append(reasons, fmt.Sprintf("docs_dir %q is gitignored or outside Git", cfg.DocsDir))
+				}
+				gate.OK = false
+				gate.Detail = strings.Join(reasons, "; ") + "; run `flowforge run " + prop.ID + "` locally or sync repositories manually"
+			}
 			if !gate.OK && !dryRun {
 				return fmt.Errorf("handoff aborted: git sync gate failed (%s)", gate.Detail)
 			}
@@ -87,13 +119,6 @@ func newHandoffCmd() *cobra.Command {
 				}
 			}
 
-			// Collect active frontier tickets for the 5-element handoff brief.
-			var propTickets []*tracker.Issue
-			for _, t := range cat.Tickets {
-				if t.Feature == prop.ID && !t.Status.IsTerminal() {
-					propTickets = append(propTickets, t)
-				}
-			}
 			frontier := tracker.BuildGraph(propTickets).ComputeFrontier()
 			var readyIDs []string
 			for _, r := range frontier.Ready {

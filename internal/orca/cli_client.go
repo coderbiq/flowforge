@@ -297,6 +297,7 @@ func (c *CLIClient) WorkerStart(ctx context.Context, req WorkerStartRequest) (*W
 		receipt.DispatchID = firstString(payload, "dispatchId", "dispatch_id", "id")
 		receipt.RunID = firstString(payload, "runId", "run_id")
 		receipt.Worktree = firstString(payload, "workspace", "worktree", "worktreeId", "worktreePath")
+		receipt.WorktreePath = firstString(payload, "worktreePath", "path")
 		receipt.Branch = firstString(payload, "branch")
 		receipt.Terminal = firstString(payload, "terminal", "terminalHandle", "agentTerminalHandle")
 		if dObj, ok := payload["dispatch"].(map[string]any); ok {
@@ -308,6 +309,9 @@ func (c *CLIClient) WorkerStart(ctx context.Context, req WorkerStartRequest) (*W
 			}
 			if receipt.Worktree == "" {
 				receipt.Worktree = firstString(dObj, "worktree", "worktreePath")
+			}
+			if receipt.WorktreePath == "" {
+				receipt.WorktreePath = firstString(dObj, "worktreePath")
 			}
 		}
 		if wObj, ok := payload["worker"].(map[string]any); ok {
@@ -322,6 +326,9 @@ func (c *CLIClient) WorkerStart(ctx context.Context, req WorkerStartRequest) (*W
 					receipt.Worktree = firstString(so, "resolvedWorktreeId")
 				}
 			}
+			if receipt.WorktreePath == "" {
+				receipt.WorktreePath = firstString(wObj, "worktreePath", "path")
+			}
 			if receipt.Branch == "" {
 				receipt.Branch = firstString(wObj, "branch")
 			}
@@ -329,10 +336,15 @@ func (c *CLIClient) WorkerStart(ctx context.Context, req WorkerStartRequest) (*W
 				receipt.Terminal = firstString(wObj, "agentTerminalHandle")
 			}
 		}
-		if receipt.Worktree == "" {
+		if receipt.Worktree == "" || receipt.WorktreePath == "" {
 			if pObj, ok := payload["projection"].(map[string]any); ok {
 				if wsObj, ok := pObj["workspace"].(map[string]any); ok {
-					receipt.Worktree = firstString(wsObj, "id")
+					if receipt.Worktree == "" {
+						receipt.Worktree = firstString(wsObj, "id")
+					}
+					if receipt.WorktreePath == "" {
+						receipt.WorktreePath = firstString(wsObj, "path")
+					}
 				}
 			}
 		}
@@ -558,6 +570,115 @@ func (c *CLIClient) WorkerStop(ctx context.Context, _ string, dispatchID string)
 func (c *CLIClient) WorkerRelease(ctx context.Context, _ string, dispatchID string) error {
 	args := []string{"orchestration", "worker-release", "--environment", "local", "--dispatch", dispatchID, "--json"}
 	_, err := c.exec(ctx, args...)
+	return err
+}
+
+// BuildWorktreeShowArgs builds argv for `orca worktree show`.
+func BuildWorktreeShowArgs(env, selector string) []string {
+	args := []string{"worktree", "show"}
+	if isRemoteEnv(env) {
+		args = append(args, "--environment", env)
+	} else {
+		args = append(args, "--environment", "local")
+	}
+	args = append(args, "--worktree", normalizeWorktreeSelector(selector), "--json")
+	return args
+}
+
+// WorktreeShow inspects one Orca-managed worktree and returns normalized metadata.
+func (c *CLIClient) WorktreeShow(ctx context.Context, env, selector string) (*WorktreeInfo, error) {
+	if strings.TrimSpace(selector) == "" {
+		return nil, fmt.Errorf("worktree show: selector is required")
+	}
+	args := BuildWorktreeShowArgs(env, selector)
+	raw, err := c.exec(ctx, args...)
+	if err != nil {
+		return nil, err
+	}
+	res, err := unwrapEnvelope("worktree show", raw)
+	if err != nil {
+		return nil, err
+	}
+	var payload struct {
+		Worktree *struct {
+			ID          string `json:"id"`
+			RepoID      string `json:"repoId"`
+			Path        string `json:"path"`
+			Branch      string `json:"branch"`
+			Head        string `json:"head"`
+			DisplayName string `json:"displayName"`
+			Git         struct {
+				Path   string `json:"path"`
+				Branch string `json:"branch"`
+				Head   string `json:"head"`
+			} `json:"git"`
+		} `json:"worktree"`
+		ID          string `json:"id"`
+		RepoID      string `json:"repoId"`
+		Path        string `json:"path"`
+		Branch      string `json:"branch"`
+		Head        string `json:"head"`
+		DisplayName string `json:"displayName"`
+		Git         struct {
+			Path   string `json:"path"`
+			Branch string `json:"branch"`
+			Head   string `json:"head"`
+		} `json:"git"`
+	}
+	if err := json.Unmarshal(res, &payload); err != nil {
+		return nil, fmt.Errorf("decode worktree show result: %w", err)
+	}
+	info := &WorktreeInfo{}
+	if payload.Worktree != nil {
+		info.ID = payload.Worktree.ID
+		info.RepoID = payload.Worktree.RepoID
+		info.Path = firstNonEmpty(payload.Worktree.Path, payload.Worktree.Git.Path)
+		info.Branch = strings.TrimPrefix(firstNonEmpty(payload.Worktree.Branch, payload.Worktree.Git.Branch), "refs/heads/")
+		info.Head = firstNonEmpty(payload.Worktree.Head, payload.Worktree.Git.Head)
+		info.DisplayName = payload.Worktree.DisplayName
+	} else {
+		info.ID = payload.ID
+		info.RepoID = payload.RepoID
+		info.Path = firstNonEmpty(payload.Path, payload.Git.Path)
+		info.Branch = strings.TrimPrefix(firstNonEmpty(payload.Branch, payload.Git.Branch), "refs/heads/")
+		info.Head = firstNonEmpty(payload.Head, payload.Git.Head)
+		info.DisplayName = payload.DisplayName
+	}
+	return info, nil
+}
+
+// BuildWorktreeRemoveArgs builds argv for `orca worktree rm`.
+func BuildWorktreeRemoveArgs(env, selector string, force, deleteBranch bool) []string {
+	args := []string{"worktree", "rm"}
+	if isRemoteEnv(env) {
+		args = append(args, "--environment", env)
+	} else {
+		args = append(args, "--environment", "local")
+	}
+	args = append(args, "--worktree", normalizeWorktreeSelector(selector))
+	if force {
+		args = append(args, "--force")
+	}
+	if deleteBranch {
+		args = append(args, "--delete-branch")
+	}
+	args = append(args, "--json")
+	return args
+}
+
+// WorktreeRemove removes an explicit Orca-managed worktree (never "current"/"active").
+func (c *CLIClient) WorktreeRemove(ctx context.Context, env, selector string, force, deleteBranch bool) error {
+	trimmed := strings.TrimSpace(selector)
+	low := strings.ToLower(trimmed)
+	if trimmed == "" || low == "current" || low == "active" {
+		return fmt.Errorf("worktree rm: refusing implicit selector %q; pass an explicit child worktree selector", selector)
+	}
+	args := BuildWorktreeRemoveArgs(env, trimmed, force, deleteBranch)
+	raw, err := c.exec(ctx, args...)
+	if err != nil {
+		return err
+	}
+	_, err = unwrapEnvelope("worktree rm", raw)
 	return err
 }
 
